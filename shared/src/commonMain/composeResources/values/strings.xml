@@ -256,6 +256,9 @@
     <string name="catalog_editor_subcategory">Subcategory</string>
     <string name="catalog_editor_detail">Detail / description</string>
     <string name="catalog_editor_price">Price CFA</string>
+    <string name="catalog_editor_unit_weight">Unit weight for delivery (g)</string>
+    <string name="catalog_editor_weight_invalid">Enter a positive whole number of grams.</string>
+    <string name="catalog_editor_bulky">Bulky item</string>
     <string name="catalog_editor_original_price">Original price CFA optional</string>
     <string name="catalog_editor_availability">Availability</string>
     <string name="catalog_editor_stock_count">Stock count</string>

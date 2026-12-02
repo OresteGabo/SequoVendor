@@ -7,11 +7,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import dev.orestegabo.sequo.design.SequoActionButton as Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,6 +45,8 @@ import sequovendor.shared.generated.resources.catalog_essentials_choose
 import sequovendor.shared.generated.resources.catalog_essentials_hint
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,6 +85,7 @@ import sequovendor.shared.generated.resources.catalog_edit
 import sequovendor.shared.generated.resources.catalog_editor_availability
 import sequovendor.shared.generated.resources.catalog_editor_bargaining
 import sequovendor.shared.generated.resources.catalog_editor_bargaining_local_note
+import sequovendor.shared.generated.resources.catalog_editor_bulky
 import sequovendor.shared.generated.resources.catalog_editor_cancel
 import sequovendor.shared.generated.resources.catalog_editor_category
 import sequovendor.shared.generated.resources.catalog_editor_detail
@@ -100,6 +106,8 @@ import sequovendor.shared.generated.resources.catalog_editor_stock_count
 import sequovendor.shared.generated.resources.catalog_editor_stock_state
 import sequovendor.shared.generated.resources.catalog_editor_subcategory
 import sequovendor.shared.generated.resources.catalog_editor_title
+import sequovendor.shared.generated.resources.catalog_editor_unit_weight
+import sequovendor.shared.generated.resources.catalog_editor_weight_invalid
 import sequovendor.shared.generated.resources.catalog_filter_all
 import sequovendor.shared.generated.resources.catalog_last_updated
 import sequovendor.shared.generated.resources.catalog_loading
@@ -406,8 +414,12 @@ private fun ProductEditorCard(
     var prepTime by remember(product.id) { mutableStateOf(product.preparationTimeMinutes?.toString().orEmpty()) }
     var returnEligible by remember(product.id) { mutableStateOf(product.returnEligible) }
     var bargainingEnabled by remember(product.id) { mutableStateOf(product.bargainingEnabled) }
+    var weightInput by remember(product.id) { mutableStateOf(product.unitDeliveryWeightGrams?.toString().orEmpty()) }
+    var bulky by remember(product.id) { mutableStateOf(product.bulky) }
+    val unitWeight = weightInput.toIntOrNull()?.takeIf { it > 0 }
+    val weightInvalid = unitWeight == null && (weightInput.isNotEmpty() || product.unitDeliveryWeightGrams != null)
     val priceRequired = product.name.isBlank() || product.priceCfa != null
-    val canSave = name.isNotBlank() && (!priceRequired || price.toIntOrNull() != null)
+    val canSave = name.isNotBlank() && (!priceRequired || price.toIntOrNull() != null) && !weightInvalid
     if (essentialsOpen) EssentialProductPicker(loadEssentialProducts, onDismiss = { essentialsOpen = false }) { reference ->
         val replaceName = name.isBlank() || name == sharedReference?.name
         val replaceCategory = category.isBlank() || category == sharedReference?.category
@@ -501,6 +513,32 @@ private fun ProductEditorCard(
                 OutlinedTextField(value = stockState, onValueChange = { stockState = sanitizeCatalogText(it, 80) }, label = { Text(appText(Res.string.catalog_editor_stock_state)) }, singleLine = true, modifier = Modifier.weight(1f))
             }
             OutlinedTextField(value = prepTime, onValueChange = { prepTime = sanitizeDigits(it, 4) }, label = { Text(appText(Res.string.catalog_editor_prep_time)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = weightInput,
+                onValueChange = { weightInput = sanitizeDigits(it, 10) },
+                label = { Text(appText(Res.string.catalog_editor_unit_weight)) },
+                singleLine = true,
+                enabled = !isSaving,
+                isError = weightInvalid,
+                supportingText = if (weightInvalid) {
+                    { Text(appText(Res.string.catalog_editor_weight_invalid)) }
+                } else null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                    value = bulky,
+                    enabled = !isSaving,
+                    role = Role.Checkbox,
+                    onValueChange = { bulky = it },
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = bulky, onCheckedChange = null, enabled = !isSaving)
+                Text(appText(Res.string.catalog_editor_bulky))
+            }
             if (onSaveOptions != null && product.syncState == CatalogProductSyncState.SERVER_SYNCED) {
                 FoodOptionsEditor(product, isSaving, onSaveOptions)
             }
@@ -544,6 +582,8 @@ private fun ProductEditorCard(
                                 preparationTimeMinutes = prepTime.toIntOrNull(),
                                 returnEligible = returnEligible,
                                 bargainingEnabled = bargainingEnabled,
+                                unitDeliveryWeightGrams = unitWeight,
+                                bulky = bulky,
                             ),
                         )
                     },

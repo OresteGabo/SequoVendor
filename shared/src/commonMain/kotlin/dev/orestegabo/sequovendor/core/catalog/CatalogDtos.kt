@@ -30,6 +30,8 @@ data class CatalogProductDto(
     val imageUrl: String? = null,
     val customizations: List<CatalogOptionGroupDto> = emptyList(),
     val productReference: CatalogProductReference? = null,
+    val unitDeliveryWeightGrams: Int? = null,
+    val bulky: Boolean = false,
 )
 
 @Serializable
@@ -51,6 +53,8 @@ data class ManageCatalogProductRequest(
     val sortOrder: Int = 0,
     val idempotencyKey: String? = null,
     val productReferenceId: String? = null,
+    val unitDeliveryWeightGrams: Int? = null,
+    val bulky: Boolean? = null,
 )
 
 @Serializable
@@ -69,6 +73,8 @@ data class PatchCatalogProductRequest(
     val capturedAtLabel: String? = null,
     val sortOrder: Int? = null,
     val productReferenceId: String? = null,
+    val unitDeliveryWeightGrams: Int? = null,
+    val bulky: Boolean? = null,
 )
 
 fun CatalogProductDto.toDomain(): CatalogProduct =
@@ -99,6 +105,8 @@ fun CatalogProductDto.toDomain(): CatalogProduct =
         photoRequired = photoRequired,
         imageUrl = imageUrl,
         productReference = productReference,
+        unitDeliveryWeightGrams = unitDeliveryWeightGrams,
+        bulky = bulky,
     )
 
 private fun String.toCatalogProductStatus(): CatalogProductStatus =
@@ -143,6 +151,8 @@ fun CatalogProduct.toManageCatalogProductRequest(merchantId: String): ManageCata
         capturedAtLabel = capturedAtLabel,
         idempotencyKey = id.takeIf { it.isNotBlank() },
         productReferenceId = productReference?.id ?: if (sharedReferenceCleared) "" else null,
+        unitDeliveryWeightGrams = unitDeliveryWeightGrams,
+        bulky = bulky,
     )
 
 fun CatalogProduct.toPatchCatalogProductRequest(): PatchCatalogProductRequest =
@@ -160,6 +170,8 @@ fun CatalogProduct.toPatchCatalogProductRequest(): PatchCatalogProductRequest =
         bargainFloorCfa = bargainFloorCfa,
         cameraVerified = cameraVerified,
         capturedAtLabel = capturedAtLabel,
+        unitDeliveryWeightGrams = unitDeliveryWeightGrams,
+        bulky = bulky,
     )
 
 private fun CatalogProductKind.toApiValue(): String =

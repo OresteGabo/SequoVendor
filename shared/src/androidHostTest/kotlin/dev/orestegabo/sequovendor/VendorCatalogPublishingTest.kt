@@ -26,6 +26,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -73,6 +74,43 @@ class VendorCatalogPublishingTest {
             api.updateMerchantProduct(product.copy(id = "server-product", merchantId = "merchant-1"))
             api.updateMerchantProduct(product.copy(id = "server-product", merchantId = "merchant-1", productReference = null, sharedReferenceCleared = true))
             assertEquals(listOf("ref-milk", "ref-milk", ""), sent)
+        }
+    }
+
+    @Test
+    fun catalogDeliveryDetailsRoundTripThroughCreateAndPatch() = runBlocking {
+        val engine = MockEngine { request ->
+            val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+            val weightGrams = body.getValue("unitDeliveryWeightGrams").jsonPrimitive.int
+            val bulky = body.getValue("bulky").jsonPrimitive.boolean
+            when (request.method) {
+                HttpMethod.Post -> {
+                    assertEquals("/api/merchant/catalog/products", request.url.encodedPath)
+                    assertEquals(26_000, weightGrams)
+                    assertTrue(bulky)
+                }
+                HttpMethod.Patch -> {
+                    assertEquals("/api/merchant/catalog/products/server-product", request.url.encodedPath)
+                    assertEquals("merchant-1", request.url.parameters["merchantId"])
+                    assertEquals(24_000, weightGrams)
+                    assertEquals(false, bulky)
+                }
+                else -> error("Unexpected catalog request ${request.method}")
+            }
+            respond(
+                active.dropLast(1) + ""","unitDeliveryWeightGrams":$weightGrams,"bulky":$bulky}""",
+                HttpStatusCode.OK, jsonHeaders,
+            )
+        }
+        createSequoVendorHttpClient(baseUrl, engine = engine).use { http ->
+            val api = CatalogApiClient(baseUrl, http)
+            val draft = CatalogProduct("local-product-weight", "Mango", unitDeliveryWeightGrams = 26_000, bulky = true)
+            val created = api.createMerchantProduct("merchant-1", draft)
+            assertEquals(26_000, created.unitDeliveryWeightGrams)
+            assertTrue(created.bulky)
+            val updated = api.updateMerchantProduct(created.copy(unitDeliveryWeightGrams = 24_000, bulky = false))
+            assertEquals(24_000, updated.unitDeliveryWeightGrams)
+            assertEquals(false, updated.bulky)
         }
     }
 

@@ -256,6 +256,9 @@
     <string name="catalog_editor_subcategory">Sous-categorie</string>
     <string name="catalog_editor_detail">Detail / description</string>
     <string name="catalog_editor_price">Prix CFA</string>
+    <string name="catalog_editor_unit_weight">Poids unitaire pour la livraison (g)</string>
+    <string name="catalog_editor_weight_invalid">Saisissez un nombre entier positif de grammes.</string>
+    <string name="catalog_editor_bulky">Article encombrant</string>
     <string name="catalog_editor_original_price">Prix original CFA optionnel</string>
     <string name="catalog_editor_availability">Disponibilite</string>
     <string name="catalog_editor_stock_count">Quantite stock</string>

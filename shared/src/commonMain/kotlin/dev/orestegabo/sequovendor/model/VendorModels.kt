@@ -233,6 +233,8 @@ data class CatalogProduct(
     val imageUrl: String? = null,
     val productReference: dev.orestegabo.sequovendor.core.catalog.CatalogProductReference? = null,
     val sharedReferenceCleared: Boolean = false,
+    val unitDeliveryWeightGrams: Int? = null,
+    val bulky: Boolean = false,
 )
 
 @Serializable
