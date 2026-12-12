@@ -1,0 +1,256 @@
+package dev.orestegabo.sequovendor.feature.auth
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import dev.orestegabo.sequo.design.SequoActionButton
+import dev.orestegabo.sequo.design.SequoDesign
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationState
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationStatus
+import dev.orestegabo.sequovendor.core.platform.plainTextClipEntry
+import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.ui.components.VendorCard
+import dev.orestegabo.sequovendor.ui.components.VendorInlineError
+import dev.orestegabo.sequovendor.ui.components.VendorStatusBadge
+import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
+import sequovendor.shared.generated.resources.*
+
+@Composable
+internal fun VendorApplicationReview(
+    application: VendorApplicationStatus,
+    busy: Boolean,
+    failure: String?,
+    onRefresh: () -> Unit,
+    onAccountChange: () -> Unit,
+) {
+    val (status, detail, tone) = when (application.state) {
+        VendorApplicationState.PENDING -> Triple(
+            Res.string.vendor_application_pending, Res.string.vendor_application_pending_detail, VendorStatusTone.Attention,
+        )
+        VendorApplicationState.APPROVED -> Triple(
+            Res.string.vendor_application_approved, Res.string.vendor_application_approved_detail, VendorStatusTone.Active,
+        )
+        VendorApplicationState.REJECTED -> Triple(
+            Res.string.vendor_application_rejected, Res.string.vendor_application_rejected_detail, VendorStatusTone.Critical,
+        )
+        VendorApplicationState.NEW, VendorApplicationState.ALREADY_PROVISIONED -> return
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            appText(Res.string.vendor_application_tracking_title),
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        VendorStatusBadge(appText(status), tone, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+
+    VendorApplicationIllustration()
+
+    Text(appText(detail), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    ApplicationTimeline(application.state)
+    application.applicationId?.takeIf(String::isNotBlank)?.let { ApplicationReference(it) }
+    failure?.let { OnboardingError(it) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SequoActionButton(
+            onClick = onRefresh,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
+            }
+            Text(
+                appText(when {
+                    busy -> Res.string.vendor_application_review_checking
+                    application.state == VendorApplicationState.APPROVED -> Res.string.auth_refresh_shop_access
+                    else -> Res.string.vendor_application_review_refresh
+                }),
+                modifier = Modifier.padding(start = 8.dp),
+                textAlign = TextAlign.Center,
+            )
+        }
+        TextButton(
+            onClick = onAccountChange, enabled = !busy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = SequoDesign.ControlHeight),
+        ) {
+            Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(appText(Res.string.auth_use_another_account), Modifier.padding(start = 8.dp), textAlign = TextAlign.Center)
+        }
+    }
+}
+
+private enum class StepStatus(val label: StringResource) {
+    Completed(Res.string.vendor_application_step_done),
+    UnderReview(Res.string.vendor_application_step_current),
+    Upcoming(Res.string.vendor_application_step_upcoming),
+    CheckAccess(Res.string.vendor_application_step_check_access),
+    Rejected(Res.string.vendor_application_rejected),
+}
+
+@Composable
+private fun ApplicationTimeline(state: VendorApplicationState) {
+    val rejected = state == VendorApplicationState.REJECTED
+    val approved = state == VendorApplicationState.APPROVED
+    Column {
+        ApplicationStep(Res.string.vendor_application_step_submitted, StepStatus.Completed, first = true)
+        ApplicationStep(
+            Res.string.vendor_application_step_review,
+            when {
+                approved -> StepStatus.Completed
+                rejected -> StepStatus.Rejected
+                else -> StepStatus.UnderReview
+            },
+            last = rejected,
+        )
+        if (!rejected) {
+            ApplicationStep(
+                Res.string.vendor_application_step_shop,
+                if (approved) StepStatus.CheckAccess else StepStatus.Upcoming,
+                last = true,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ApplicationStep(
+    label: StringResource,
+    status: StepStatus,
+    first: Boolean = false,
+    last: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val (container, tint, icon) = when (status) {
+        StepStatus.Completed -> Triple(colors.primary, colors.onPrimary, Icons.Filled.Check)
+        StepStatus.UnderReview -> Triple(colors.tertiaryContainer, colors.onTertiaryContainer, Icons.Filled.Schedule)
+        StepStatus.Upcoming -> Triple(colors.surfaceContainerHigh, colors.onSurfaceVariant, Icons.Outlined.Storefront)
+        StepStatus.CheckAccess -> Triple(colors.primaryContainer, colors.onPrimaryContainer, Icons.Outlined.Storefront)
+        StepStatus.Rejected -> Triple(colors.errorContainer, colors.onErrorContainer, Icons.Filled.Close)
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 45.dp).drawBehind {
+            val x = 14.dp.toPx()
+            val start = if (first) center.y else 0f
+            val end = if (last) center.y else size.height
+            drawLine(colors.outlineVariant, Offset(x, start), Offset(x, end), strokeWidth = 2.dp.toPx())
+        }.padding(vertical = 5.dp).semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(28.dp).background(container, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+        }
+        Text(appText(label), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+        Text(
+            appText(status.label),
+            style = MaterialTheme.typography.labelMedium,
+            color = when (status) {
+                StepStatus.Completed, StepStatus.CheckAccess -> colors.primary
+                StepStatus.UnderReview -> colors.tertiary
+                StepStatus.Rejected -> colors.error
+                StepStatus.Upcoming -> colors.onSurfaceVariant
+            },
+            textAlign = TextAlign.End,
+        )
+    }
+}
+
+@Composable
+private fun ApplicationReference(reference: String) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    var copied by remember(reference) { mutableStateOf<Boolean?>(null) }
+    VendorCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 14.dp, top = 8.dp, end = 6.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        appText(Res.string.vendor_application_reference),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(reference, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                }
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            copied = try {
+                                clipboard.setClipEntry(plainTextClipEntry(reference))
+                                true
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                false
+                            }
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = SequoDesign.ControlHeight),
+                ) {
+                    Icon(
+                        if (copied == true) Icons.Filled.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Text(appText(Res.string.vendor_application_copy), Modifier.padding(start = 5.dp))
+                }
+            }
+            val feedback = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            when (copied) {
+                true -> Text(
+                    appText(Res.string.seller_help_copied),
+                    modifier = feedback,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                false -> VendorInlineError(appText(Res.string.seller_help_copy_failed), feedback)
+                null -> Unit
+            }
+        }
+    }
+}

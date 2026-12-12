@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,12 +54,9 @@ import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraft
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationState
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationStatus
 import dev.orestegabo.sequovendor.feature.settings.appText
-import dev.orestegabo.sequovendor.ui.components.KeyValueRow
 import dev.orestegabo.sequovendor.ui.components.VendorCard
 import dev.orestegabo.sequovendor.ui.components.VendorInlineError
 import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
-import dev.orestegabo.sequovendor.ui.components.VendorStatusBadge
-import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
 import dev.orestegabo.sequovendor.ui.components.VendorTextField
 import dev.orestegabo.sequovendor.ui.navigation.VendorBackHandler
 import org.jetbrains.compose.resources.StringResource
@@ -88,8 +86,10 @@ internal fun VendorOnboardingContent(
     val busy = isChecking || isSubmitting
     val provisioned = application?.state == VendorApplicationState.ALREADY_PROVISIONED
     val showExistingShop = existingShop || provisioned
+    val review = application?.takeUnless { showExistingShop || it.state == VendorApplicationState.NEW }
     val hasApplicationForm = !showExistingShop &&
         application?.let { it.state == VendorApplicationState.NEW && it.contactAvailable } == true
+    val scrollState = key(user.id, showExistingShop, review != null) { rememberScrollState() }
     VendorBackHandler(enabled = existingShop && !provisioned && !busy, onBack = { existingShop = false })
 
     Box(
@@ -97,10 +97,15 @@ internal fun VendorOnboardingContent(
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
-            Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(scrollState)
                 .padding(SequoDesign.ScreenGutter),
             verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
         ) {
+            if (review != null) {
+                VendorApplicationReview(review, busy, failure, onRefresh, onAccountChange)
+                return@Column
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     appText(if (showExistingShop) Res.string.vendor_application_existing_title else Res.string.auth_no_shop_title),
@@ -144,17 +149,11 @@ internal fun VendorOnboardingContent(
                                 }
                             }
                         }
-                        application.state == VendorApplicationState.NEW -> {
+                        else -> {
                             if (application.contactAvailable) {
                                 VendorApplicationForm(draft, busy, failure, onDraftChange = { draft = it }, onSubmit = onSubmit)
                             } else {
                                 OnboardingDescription(Res.string.onboarding_contact_required)
-                            }
-                        }
-                        else -> {
-                            VendorApplicationReview(application)
-                            SequoActionButton(onClick = onRefresh, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                                Text(appText(Res.string.vendor_application_refresh))
                             }
                         }
                     }
@@ -170,21 +169,6 @@ internal fun VendorOnboardingContent(
                 Text(appText(Res.string.auth_use_another_account))
             }
         }
-    }
-}
-
-@Composable
-private fun VendorApplicationReview(application: VendorApplicationStatus) {
-    val (label, detail, tone) = when (application.state) {
-        VendorApplicationState.PENDING -> Triple(Res.string.vendor_application_pending, Res.string.vendor_application_pending_detail, VendorStatusTone.Attention)
-        VendorApplicationState.APPROVED -> Triple(Res.string.vendor_application_approved, Res.string.vendor_application_approved_detail, VendorStatusTone.Active)
-        VendorApplicationState.REJECTED -> Triple(Res.string.vendor_application_rejected, Res.string.vendor_application_rejected_detail, VendorStatusTone.Critical)
-        VendorApplicationState.NEW, VendorApplicationState.ALREADY_PROVISIONED -> return
-    }
-    Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        VendorStatusBadge(appText(label), tone)
-        OnboardingDescription(detail)
-        application.applicationId?.let { KeyValueRow(appText(Res.string.vendor_application_reference), it) }
     }
 }
 
@@ -320,7 +304,7 @@ private fun ApplicationRequiredField(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun OnboardingError(message: String) {
+internal fun OnboardingError(message: String) {
     val location = remember { BringIntoViewRequester() }
     VendorInlineError(message, Modifier.bringIntoViewRequester(location).semantics { liveRegion = LiveRegionMode.Polite })
     LaunchedEffect(message) { location.bringIntoView() }
