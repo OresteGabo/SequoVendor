@@ -95,16 +95,51 @@ class VendorIncomingOrderCoordinatorTest {
         assertNull(excessive.current()); assertEquals(0, excessive.waitingCount())
     }
 
+    @Test fun earlierTransportDelayNeverConsumesANewPartsOwnWindow() {
+        val clock = Clock()
+        val coordinator = coordinator(clock)
+        val old = order("prior")
+        coordinator.update(listOf(old), requestElapsedMillis = Long.MAX_VALUE)
+        assertNull(coordinator.current())
+        assertEquals(0L, coordinator.remainingResponseMillis(old.id))
+
+        clock.elapsed = 12_000
+        val new = order("new", created = 10_000, serverNow = 12_000)
+        coordinator.update(listOf(old.copy(serverNow = at(12_000)), new), requestElapsedMillis = 1_000)
+        val current = coordinator.current()
+        assertEquals(new.id, current?.order?.id)
+        assertEquals(57_000L, current?.remainingRingMillis)
+        assertEquals(897_000L, coordinator.remainingResponseMillis(new.id))
+        assertEquals(0L, coordinator.remainingResponseMillis(old.id))
+    }
+
     @Test fun responseBoundaryOnlyEndsLocalWaitingAndNeverInventsServerCancellation() {
         val clock = Clock(); val coordinator = coordinator(clock); val row = order()
         coordinator.update(listOf(row)); coordinator.current()
         clock.elapsed = 899_999
         assertEquals(1, coordinator.waitingCount())
+        assertEquals(1L, coordinator.remainingResponseMillis(row.id))
         clock.elapsed = 900_000
         assertEquals(0, coordinator.waitingCount()); assertNull(coordinator.current())
+        assertEquals(0L, coordinator.remainingResponseMillis(row.id))
         clock.elapsed = 900_001
         assertEquals(0, coordinator.waitingCount())
         assertEquals(MerchantSubOrderStatus.MERCHANT_PENDING, row.status)
+    }
+
+    @Test fun serverExpiryClosesTheScopedTimerAndPreventsAPendingSnapshotFromReappearing() {
+        val coordinator = coordinator(Clock())
+        val row = order(serverNow = 899_000)
+        coordinator.update(listOf(row))
+        assertNull(coordinator.current())
+        assertEquals(1_000L, coordinator.remainingResponseMillis(row.id))
+
+        coordinator.update(listOf(row.copy(status = MerchantSubOrderStatus.CANCELLED, responseState = "EXPIRED", responseExpiredAt = at(900_000))))
+        coordinator.invalidate()
+        coordinator.update(listOf(row))
+        assertNull(coordinator.current())
+        assertEquals(0, coordinator.waitingCount())
+        assertNull(coordinator.remainingResponseMillis(row.id))
     }
 
     @Test fun repeatedAndReorderedPollsDoNotResetTheRingOrWriteAnotherReceipt() {
@@ -151,12 +186,55 @@ class VendorIncomingOrderCoordinatorTest {
         assertNull(coordinator.current())
         coordinator.update(listOf(order("active"), order("queued")))
         assertNull(coordinator.current())
+        assertEquals(0, coordinator.waitingCount())
+    }
+
+    @Test fun malformedTimingDoesNotSettleAStillPendingPartThatHasNeverBeenPresented() {
+        val clock = Clock()
+        val store = Receipts()
+        val coordinator = coordinator(clock, store)
+        val row = order()
+        coordinator.update(listOf(row))
+        assertNull(coordinator.current(presentationAllowed = false))
+        clock.elapsed = 5_000
+        coordinator.update(listOf(row.copy(serverNow = "unavailable")))
+        assertNull(coordinator.current())
+        assertTrue(store.writes.isEmpty())
+
+        clock.elapsed = 10_000
+        coordinator.update(listOf(row.copy(serverNow = at(10_000))))
+        assertEquals(50_000L, coordinator.current()?.remainingRingMillis)
+        assertEquals(listOf(row.id), store.writes.map { it.second })
+    }
+
+    @Test fun disablingPresentationKeepsUnseenOrdersWaitingWithoutCreatingReceipts() {
+        val clock = Clock()
+        val store = Receipts()
+        val coordinator = coordinator(clock, store)
+        val first = order("first")
+        val later = order("later", created = 10_000, serverNow = 10_000)
+        coordinator.update(listOf(first))
+        assertNull(coordinator.current(presentationAllowed = false))
+        assertEquals(1, coordinator.waitingCount())
+        assertTrue(store.writes.isEmpty())
+
+        clock.elapsed = 10_000
+        coordinator.update(listOf(first.copy(serverNow = at(10_000)), later))
+        assertEquals(first.id, coordinator.current()?.order?.id)
+        assertEquals(1, coordinator.waitingCount())
+        assertNull(coordinator.current(presentationAllowed = false))
+        assertEquals(2, coordinator.waitingCount())
+
+        assertEquals(later.id, coordinator.current()?.order?.id)
+        assertEquals(listOf(first.id, later.id), store.writes.map { it.second })
+        assertEquals(1, coordinator.waitingCount())
     }
 
     @Test fun backgroundOrFailedReadRequiresFreshScopeDataAndOnlyUnseenOrdersMayResume() {
         val clock = Clock(); val coordinator = coordinator(clock)
         coordinator.update(listOf(order())); coordinator.current()
         coordinator.invalidate(); assertNull(coordinator.current()); assertEquals(0, coordinator.waitingCount())
+        assertNull(coordinator.remainingResponseMillis("part-1"))
         clock.elapsed = 20_000
         coordinator.update(listOf(order(serverNow = 20_000), order("unseen", created = 10_000, serverNow = 20_000)))
         assertEquals("unseen", coordinator.current()?.order?.id)
@@ -164,7 +242,6 @@ class VendorIncomingOrderCoordinatorTest {
     }
 
     @Test fun legacyUnpaidCancelledAndMalformedRowsNeverCreateAnIncomingAlert() {
-        val coordinator = coordinator(Clock())
         val base = order()
         for (row in listOf(base.copy(responseState = "LEGACY_UNTIMED"), base.copy(orderPaymentStatus = "Pending"),
             base.copy(orderStatus = "CANCELLED"), base.copy(status = MerchantSubOrderStatus.CANCELLED),
@@ -172,7 +249,10 @@ class VendorIncomingOrderCoordinatorTest {
             base.copy(createdAt = null), base.copy(responseExpiredAt = at(0)),
             base.copy(responseExpiryDisposition = "OPERATIONS_REVIEW_REQUIRED"),
             base.copy(responseDisposition = "OPERATIONS_REVIEW_REQUIRED"))) {
-            coordinator.update(listOf(row)); assertNull(coordinator.current())
+            val coordinator = coordinator(Clock())
+            coordinator.update(listOf(row))
+            assertNull(coordinator.current())
+            assertNull(coordinator.remainingResponseMillis(row.id))
         }
     }
 
@@ -197,10 +277,34 @@ class VendorIncomingOrderCoordinatorTest {
         val clock = Clock(); val store = Receipts(); val coordinator = coordinator(clock, store)
         store.failLoad = true; coordinator.update(listOf(order()))
         assertFalse(coordinator.receiptStorageAvailable); assertNull(coordinator.current())
+        assertEquals(1, coordinator.waitingCount())
+        assertEquals(900_000L, coordinator.remainingResponseMillis("part-1"))
         store.failLoad = false; store.failWrite = true; coordinator.update(listOf(order()))
         assertNull(coordinator.current()); assertFalse(coordinator.receiptStorageAvailable)
+        assertEquals(1, coordinator.waitingCount())
+        clock.elapsed = 5_000
+        assertEquals(895_000L, coordinator.remainingResponseMillis("part-1"))
         store.failWrite = false; coordinator.update(listOf(order()))
         assertEquals("part-1", coordinator.current()?.order?.id); assertTrue(coordinator.receiptStorageAvailable)
+    }
+
+    @Test fun aReceiptWrittenBeforeAnErrorIsReadBackWithoutRepeatingTheAlert() {
+        val clock = Clock()
+        val store = Receipts()
+        val coordinator = coordinator(clock, store)
+        store.afterWrite = { error("Fixture receipt committed before an I/O failure was reported") }
+        coordinator.update(listOf(order()))
+        assertNull(coordinator.current())
+        assertFalse(coordinator.receiptStorageAvailable)
+        assertEquals(1, coordinator.waitingCount())
+
+        store.afterWrite = null
+        clock.elapsed = 5_000
+        coordinator.update(listOf(order(serverNow = 5_000)))
+        assertTrue(coordinator.receiptStorageAvailable)
+        assertNull(coordinator.current())
+        assertEquals(1, coordinator.waitingCount())
+        assertEquals(1, store.writes.size)
     }
 
     @Test fun slowDurableReceiptCannotPresentAnOrderAfterTheRingWindow() {
@@ -216,6 +320,8 @@ class VendorIncomingOrderCoordinatorTest {
         assertNull(coordinator.current()); assertEquals(1, coordinator.waitingCount())
         coordinator.onHandled(row.id); assertEquals(0, coordinator.waitingCount())
         coordinator.update(listOf(row)); assertNull(coordinator.current())
+        assertEquals(0, coordinator.waitingCount())
+        assertNull(coordinator.remainingResponseMillis(row.id))
         assertEquals(MerchantSubOrderStatus.MERCHANT_PENDING, row.status)
     }
 }

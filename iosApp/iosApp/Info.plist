@@ -2,6 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>FirebaseAppDelegateProxyEnabled</key>
+	<false/>
+	<key>FirebaseMessagingAutoInitEnabled</key>
+	<false/>
+	<key>FirebaseMessagingInstallationIdEnabled</key>
+	<false/>
+	<key>SequoVendorPushEnabled</key>
+	<string>$(SEQUO_VENDOR_IOS_PUSH_ENABLED)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take current photos of products for your SEQUO catalog.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

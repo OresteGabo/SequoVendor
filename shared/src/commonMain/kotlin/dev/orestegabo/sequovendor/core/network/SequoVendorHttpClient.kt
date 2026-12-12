@@ -1,5 +1,6 @@
 package dev.orestegabo.sequovendor.core.network
 
+import dev.orestegabo.sequovendor.core.auth.AuthApiException
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.network.sockets.ConnectTimeoutException
@@ -16,16 +17,25 @@ import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.accept
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.takeFrom
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.util.AttributeKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.compose.resources.StringResource
 import sequovendor.shared.generated.resources.Res
+import sequovendor.shared.generated.resources.error_local_write_storage_detail
 import sequovendor.shared.generated.resources.error_generic_detail
 import sequovendor.shared.generated.resources.error_not_found_detail
 import sequovendor.shared.generated.resources.error_offline_detail
@@ -33,6 +43,7 @@ import sequovendor.shared.generated.resources.error_permission_detail
 import sequovendor.shared.generated.resources.error_rate_limited_detail
 import sequovendor.shared.generated.resources.error_server_detail
 import sequovendor.shared.generated.resources.error_session_detail
+import kotlin.time.TimeSource
 
 fun createSequoVendorHttpClient(
     baseUrl: String = NetworkConfig.BaseUrl,
@@ -40,6 +51,9 @@ fun createSequoVendorHttpClient(
     accessTokenProvider: (() -> String?)? = null,
     refreshAccessToken: (suspend () -> Boolean)? = null,
     engine: HttpClientEngine? = null,
+    onPermissionDenied: (suspend () -> Unit)? = null,
+    isRequestCurrent: () -> Boolean = { true },
+    workspace: VendorWorkspaceRequestPolicy? = null,
 ): HttpClient {
     val configure: io.ktor.client.HttpClientConfig<*>.() -> Unit = {
     expectSuccess = true
@@ -62,7 +76,7 @@ fun createSequoVendorHttpClient(
     }
 
     if (accessTokenProvider != null && refreshAccessToken != null) {
-        install(bearerRefreshRetryPlugin(accessTokenProvider, refreshAccessToken))
+        install(bearerRefreshRetryPlugin(accessTokenProvider, refreshAccessToken, onPermissionDenied, isRequestCurrent, workspace))
     }
 
     HttpResponseValidator {
@@ -70,21 +84,18 @@ fun createSequoVendorHttpClient(
             when (cause) {
                 is ClientRequestException -> throw SequoVendorApiException(
                     statusCode = cause.response.status.value,
-                    responseBody = cause.response.bodyAsText(),
+                    responseBody = cause.response.protocolErrorFields(),
                     retryAfterMillis = retryAfterDelayMillis(cause.response.headers[HttpHeaders.RetryAfter]),
                     message = "Sequo API rejected the request.",
-                    cause = cause,
                 )
                 is ServerResponseException -> throw SequoVendorApiException(
                     statusCode = cause.response.status.value,
-                    responseBody = cause.response.bodyAsText(),
+                    responseBody = cause.response.protocolErrorFields(),
                     retryAfterMillis = retryAfterDelayMillis(cause.response.headers[HttpHeaders.RetryAfter]),
                     message = "Sequo API failed.",
-                    cause = cause,
                 )
                 is HttpRequestTimeoutException -> throw SequoVendorNetworkException(
                     message = "Sequo API request timed out.",
-                    cause = cause,
                 )
             }
         }
@@ -94,20 +105,95 @@ fun createSequoVendorHttpClient(
     return if (engine == null) HttpClient(configure) else HttpClient(engine, configure)
 }
 
+private val requestMerchantId = AttributeKey<String>("VendorRequestMerchantId")
+
+/** Use this for requests that carry their merchant ID in the body. */
+internal fun HttpRequestBuilder.bindMerchant(merchantId: String) {
+    attributes.put(requestMerchantId, merchantId)
+}
+
+class VendorWorkspaceRequestPolicy internal constructor(
+    internal val merchantId: String,
+    internal val acceptsWrites: () -> Boolean,
+    internal val onWriteCountChanged: (Int) -> Unit,
+    private val nowMillis: () -> Long = workspaceMonotonicMillis(),
+) {
+    private val rateLimit = Mutex()
+    private var retryAtMillis = 0L
+
+    internal suspend fun checkRateLimit() {
+        val remaining = rateLimit.withLock { retryAtMillis - nowMillis() }
+        if (remaining > 0) {
+            throw SequoVendorApiException(429, null, remaining, "Sequo API asked the workspace to wait.")
+        }
+    }
+
+    internal suspend fun recordRateLimit(response: HttpResponse) {
+        if (response.status != HttpStatusCode.TooManyRequests) return
+        val delayMillis = retryAfterDelayMillis(response.headers[HttpHeaders.RetryAfter]) ?: return
+        rateLimit.withLock {
+            val now = nowMillis()
+            retryAtMillis = maxOf(retryAtMillis, now + minOf(delayMillis, Long.MAX_VALUE - now))
+        }
+    }
+}
+
 private fun bearerRefreshRetryPlugin(
     accessTokenProvider: () -> String?,
     refreshAccessToken: suspend () -> Boolean,
+    onPermissionDenied: (suspend () -> Unit)?,
+    isRequestCurrent: () -> Boolean,
+    workspace: VendorWorkspaceRequestPolicy?,
 ) = createClientPlugin("SequoVendorBearerRefreshRetry") {
     on(Send) { request ->
-        val firstCall = proceed(request)
-        if (firstCall.response.status != HttpStatusCode.Unauthorized || refreshAccessToken() != true) {
-            return@on firstCall
+        fun requireCurrentRequest() {
+            if (!isRequestCurrent()) throw CancellationException("Merchant workspace changed.")
         }
 
-        val retryRequest = HttpRequestBuilder().takeFrom(request)
-        retryRequest.headers.remove(HttpHeaders.Authorization)
-        accessTokenProvider().takeIf { !it.isNullOrBlank() }?.let { retryRequest.bearerAuth(it) }
-        proceed(retryRequest)
+        requireCurrentRequest()
+        val isWorkspaceWrite = workspace != null && request.method != HttpMethod.Get && request.method != HttpMethod.Head
+        if (workspace != null) {
+            val queryIds = request.url.parameters.getAll("merchantId").orEmpty()
+            val bodyId = request.attributes.getOrNull(requestMerchantId)
+            if (queryIds.any { it != workspace.merchantId } || (bodyId != null && bodyId != workspace.merchantId)) {
+                throw CancellationException("Request does not belong to the current merchant workspace.")
+            }
+            if (isWorkspaceWrite && !workspace.acceptsWrites()) {
+                throw CancellationException("Merchant workspace is switching.")
+            }
+        }
+        if (isWorkspaceWrite) workspace.onWriteCountChanged(1)
+        try {
+            workspace?.checkRateLimit()
+            requireCurrentRequest()
+            val firstCall = proceed(request)
+            requireCurrentRequest()
+            workspace?.recordRateLimit(firstCall.response)
+            if (firstCall.response.status == HttpStatusCode.Forbidden) {
+                onPermissionDenied?.invoke()
+                requireCurrentRequest()
+                return@on firstCall
+            }
+            if (firstCall.response.status != HttpStatusCode.Unauthorized) return@on firstCall
+
+            val refreshed = refreshAccessToken()
+            requireCurrentRequest()
+            if (!refreshed) return@on firstCall
+            val token = accessTokenProvider()?.takeIf(String::isNotBlank) ?: return@on firstCall
+            val retryRequest = HttpRequestBuilder().takeFrom(request)
+            retryRequest.headers.remove(HttpHeaders.Authorization)
+            retryRequest.bearerAuth(token)
+            workspace?.checkRateLimit()
+            requireCurrentRequest()
+            val retryCall = proceed(retryRequest)
+            requireCurrentRequest()
+            workspace?.recordRateLimit(retryCall.response)
+            if (retryCall.response.status == HttpStatusCode.Forbidden) onPermissionDenied?.invoke()
+            requireCurrentRequest()
+            retryCall
+        } finally {
+            if (isWorkspaceWrite) workspace.onWriteCountChanged(-1)
+        }
     }
 }
 
@@ -115,6 +201,30 @@ val defaultNetworkJson = Json {
     ignoreUnknownKeys = true
     isLenient = true
     explicitNulls = false
+}
+
+private val apiErrorLabels = setOf("code", "reason", "error")
+private val apiErrorLabelPattern = Regex("[A-Za-z][A-Za-z0-9_-]{0,95}")
+
+private suspend fun HttpResponse.protocolErrorFields(): String? {
+    val body = try {
+        bodyAsText()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        return null
+    }
+    if (body.length > 16_384) return null
+    val fields = runCatching { defaultNetworkJson.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return null
+    val knownFields = fields.filter { (name, value) ->
+        name in apiErrorLabels && value is JsonPrimitive && value.isString && apiErrorLabelPattern.matches(value.content)
+    }
+    return knownFields.takeIf { it.isNotEmpty() }?.let { JsonObject(it).toString() }
+}
+
+internal fun workspaceMonotonicMillis(): () -> Long {
+    val started = TimeSource.Monotonic.markNow()
+    return { started.elapsedNow().inWholeMilliseconds }
 }
 
 class SequoVendorApiException(
@@ -146,12 +256,14 @@ data class ApiFailure(
     val kind: ApiFailureKind,
     val statusCode: Int? = null,
     val retryAfterMillis: Long? = null,
+    val code: String? = null,
 ) {
     val userMessage: StringResource
         get() = kind.userMessage
 }
 
 enum class ApiFailureKind(val userMessage: StringResource) {
+    LocalStorageUnavailable(Res.string.error_local_write_storage_detail),
     NetworkUnavailable(Res.string.error_offline_detail),
     SessionExpired(Res.string.error_session_detail),
     PermissionDenied(Res.string.error_permission_detail),
@@ -178,25 +290,29 @@ fun <T> ApiResult<T>.toUiState(isEmpty: (T) -> Boolean = { false }): UiState<T> 
 
 fun Throwable.toApiFailure(): ApiFailure =
     when (this) {
-        is SequoVendorApiException -> ApiFailure(
-            kind = when (statusCode) {
-                401 -> ApiFailureKind.SessionExpired
-                403 -> ApiFailureKind.PermissionDenied
-                404 -> ApiFailureKind.NotFound
-                429 -> ApiFailureKind.RateLimited
-                in 500..599 -> ApiFailureKind.ServerUnavailable
-                else -> ApiFailureKind.Unexpected
-            },
-            statusCode = statusCode,
-            retryAfterMillis = retryAfterMillis,
-        )
+        is SequoVendorApiException -> statusCode.toApiFailure(retryAfterMillis)
+        is AuthApiException -> statusCode.toApiFailure((cause as? SequoVendorApiException)?.retryAfterMillis)
         is SequoVendorNetworkException,
         is HttpRequestTimeoutException,
         is ConnectTimeoutException,
         is SocketTimeoutException,
+        is IOException,
         -> ApiFailure(ApiFailureKind.NetworkUnavailable)
         else -> ApiFailure(ApiFailureKind.Unexpected)
     }
+
+private fun Int.toApiFailure(retryAfterMillis: Long?): ApiFailure = ApiFailure(
+    kind = when (this) {
+        401 -> ApiFailureKind.SessionExpired
+        403 -> ApiFailureKind.PermissionDenied
+        404 -> ApiFailureKind.NotFound
+        429 -> ApiFailureKind.RateLimited
+        in 500..599 -> ApiFailureKind.ServerUnavailable
+        else -> ApiFailureKind.Unexpected
+    },
+    statusCode = this,
+    retryAfterMillis = retryAfterMillis,
+)
 
 fun retryAfterDelayMillis(retryAfterHeader: String?): Long? {
     val seconds = retryAfterHeader
@@ -205,5 +321,5 @@ fun retryAfterDelayMillis(retryAfterHeader: String?): Long? {
         ?.toLongOrNull()
         ?: return null
 
-    return seconds.coerceAtLeast(0L) * 1_000L
+    return seconds.coerceIn(0L, Long.MAX_VALUE / 1_000L) * 1_000L
 }

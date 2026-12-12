@@ -1,12 +1,13 @@
 package dev.orestegabo.sequovendor.core.fulfillment
 
 import dev.orestegabo.sequovendor.model.MerchantSubOrderStatus
+import kotlinx.serialization.Serializable
 
+@Serializable
 enum class VendorOrderAction {
     Accept,
     StartPreparation,
     MarkPacked,
-    Handoff,
     Reject,
 }
 
@@ -15,7 +16,7 @@ fun MerchantSubOrderStatus.primaryVendorAction(): VendorOrderAction? =
         MerchantSubOrderStatus.MERCHANT_PENDING -> VendorOrderAction.Accept
         MerchantSubOrderStatus.ACCEPTED -> VendorOrderAction.StartPreparation
         MerchantSubOrderStatus.PREPARING -> VendorOrderAction.MarkPacked
-        MerchantSubOrderStatus.PACKED_READY -> VendorOrderAction.Handoff
+        MerchantSubOrderStatus.PACKED_READY,
         MerchantSubOrderStatus.HANDED_TO_COURIER,
         MerchantSubOrderStatus.REJECTED,
         MerchantSubOrderStatus.CANCELLED,

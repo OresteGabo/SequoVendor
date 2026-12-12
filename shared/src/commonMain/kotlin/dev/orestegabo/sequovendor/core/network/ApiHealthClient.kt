@@ -29,6 +29,8 @@ class ApiHealthClient(
             )
         }
 
+    fun close() = httpClient.close()
+
     private fun String.actuatorStatusOrNull(): String? =
         try {
             json.decodeFromString<ActuatorHealthResponse>(this).status

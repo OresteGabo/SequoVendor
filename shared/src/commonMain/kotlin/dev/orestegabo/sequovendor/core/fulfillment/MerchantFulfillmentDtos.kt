@@ -37,10 +37,13 @@ data class MerchantSubOrderDto(
     val alertUntilAt: String? = null,
     val responseDeadlineAt: String? = null,
     val responseExpiredAt: String? = null,
-    val responseState: String = "LEGACY_UNTIMED",
+    val responseState: String? = null,
     val responseExpiryDisposition: String? = null,
     val responseDisposition: String? = null,
     val serverNow: String? = null,
+    val fulfillmentMode: String? = null,
+    val orderUnderReview: Boolean? = null,
+    val testOrder: Boolean? = null,
 )
 
 @Serializable
@@ -101,10 +104,13 @@ fun MerchantSubOrderDto.toDomain(): MerchantSubOrder =
         alertUntilAt = alertUntilAt,
         responseDeadlineAt = responseDeadlineAt,
         responseExpiredAt = responseExpiredAt,
-        responseState = responseState,
+        responseState = responseState ?: "LEGACY_UNTIMED",
         responseExpiryDisposition = responseExpiryDisposition,
         responseDisposition = responseDisposition,
         serverNow = serverNow,
+        fulfillmentMode = fulfillmentMode,
+        orderUnderReview = orderUnderReview,
+        testOrder = testOrder,
     )
 
 fun MerchantFulfillmentSlaDto.toDomain(): MerchantSlaInfo =

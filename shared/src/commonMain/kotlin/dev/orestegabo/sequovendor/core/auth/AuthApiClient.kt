@@ -59,17 +59,41 @@ class AuthApiClient(
         return loginWithSocialToken(SocialLoginProvider.Facebook, accessToken)
     }
 
-    private suspend fun loginWithSocialToken(provider: SocialLoginProvider, token: String): AuthApiResponse {
+    suspend fun appleSignInChallenge(): AppleSignInChallenge = try {
+        httpClient.post(NetworkConfig.apiUrl("auth/apple/challenge", baseUrl)) {
+            headers.append(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+            setBody(socialLoginDevice())
+        }.body<AppleSignInChallenge>().also {
+            require(it.challengeId.isNotBlank() && it.nonce.isNotBlank()) { "Invalid Apple sign-in challenge." }
+        }
+    } catch (error: SequoVendorApiException) {
+        throw AuthApiException(
+            statusCode = error.statusCode,
+            userMessage = socialLoginFailureMessage(SocialLoginProvider.Apple, error.statusCode, error.responseBody),
+            cause = error,
+        )
+    }
+
+    suspend fun loginWithApple(idToken: String, challengeId: String): AuthApiResponse {
+        require(idToken.isNotBlank() && challengeId.isNotBlank()) { "Apple sign-in requires a token and a challenge." }
+        return loginWithSocialToken(SocialLoginProvider.Apple, idToken, challengeId)
+    }
+
+    private fun socialLoginDevice() = DeviceRequest(deviceIdProvider(), AppSource.SequoHub)
+
+    private suspend fun loginWithSocialToken(
+        provider: SocialLoginProvider,
+        token: String,
+        challengeId: String? = null,
+    ): AuthApiResponse {
         val response = try {
             httpClient.post(NetworkConfig.apiUrl("auth/social/${provider.wireName}", baseUrl)) {
                 headers.append(HttpHeaders.ContentType, ContentType.Application.Json.toString())
                 setBody(
                     SocialLoginRequest(
                         token = token,
-                        device = DeviceRequest(
-                            deviceId = deviceIdProvider(),
-                            appSource = AppSource.SequoHub,
-                        ),
+                        device = socialLoginDevice(),
+                        challengeId = challengeId,
                     ),
                 )
             }
@@ -123,11 +147,25 @@ class AuthApiClient(
         } catch (error: SequoVendorApiException) {
             throw AuthApiException(
                 statusCode = error.statusCode,
-                userMessage = AuthUserMessage.ProfileLoadFailed,
+                userMessage = sessionFailureMessage(error.statusCode, AuthUserMessage.ProfileLoadFailed),
                 cause = error,
             )
         }
     }
+
+    internal suspend fun vendorApplication(accessToken: String): VendorApplicationStatus =
+        httpClient.get(NetworkConfig.apiUrl("partner-applications/vendor/me", baseUrl)) {
+            bearerAuth(accessToken)
+        }.body()
+
+    internal suspend fun submitVendorApplication(
+        accessToken: String,
+        draft: VendorApplicationDraft,
+    ): VendorApplicationStatus = httpClient.post(NetworkConfig.apiUrl("partner-applications/vendor/me", baseUrl)) {
+        bearerAuth(accessToken)
+        headers.append(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+        setBody(draft)
+    }.body()
 
     suspend fun refreshSession(refreshToken: String): AuthSession {
         return try {
@@ -138,7 +176,7 @@ class AuthApiClient(
         } catch (error: SequoVendorApiException) {
             throw AuthApiException(
                 statusCode = error.statusCode,
-                userMessage = AuthUserMessage.SessionRestoreFailed,
+                userMessage = sessionFailureMessage(error.statusCode, AuthUserMessage.SessionRestoreFailed),
                 cause = error,
             )
         }
@@ -173,6 +211,12 @@ class AuthApiClient(
             session = body(),
         )
     }
+}
+
+private fun sessionFailureMessage(statusCode: Int, fallback: AuthUserMessage): AuthUserMessage = when (statusCode) {
+    429 -> AuthUserMessage.TooManyAttempts
+    in 500..599 -> AuthUserMessage.AuthenticationUnavailable
+    else -> fallback
 }
 
 private fun emailAuthFailureMessage(statusCode: Int, @Suppress("UNUSED_PARAMETER") responseBody: String?): AuthUserMessage {
@@ -246,6 +290,7 @@ data class CurrentUser(
     val roles: Set<String> = emptySet(),
     val merchantScopeIds: Set<String> = emptySet(),
     val publicReference: String? = null,
+    val merchantMemberships: List<VendorShopMembership>? = null,
 ) {
     val displayName: String
         get() = backendDisplayName?.takeIf { it.isNotBlank() }
@@ -254,10 +299,33 @@ data class CurrentUser(
             ?: "Sequo merchant"
 }
 
-fun CurrentUser.authorizedMerchantIds(): Set<String> =
-    if (active && status.equals("ACTIVE", ignoreCase = true) && roles.any { it == "MERCHANT_OWNER" || it == "MERCHANT_STAFF" }) {
-        merchantScopeIds.filter(String::isNotBlank).toSet()
-    } else emptySet()
+internal fun CurrentUser.isActiveAccount(): Boolean = active && status.equals("ACTIVE", ignoreCase = true)
+
+@Serializable
+data class VendorShopMembership(
+    val merchantId: String,
+    val name: String,
+    val roles: Set<String> = emptySet(),
+) {
+    val isOwner: Boolean get() = "MERCHANT_OWNER" in roles
+}
+
+private val vendorShopRoles = setOf("MERCHANT_OWNER", "MERCHANT_STAFF")
+
+fun CurrentUser.authorizedShops(): List<VendorShopMembership> {
+    if (!isActiveAccount() || roles.none { it in vendorShopRoles }) return emptyList()
+    val scopeIds = merchantScopeIds.filter(String::isNotBlank).toSet()
+    // Older servers and remembered profiles provide IDs without a shop-specific role.
+    val memberships = merchantMemberships ?: return scopeIds.map { VendorShopMembership(it, "") }
+    return memberships.asSequence()
+        .filter { it.merchantId in scopeIds }
+        .map { it.copy(roles = it.roles.intersect(vendorShopRoles)) }
+        .filter { it.roles.isNotEmpty() }
+        .distinctBy { it.merchantId }
+        .toList()
+}
+
+fun CurrentUser.authorizedMerchantIds(): Set<String> = authorizedShops().mapTo(mutableSetOf()) { it.merchantId }
 
 fun CurrentUser.hasMerchantAccess(): Boolean = authorizedMerchantIds().isNotEmpty()
 
@@ -297,6 +365,7 @@ data class AuthSession(
 private data class SocialLoginRequest(
     val token: String,
     val device: DeviceRequest,
+    val challengeId: String? = null,
 )
 
 @Serializable
@@ -350,18 +419,23 @@ private enum class SocialLoginProvider {
     Google,
 
     @SerialName("FACEBOOK")
-    Facebook;
+    Facebook,
+
+    @SerialName("APPLE")
+    Apple;
 
     val wireName: String
         get() = when (this) {
             Google -> "GOOGLE"
             Facebook -> "FACEBOOK"
+            Apple -> "APPLE"
         }
 
     val displayName: String
         get() = when (this) {
             Google -> "Google"
             Facebook -> "Facebook"
+            Apple -> "Apple"
         }
 }
 

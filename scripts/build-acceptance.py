@@ -19,6 +19,8 @@ def main():
     parser.add_argument("--api-base-url", required=True)
     parser.add_argument("--release-id", required=True)
     parser.add_argument("--environment", choices=("LOCAL_FIXTURE", "STAGING"), required=True)
+    parser.add_argument("--physical-android", action="store_true",
+                        help="Build an Android LOCAL_FIXTURE APK for a physical device using adb reverse to 127.0.0.1.")
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--development-signing-reference", type=Path,
                         help="Private identity/team reference for an installed Apple Development certificate; iOS LOCAL_FIXTURE only.")
@@ -34,6 +36,12 @@ def main():
             (args.environment == "LOCAL_FIXTURE" and (not local or target.scheme not in ("http", "https"))) or
             (args.environment == "STAGING" and (local or target.scheme != "https"))):
         parser.error("Use a root local origin for LOCAL_FIXTURE or a nonlocal HTTPS origin for STAGING, without credentials.")
+    if args.physical_android and (args.platform != "android" or args.environment != "LOCAL_FIXTURE" or
+                                  target.hostname != "127.0.0.1"):
+        parser.error("--physical-android requires Android LOCAL_FIXTURE and the literal loopback host 127.0.0.1.")
+    if (args.platform == "android" and args.environment == "LOCAL_FIXTURE" and not args.physical_android and
+            target.hostname != "10.0.2.2"):
+        parser.error("Android emulator fixture builds require the host alias 10.0.2.2. Use --physical-android for adb reverse.")
     try:
         port = target.port
         if port is not None and not 1 <= port <= 65535:
@@ -52,8 +60,6 @@ def main():
     env = os.environ.copy()
     env.update({"ORG_GRADLE_PROJECT_" + key: value for key, value in values.items()})
     if args.platform == "android":
-        if args.environment == "LOCAL_FIXTURE" and target.hostname != "10.0.2.2":
-            parser.error("Android emulator fixture builds require the host alias 10.0.2.2.")
         subprocess.run(gradle + [":androidApp:assembleDebug"], cwd=root, env=env, check=True)
         artifact = output / f"SequoVendor-{args.release_id}-{args.environment}.apk"
         shutil.copy2(root / "androidApp/build/outputs/apk/debug/androidApp-debug.apk", artifact)
@@ -98,6 +104,8 @@ def main():
         "trackedDirtyPaths": dirty_paths, "preservedLocalEditSha256": preserved_hashes,
         "signing": "debug key" if args.platform == "android" else
             ("validated local Apple Development simulator" if development_signing else "unsigned simulator only")}
+    if args.physical_android:
+        metadata["androidTransport"] = "adb reverse"
     if artifact.is_file():
         metadata["sha256"] = hashlib.sha256(artifact.read_bytes()).hexdigest()
     else:

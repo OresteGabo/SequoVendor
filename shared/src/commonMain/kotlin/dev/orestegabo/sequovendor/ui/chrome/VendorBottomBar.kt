@@ -1,57 +1,40 @@
 package dev.orestegabo.sequovendor.ui.chrome
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import dev.orestegabo.sequo.design.SequoNavDestination
 import dev.orestegabo.sequo.design.SequoNavigationBar
-import dev.orestegabo.sequovendor.feature.settings.appText
 import dev.orestegabo.sequovendor.model.VendorSection
-import sequovendor.shared.generated.resources.*
+
+private val VendorPrimaryDestinations = mapOf(
+    VendorSection.Dashboard to Icons.Outlined.Home,
+    VendorSection.Orders to Icons.AutoMirrored.Outlined.ReceiptLong,
+    VendorSection.Catalog to Icons.Outlined.Inventory2,
+    VendorSection.Account to Icons.Outlined.Person,
+)
+
+internal val VendorPrimarySections: Set<VendorSection> = VendorPrimaryDestinations.keys
 
 @Composable
 internal fun VendorBottomBar(
-    modifier: Modifier = Modifier,
-    currentSection: VendorSection,
+    selectedSection: VendorSection,
     onSectionSelected: (VendorSection) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val selected = if (currentSection == VendorSection.Store) VendorSection.Account else currentSection
+    if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) return
+
     SequoNavigationBar(
-        destinations = VendorPrimarySections.map { SequoNavDestination(it.name, it.title(), it.icon()) },
-        selectedKey = selected.name,
+        destinations = VendorPrimaryDestinations.map { (section, icon) -> SequoNavDestination(section.name, section.title(), icon) },
+        selectedKey = selectedSection.name,
         onSelect = { key -> VendorPrimarySections.firstOrNull { it.name == key }?.let(onSectionSelected) },
         modifier = modifier,
     )
-}
-
-private val VendorPrimarySections = listOf(
-    VendorSection.Dashboard,
-    VendorSection.Orders,
-    VendorSection.Catalog,
-    VendorSection.Account,
-)
-
-@Composable
-private fun VendorSection.title(): String = when (this) {
-    VendorSection.Dashboard -> appText(Res.string.nav_dashboard)
-    VendorSection.Orders -> appText(Res.string.nav_orders)
-    VendorSection.Catalog -> appText(Res.string.nav_catalog)
-    VendorSection.Store -> appText(Res.string.nav_store)
-    VendorSection.Notifications -> appText(Res.string.nav_notifications)
-    VendorSection.Account -> appText(Res.string.nav_account)
-}
-
-private fun VendorSection.icon() = when (this) {
-    VendorSection.Dashboard -> Icons.Filled.Home
-    VendorSection.Orders -> Icons.Filled.ReceiptLong
-    VendorSection.Catalog -> Icons.Filled.Inventory2
-    VendorSection.Store -> Icons.Filled.Storefront
-    VendorSection.Notifications -> Icons.Filled.Notifications
-    VendorSection.Account -> Icons.Filled.Person
 }

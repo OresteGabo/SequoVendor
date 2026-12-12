@@ -23,9 +23,9 @@ actual fun rememberVendorIncomingOrderAlert(): VendorIncomingOrderAlert {
 /** Notification audio, never telephony, volume changes, DND bypass, or a background service. */
 @Suppress("DEPRECATION")
 private class AndroidVendorIncomingOrderPlayback(private val context: Context) : VendorIncomingOrderPlayback {
-    private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val notifications = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    private val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private val notifications = context.getSystemService(NotificationManager::class.java)
+    private val vibrator = context.getSystemService(Vibrator::class.java)
     private val attributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -34,23 +34,33 @@ private class AndroidVendorIncomingOrderPlayback(private val context: Context) :
 
     override fun start() {
         stop()
-        if (notifications.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL ||
-            audio.ringerMode == AudioManager.RINGER_MODE_SILENT) return
-        if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+        val manager = audio ?: return
+        if (!notificationsAllowed() || manager.ringerMode == AudioManager.RINGER_MODE_SILENT) return
+        if (toneAllowed(manager)) {
             val tone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             if (tone != null) {
                 val candidate = MediaPlayer()
                 player = candidate
                 try {
+                    // Preparing a system ringtone must leave the order UI and expiry timer responsive.
+                    candidate.setOnPreparedListener { prepared ->
+                        if (player === prepared) {
+                            if (toneAllowed(manager)) runCatching { prepared.start() }.onFailure { releasePlayer() }
+                            else stop()
+                        }
+                    }
+                    candidate.setOnErrorListener { failed, _, _ ->
+                        if (player === failed) releasePlayer()
+                        true
+                    }
                     candidate.setAudioAttributes(attributes)
                     candidate.setDataSource(context, tone)
                     candidate.isLooping = true
-                    candidate.prepare()
-                    candidate.start()
+                    candidate.prepareAsync()
                 } catch (_: Exception) { releasePlayer() }
             }
         }
-        if (vibrator.hasVibrator() && audio.shouldVibrate(AudioManager.VIBRATE_TYPE_NOTIFICATION)) {
+        if (vibrator?.hasVibrator() == true && manager.shouldVibrate(AudioManager.VIBRATE_TYPE_NOTIFICATION)) {
             val pattern = longArrayOf(0, 300, 250, 300, 1_150)
             try {
                 if (Build.VERSION.SDK_INT >= 26)
@@ -62,14 +72,20 @@ private class AndroidVendorIncomingOrderPlayback(private val context: Context) :
 
     override fun stop() {
         releasePlayer()
-        try { vibrator.cancel() } catch (_: SecurityException) { }
+        try { vibrator?.cancel() } catch (_: SecurityException) { }
     }
 
+    private fun notificationsAllowed(): Boolean =
+        notifications?.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
+
+    private fun toneAllowed(manager: AudioManager): Boolean = runCatching {
+        notificationsAllowed() && manager.ringerMode == AudioManager.RINGER_MODE_NORMAL &&
+            manager.getStreamVolume(AudioManager.STREAM_NOTIFICATION) > 0
+    }.getOrDefault(false)
+
     private fun releasePlayer() {
-        player?.let { current ->
-            try { if (current.isPlaying) current.stop() } catch (_: IllegalStateException) { }
-            current.release()
-        }
+        val current = player ?: return
         player = null
+        runCatching { current.release() }
     }
 }

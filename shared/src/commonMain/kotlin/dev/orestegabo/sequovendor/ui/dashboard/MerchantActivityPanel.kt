@@ -1,132 +1,231 @@
 package dev.orestegabo.sequovendor.ui.dashboard
 
+import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
+import dev.orestegabo.sequovendor.ui.components.VendorInlineError
+import dev.orestegabo.sequovendor.ui.components.VendorChip
+import androidx.compose.runtime.saveable.rememberSaveable
 import dev.orestegabo.sequo.design.SequoDesign
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import dev.orestegabo.sequo.design.SequoOutlineButton as OutlinedButton
-import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.orestegabo.sequovendor.core.activity.MerchantActivityAdjustment
+import dev.orestegabo.sequovendor.core.activity.MerchantActivityPeriod
+import dev.orestegabo.sequovendor.core.activity.MerchantActivitySummary
 import dev.orestegabo.sequovendor.core.activity.MerchantActivitySnapshot
+import dev.orestegabo.sequovendor.core.activity.MerchantPayoutDisplayStage
 import dev.orestegabo.sequovendor.core.activity.MerchantPayoutSnapshot
-import dev.orestegabo.sequovendor.core.activity.MerchantSettlementStage
+import dev.orestegabo.sequovendor.core.activity.displayStage
+import dev.orestegabo.sequovendor.core.activity.summarize
 import dev.orestegabo.sequovendor.core.network.ApiFailure
+import dev.orestegabo.sequovendor.feature.settings.LocalAppLanguage
 import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.feature.settings.formatVendorDate
+import dev.orestegabo.sequovendor.feature.settings.spokenCfa
+import dev.orestegabo.sequovendor.model.MerchantSubOrder
 import dev.orestegabo.sequovendor.model.formatCfa
-import dev.orestegabo.sequovendor.model.formatIsoTimestampOrDash
+import dev.orestegabo.sequovendor.ui.components.KeyValueRow
 import dev.orestegabo.sequovendor.ui.components.VendorCard
+import dev.orestegabo.sequovendor.ui.orders.orderTimeLabel
+import kotlin.time.Clock
+import org.jetbrains.compose.resources.StringResource
 import sequovendor.shared.generated.resources.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MerchantActivityPanel(
     snapshot: MerchantActivitySnapshot?,
     loading: Boolean,
     failure: ApiFailure?,
     localMode: Boolean,
+    timezone: String,
     onRefresh: () -> Unit,
+    onOpenReturns: () -> Unit,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
 ) {
-    var selectedTab by remember { mutableStateOf(0) }
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var period by rememberSaveable { mutableStateOf(MerchantActivityPeriod.LAST_30_DAYS) }
     val actual = snapshot.takeUnless { loading || failure != null || localMode }
+    val summary = remember(actual, period, timezone, expanded) {
+        if (expanded) actual?.summarize(period, Clock.System.now(), timezone) else null
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(appText(Res.string.finance_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(appText(Res.string.finance_scope), style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = onRefresh, enabled = !loading && !localMode) { Text(appText(Res.string.finance_refresh)) }
-        when {
-            localMode -> Text(appText(Res.string.finance_local))
-            loading -> Text(appText(Res.string.finance_loading))
-            failure != null -> {
-                Text(appText(failure.userMessage), color = MaterialTheme.colorScheme.error)
-                Text(appText(Res.string.finance_hidden))
+        VendorCard {
+            Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(appText(Res.string.finance_title), Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                when {
+                    localMode -> Text(appText(Res.string.finance_local))
+                    loading -> VendorLoadingIndicator(appText(Res.string.finance_loading))
+                    failure != null -> {
+                        VendorInlineError(appText(failure.userMessage) + "\n" + appText(Res.string.finance_hidden))
+                    }
+                    actual != null && !expanded -> PayoutOverview(actual)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onOpenReturns) { Text(appText(Res.string.finance_returns)) }
+                    if (!localMode) {
+                        TextButton(onClick = { onExpandedChange(!expanded) }) {
+                            Text(appText(if (expanded) Res.string.dashboard_finance_hide else Res.string.dashboard_finance_open))
+                        }
+                    }
+                    if (failure != null || expanded) {
+                        TextButton(onClick = onRefresh, enabled = !loading && !localMode) {
+                            Text(appText(Res.string.finance_refresh))
+                        }
+                    }
+                }
             }
         }
-        if (actual == null) return@Column
-        ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 0.dp) {
-            listOf(Res.string.finance_sales, Res.string.finance_returns, Res.string.finance_payouts).forEachIndexed { index, label ->
-                Tab(selected = selectedTab == index, onClick = { selectedTab = index }, text = { Text(appText(label)) })
+        if (summary == null) return@Column
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            VendorChip(appText(Res.string.finance_sales), selectedTab != 2, { selectedTab = 0 })
+            VendorChip(appText(Res.string.finance_payouts), selectedTab == 2, { selectedTab = 2 })
+        }
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MerchantActivityPeriod.entries.forEach { choice ->
+                VendorChip(appText(choice.label()), period == choice, { period = choice }, role = Role.RadioButton)
             }
         }
-        when (selectedTab) {
-            0 -> {
-                if (actual.orders.isEmpty()) Text(appText(Res.string.finance_empty_sales))
-                actual.orders.forEach { order ->
-                    ActivityRecord("${order.displayReference} · ${order.status.label()}") {
-                        ActivityField(appText(Res.string.order_id), order.displayOrderReference ?: unknown())
-                        ActivityField(appText(Res.string.finance_order_state), merchantOrderState(order.orderStatus))
-                        ActivityField(appText(Res.string.finance_customer_payment), customerPaymentState(order.orderPaymentStatus))
-                        ActivityField(appText(Res.string.finance_created), order.orderCreatedAt.formatIsoTimestampOrDash())
-                        order.deliveredAt?.let { ActivityField(appText(Res.string.finance_delivered), it.formatIsoTimestampOrDash()) }
-                        order.lines.forEach { Text("${it.quantity} × ${it.productName}") }
-                        ActivityField(appText(Res.string.order_item_subtotal), order.itemSubtotalCfa.formatCfa())
-                        ActivityField(appText(Res.string.order_commission), order.commissionCfa.formatCfa())
-                        ActivityField(appText(Res.string.finance_order_net), order.merchantNetCfa.formatCfa())
-                    }
-                }
-            }
-            1 -> {
-                if (actual.returns.isEmpty()) Text(appText(Res.string.finance_empty_returns))
-                actual.returns.forEach { item ->
-                    ActivityRecord(item.publicReference?.takeIf(String::isNotBlank) ?: item.id) {
-                        ActivityField(appText(Res.string.order_id), item.orderReference?.takeIf(String::isNotBlank) ?: item.orderId)
-                        ActivityField(appText(Res.string.account_status), returnState(item.status))
-                        item.lines.forEach { Text("${it.quantity} × ${it.productName}") }
-                        ActivityField(appText(Res.string.finance_return_requested_at), item.requestedAt.formatIsoTimestampOrDash())
-                        item.droppedAt?.let { ActivityField(appText(Res.string.finance_return_dropped_at), it.formatIsoTimestampOrDash()) }
-                        item.collectedBySequoAt?.let { ActivityField(appText(Res.string.finance_return_collected_at), it.formatIsoTimestampOrDash()) }
-                        item.receivedBySequoAt?.let { ActivityField(appText(Res.string.finance_return_received_at), it.formatIsoTimestampOrDash()) }
-                        ActivityField(appText(Res.string.finance_inspection), when (item.inspectionDecision) {
-                            "ACCEPTED" -> appText(Res.string.finance_inspection_accepted)
-                            "REJECTED" -> appText(Res.string.finance_inspection_rejected)
-                            else -> unknown()
-                        })
-                        ActivityField(appText(Res.string.finance_customer_payment), customerPaymentState(item.orderPaymentStatus))
-                        ActivityField(appText(Res.string.finance_refund_instruction), when (item.refundInstructionState) {
-                            "REQUESTED" -> appText(Res.string.finance_refund_requested)
-                            "NOT_INSTRUCTED" -> appText(Res.string.finance_refund_not_instructed)
-                            "LEGACY_REVIEW_REQUIRED" -> appText(Res.string.finance_legacy_review)
-                            else -> unknown()
-                        })
-                        ActivityField(appText(Res.string.finance_refund_payment), when (item.refundPaymentStatus) {
-                            "NOT_SUBMITTED" -> appText(Res.string.finance_refund_not_submitted)
-                            "UNCONFIRMED" -> appText(Res.string.finance_refund_unconfirmed)
-                            else -> unknown()
-                        })
-                    }
-                }
-            }
-            2 -> {
-                Text(appText(Res.string.finance_no_transfer_confirmation), style = MaterialTheme.typography.bodySmall)
-                if (actual.payouts.isEmpty()) Text(appText(Res.string.finance_empty_payouts))
-                actual.payouts.forEach { payout ->
-                    ActivityRecord(payout.publicReference?.takeIf(String::isNotBlank) ?: payout.id) {
-                        ActivityField(appText(Res.string.order_id), payout.orderReference?.takeIf(String::isNotBlank) ?: payout.orderId)
-                        ActivityField(appText(Res.string.finance_source_line), payout.sourceOrderItemReference?.takeIf(String::isNotBlank) ?: payout.sourceOrderItemId)
-                        ActivityField(appText(Res.string.account_status), payoutState(payout))
-                        ActivityField(appText(Res.string.finance_payout_net), payout.merchantNetCfa.formatCfa())
-                        ActivityField(appText(Res.string.order_commission), payout.commissionCfa.formatCfa())
-                        ActivityField(appText(Res.string.finance_received), payout.packageReceivedAt.formatIsoTimestampOrDash())
-                        ActivityField(appText(Res.string.finance_eligible), payout.payoutEligibleAt.formatIsoTimestampOrDash())
-                        ActivityField(appText(Res.string.finance_due), payout.payoutDueBy.formatIsoTimestampOrDash())
-                        if (payout.activeReturnHold) Text(appText(Res.string.finance_return_hold))
-                        if (payout.activeDisputeHold) Text(appText(Res.string.finance_dispute_hold))
-                    }
-                }
+        if (summary.from != null && summary.through != null) {
+            val language = LocalAppLanguage.current
+            val periodLabel = appText(Res.string.finance_period_range)
+                .replace("{start}", formatVendorDate(summary.from, language))
+                .replace("{end}", formatVendorDate(summary.through, language))
+            Text("$periodLabel · ${summary.timezone}", style = MaterialTheme.typography.bodySmall)
+        }
+        if (selectedTab == 2) PayoutActivity(summary) else SalesActivity(summary)
+    }
+}
+
+@Composable
+private fun PayoutOverview(snapshot: MerchantActivitySnapshot) {
+    val attentionLabels = remember(snapshot) {
+        snapshot.payouts.mapNotNull { payout ->
+            val stage = payout.displayStage()
+            payoutStageLabel(payout, stage).takeIf { stage in holdStages || stage == MerchantPayoutDisplayStage.FAILED }
+        }.distinct()
+    }
+    if (attentionLabels.isEmpty()) {
+        val latest = snapshot.payouts.maxByOrNull { it.packageReceivedAt.orEmpty() }
+        Text(if (latest == null) appText(Res.string.dashboard_finance_empty)
+            else "${latest.displayReference} · ${appText(payoutStageLabel(latest))}")
+    } else {
+        attentionLabels.forEach { label -> Text(appText(label)) }
+    }
+}
+
+@Composable
+private fun SalesActivity(summary: MerchantActivitySummary) {
+    ActivityRecord(appText(Res.string.finance_delivered_sales)) {
+        if (summary.sales.count == 0) {
+            Text(appText(Res.string.finance_no_delivered_sales))
+        } else {
+            KeyValueRow(appText(Res.string.finance_delivered_order_count), summary.sales.count.toString())
+            FinanceAmount(appText(Res.string.finance_gross_sales), summary.sales.grossCfa)
+            FinanceAmount(appText(Res.string.order_commission), summary.sales.commissionCfa)
+            FinanceAmount(appText(Res.string.finance_base_seller_net), summary.sales.sellerNetCfa)
+        }
+    }
+    Text(appText(Res.string.finance_verified_orders), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    if (summary.orders.isEmpty()) Text(appText(Res.string.finance_empty_sales))
+    summary.orders.forEach { order -> SaleRecord(order, summary.timezone) }
+}
+
+@Composable
+private fun SaleRecord(order: MerchantSubOrder, timezone: String) {
+    ActivityRecord("${order.displayReference} · ${order.status.label()}") {
+        if (order.testOrder == true) Text(appText(Res.string.finance_test_order), style = MaterialTheme.typography.labelLarge)
+        order.displayOrderReference?.let { KeyValueRow(appText(Res.string.order_id), it) }
+        KeyValueRow(appText(Res.string.finance_order_state), merchantOrderState(order.orderStatus))
+        if (order.testOrder != true) {
+            KeyValueRow(appText(Res.string.finance_customer_payment), customerPaymentState(order.orderPaymentStatus))
+        }
+        ActivityTime(Res.string.finance_created, order.orderCreatedAt, timezone)
+        ActivityTime(Res.string.finance_delivered, order.deliveredAt, timezone)
+        order.lines.forEach { Text("${it.quantity} × ${it.productName}") }
+        FinanceAmount(appText(Res.string.order_item_subtotal), order.itemSubtotalCfa.toLong())
+        FinanceAmount(appText(Res.string.order_commission), order.commissionCfa.toLong())
+        FinanceAmount(appText(Res.string.finance_order_net), order.merchantNetCfa.toLong())
+    }
+}
+
+@Composable
+private fun PayoutActivity(summary: MerchantActivitySummary) {
+    Text(appText(Res.string.finance_payouts_by_receipt), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    if (summary.payouts.isEmpty()) Text(appText(Res.string.finance_empty_payouts))
+    summary.payouts.forEach { payout ->
+        ActivityRecord(payout.displayReference) {
+            KeyValueRow(appText(Res.string.order_id), payout.displayOrderReference)
+            KeyValueRow(appText(Res.string.finance_source_line), payout.sourceOrderItemReference?.takeIf(String::isNotBlank) ?: payout.sourceOrderItemId)
+            val stage = payout.displayStage()
+            KeyValueRow(appText(Res.string.account_status), appText(payoutStageLabel(payout, stage)))
+            FinanceAmount(appText(Res.string.finance_payout_net), payout.merchantNetCfa.toLong())
+            FinanceAmount(appText(Res.string.order_commission), payout.commissionCfa.toLong())
+            ActivityTime(Res.string.finance_received, payout.packageReceivedAt, summary.timezone)
+            ActivityTime(Res.string.finance_eligible, payout.payoutEligibleAt, summary.timezone)
+            ActivityTime(Res.string.finance_due, payout.payoutDueBy, summary.timezone)
+            if (stage !in holdStages) {
+                if (payout.activeReturnHold) Text(appText(Res.string.finance_return_hold))
+                if (payout.activeDisputeHold) Text(appText(Res.string.finance_dispute_hold))
             }
         }
     }
+    ActivityRecord(appText(Res.string.finance_posted_adjustments)) {
+        when {
+            summary.adjustmentCfa == null -> Text(appText(Res.string.finance_adjustments_unavailable))
+            summary.adjustments.isEmpty() -> Text(appText(Res.string.finance_no_adjustments))
+            else -> FinanceAmount(appText(Res.string.finance_adjustment_total), summary.adjustmentCfa)
+        }
+        summary.adjustments.forEach { adjustment -> AdjustmentRecord(adjustment, summary.timezone) }
+    }
 }
+
+@Composable
+private fun AdjustmentRecord(entry: MerchantActivityAdjustment, timezone: String) {
+    FinanceAmount(entry.displayReference, entry.signedAmountCfa)
+    KeyValueRow(appText(Res.string.finance_payout_reference), entry.payout.displayReference)
+    ActivityTime(Res.string.finance_adjustment_posted_at, entry.adjustment.createdAt, timezone)
+}
+
+@Composable
+private fun FinanceAmount(label: String, amount: Long) {
+    KeyValueRow(label, amount.formatCfa(), spokenValue = spokenCfa(amount))
+}
+
+@Composable
+private fun ActivityTime(label: StringResource, value: String?, timezone: String) {
+    value?.takeIf(String::isNotBlank)?.let { KeyValueRow(appText(label), orderTimeLabel(it, timezone)) }
+}
+
+private fun MerchantActivityPeriod.label(): StringResource = when (this) {
+    MerchantActivityPeriod.ALL -> Res.string.finance_period_all
+    MerchantActivityPeriod.LAST_7_DAYS -> Res.string.finance_period_week
+    MerchantActivityPeriod.LAST_30_DAYS -> Res.string.finance_period_month
+}
+
+private val holdStages = setOf(MerchantPayoutDisplayStage.HELD_RETURN, MerchantPayoutDisplayStage.HELD_DISPUTE,
+    MerchantPayoutDisplayStage.HELD_BOTH)
 
 @Composable
 private fun ActivityRecord(title: String, content: @Composable () -> Unit) {
@@ -144,49 +243,45 @@ internal fun ActivityField(label: String, value: String) {
 }
 
 @Composable
-private fun unknown() = appText(Res.string.finance_unknown)
-
-@Composable
 internal fun customerPaymentState(status: String?): String = when (status) {
     "Pending" -> appText(Res.string.finance_payment_pending)
     "Validated" -> appText(Res.string.finance_payment_validated)
     "Failed" -> appText(Res.string.finance_payment_failed)
     "Cancelled" -> appText(Res.string.finance_payment_cancelled)
     "BlockedByPolicy" -> appText(Res.string.finance_payment_blocked)
-    else -> unknown()
+    else -> appText(Res.string.finance_unknown)
 }
 
 @Composable
-internal fun merchantOrderState(status: String?): String = when (status) {
-    "ACCEPTED_FOR_FULFILLMENT" -> appText(Res.string.finance_order_accepted)
-    "DELIVERED" -> appText(Res.string.finance_order_delivered)
-    "CANCELLED" -> appText(Res.string.finance_order_cancelled)
-    "RETURN_REQUESTED" -> appText(Res.string.finance_order_return_requested)
-    "REFUNDED" -> appText(Res.string.finance_order_refunded)
-    else -> unknown()
+internal fun merchantOrderState(status: String?): String = appText(merchantOrderStateResource(status))
+
+internal fun merchantOrderStateResource(status: String?): StringResource = when (status) {
+    "ACCEPTED_FOR_FULFILLMENT", "AcceptedForFulfillment" -> Res.string.finance_order_accepted
+    "DELIVERED" -> Res.string.finance_order_delivered
+    "CANCELLED" -> Res.string.finance_order_cancelled
+    "RETURN_REQUESTED" -> Res.string.finance_order_return_requested
+    "RETURNED" -> Res.string.order_history_returned
+    "REFUNDED" -> Res.string.finance_order_refunded
+    else -> Res.string.finance_unknown
 }
 
-@Composable
-private fun returnState(status: String): String = when (status) {
-    "Requested" -> appText(Res.string.finance_return_requested)
-    "AwaitingRelayDropoff" -> appText(Res.string.finance_return_awaiting_dropoff)
-    "DroppedAtRelay" -> appText(Res.string.finance_return_dropped)
-    "CollectedBySequo" -> appText(Res.string.finance_return_collected)
-    "ReceivedBySequo" -> appText(Res.string.finance_return_received)
-    "RefundPending" -> appText(Res.string.finance_return_refund_pending)
-    "Rejected" -> appText(Res.string.finance_return_rejected)
-    else -> unknown()
-}
-
-@Composable
-private fun payoutState(payout: MerchantPayoutSnapshot): String {
-    val label = when (payout.recordedStage) {
-        MerchantSettlementStage.PENDING -> appText(Res.string.finance_payout_pending)
-        MerchantSettlementStage.ISSUED -> appText(Res.string.finance_payout_issued)
-        MerchantSettlementStage.SETTLED -> appText(Res.string.finance_payout_recorded_settled)
-        MerchantSettlementStage.FAILED -> appText(Res.string.finance_payout_failed)
-        MerchantSettlementStage.ADJUSTED -> appText(Res.string.finance_payout_adjusted)
-        MerchantSettlementStage.UNKNOWN -> unknown()
+internal fun payoutStageLabel(
+    payout: MerchantPayoutSnapshot,
+    stage: MerchantPayoutDisplayStage = payout.displayStage(),
+): StringResource = when (stage) {
+    MerchantPayoutDisplayStage.PENDING -> when (payout.status) {
+        "Eligible" -> Res.string.finance_payout_eligible
+        "Batched" -> Res.string.finance_payout_batched
+        "Approved" -> Res.string.finance_payout_approved
+        else -> Res.string.finance_payout_pending
     }
-    return "$label (${payout.status})"
+    MerchantPayoutDisplayStage.HELD_RETURN -> Res.string.finance_return_hold
+    MerchantPayoutDisplayStage.HELD_DISPUTE -> Res.string.finance_dispute_hold
+    MerchantPayoutDisplayStage.HELD_BOTH -> Res.string.returns_payout_both_holds
+    MerchantPayoutDisplayStage.ISSUED_UNCONFIRMED -> Res.string.finance_payout_issued
+    MerchantPayoutDisplayStage.PAID_UNCONFIRMED -> Res.string.finance_payout_recorded_settled
+    MerchantPayoutDisplayStage.CONFIRMED -> Res.string.finance_payout_confirmed
+    MerchantPayoutDisplayStage.FAILED -> Res.string.finance_payout_failed
+    MerchantPayoutDisplayStage.ADJUSTED -> Res.string.finance_payout_adjusted
+    MerchantPayoutDisplayStage.UNKNOWN -> Res.string.finance_unknown
 }

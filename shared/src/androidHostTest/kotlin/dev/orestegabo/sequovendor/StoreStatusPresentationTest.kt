@@ -2,7 +2,9 @@ package dev.orestegabo.sequovendor
 
 import dev.orestegabo.sequovendor.feature.settings.AppLanguage
 import dev.orestegabo.sequovendor.model.StoreAvailabilityState
+import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
 import dev.orestegabo.sequovendor.ui.store.storeStatusText
+import dev.orestegabo.sequovendor.ui.store.storeStatusTone
 import kotlin.test.*
 
 class StoreStatusPresentationTest {
@@ -33,5 +35,13 @@ class StoreStatusPresentationTest {
         assertEquals("Unavailable", storeStatusText(state("FUTURE_UNKNOWN", open = true), AppLanguage.English))
         assertEquals("Open", storeStatusText(state(null, open = true), AppLanguage.English))
         assertEquals("Paused", storeStatusText(state(null, open = false), AppLanguage.English))
+    }
+
+    @Test fun staleOrUnrecognizedStatesDoNotSignalCurrentOrderability() {
+        val acceptingOrders = state("OPEN", open = true).copy(canAcceptOrders = true)
+        assertEquals(VendorStatusTone.Active, storeStatusTone(acceptingOrders, isCurrent = true))
+        assertEquals(VendorStatusTone.Neutral, storeStatusTone(acceptingOrders, isCurrent = false))
+        assertEquals(VendorStatusTone.Critical, storeStatusTone(acceptingOrders.copy(openStatus = "FUTURE_UNKNOWN"), isCurrent = true))
+        assertEquals(VendorStatusTone.Attention, storeStatusTone(acceptingOrders.copy(openStatus = "OUTSIDE_HOURS"), isCurrent = true))
     }
 }

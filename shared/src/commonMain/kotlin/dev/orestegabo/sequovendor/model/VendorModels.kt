@@ -1,6 +1,8 @@
 package dev.orestegabo.sequovendor.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 
 data class VendorSession(
     val merchantId: String,
@@ -11,6 +13,7 @@ data class VendorSession(
     val userId: String = merchantId,
     val email: String? = null,
     val status: String? = null,
+    val workspaceGeneration: Long = 0,
 )
 
 enum class VendorSection {
@@ -20,6 +23,7 @@ enum class VendorSection {
     Store,
     Notifications,
     Account,
+    Returns,
 }
 
 @Serializable
@@ -142,6 +146,9 @@ data class MerchantSubOrder(
     val responseExpiryDisposition: String? = null,
     val responseDisposition: String? = null,
     val serverNow: String? = null,
+    val fulfillmentMode: String? = null,
+    val orderUnderReview: Boolean? = null,
+    val testOrder: Boolean? = null,
 ) {
     val displayReference: String
         get() = publicReference?.takeIf(String::isNotBlank) ?: subOrderCode
@@ -202,6 +209,18 @@ data class VendorOrderLine(
     val unitPriceCfa: Int,
     val lineTotalCfa: Int = unitPriceCfa * quantity,
     val optionLabel: String? = null,
+    val preparationNote: String? = null,
+    val productReference: String? = null,
+    val measurementAmount: String? = null,
+    val measurementUnit: String? = null,
+    val selectedOptions: List<VendorPaidOrderOption> = emptyList(),
+)
+
+@Serializable
+data class VendorPaidOrderOption(
+    val type: String,
+    val groupLabel: String,
+    val choiceLabel: String,
 )
 
 @Serializable
@@ -235,6 +254,15 @@ data class CatalogProduct(
     val sharedReferenceCleared: Boolean = false,
     val unitDeliveryWeightGrams: Int? = null,
     val bulky: Boolean = false,
+    val imageUrls: List<String> = emptyList(),
+    val merchantReference: String? = null,
+    val publicReference: String? = null,
+    val revision: Long? = null,
+    val draftTargetId: String? = null,
+    val draftOfferStatus: CatalogProductStatus? = null,
+    val pendingCreate: Boolean = false,
+    val outOfStock: Boolean = false,
+    val bargainFloorCleared: Boolean = false,
 )
 
 @Serializable
@@ -307,7 +335,18 @@ data class VendorNegotiationThread(
     val messages: List<VendorNegotiationMessage> = emptyList(),
     val acceptedPriceCfa: Int? = null,
     val maxMerchantAttempts: Int = 3,
+    val pendingOfferId: String? = pendingCustomerOfferId,
+    val allowedActions: Set<VendorNegotiationAction> = emptySet(),
+    val publicReference: String? = null,
+    val nextActor: String? = null,
+    val latestOfferCfa: Int? = null,
+    val catalogPriceCfa: Int? = null,
+    val maxCustomerAttempts: Int = 3,
+    val acceptedAt: String? = null,
 )
+
+@Serializable
+enum class VendorNegotiationAction { ACCEPT, REJECT, COUNTER_OFFER, MESSAGE }
 
 @Serializable
 enum class VendorNegotiationStatus {
@@ -357,12 +396,13 @@ data class StoreSettingChange(val id: String, val actorUserId: String, val reaso
 
 typealias StoreStatus = StoreAvailabilityState
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class OpeningHoursDay(
     val dayOfWeek: Int,
     val opensAt: String,
     val closesAt: String,
-    val closed: Boolean = false,
+    @EncodeDefault val closed: Boolean = false,
 )
 
 @Serializable
@@ -396,6 +436,8 @@ data class VendorNotification(
     val readAt: String? = null,
     val archivedAt: String? = null,
     val createdAt: String,
+    val recipientUserId: String? = null,
+    val merchantId: String? = null,
 ) {
     val unread: Boolean
         get() = readAt == null
@@ -474,7 +516,13 @@ sealed interface VendorUiError {
     data object Unexpected : VendorUiError
 }
 
-fun Int.formatCfa(): String = "${formatGroupedInt()} CFA"
+fun Int.formatCfa(): String = toLong().formatCfa()
+
+fun Long.formatCfa(): String {
+    val amount = toString()
+    val grouped = amount.removePrefix("-").reversed().chunked(3).joinToString(" ").reversed()
+    return if (this < 0) "-$grouped CFA" else "$grouped CFA"
+}
 
 fun Int?.formatCfaOrDash(): String = this?.formatCfa() ?: "-"
 
@@ -500,12 +548,6 @@ fun String.formatIsoTimestamp(): String {
     return if (time == null) "$day $month $year" else "$day $month $year, $time"
 }
 
-private fun Int.formatGroupedInt(): String =
-    toString()
-        .reversed()
-        .chunked(3)
-        .joinToString(" ")
-        .reversed()
 
 private val MonthLabels = listOf(
     "Jan",
@@ -600,9 +642,7 @@ object DemoVendorData {
             category = "food",
             subcategory = "Fresh fish",
             detail = "Prepared morning batch",
-            stockSummary = "Available",
             updatedAt = "2026-10-10T09:15:00Z",
-            stockCount = 18,
             preparationTimeMinutes = 25,
             returnEligible = false,
         ),
@@ -616,9 +656,7 @@ object DemoVendorData {
             category = "grocery",
             subcategory = "Pantry",
             detail = "Needs live seller photo",
-            stockSummary = "Available",
             updatedAt = "2026-10-09T17:40:00Z",
-            stockCount = 42,
             returnEligible = true,
         ),
         CatalogProduct(
@@ -631,9 +669,8 @@ object DemoVendorData {
             category = "food",
             subcategory = "Bundles",
             detail = "Paused locally until stock returns",
-            stockSummary = "Out of stock",
             updatedAt = "2026-10-08T11:00:00Z",
-            stockCount = 0,
+            outOfStock = true,
             preparationTimeMinutes = 30,
             returnEligible = false,
         ),
@@ -647,9 +684,7 @@ object DemoVendorData {
             category = "grocery",
             subcategory = "Draft",
             detail = "Local draft only",
-            stockSummary = "Draft",
             updatedAt = "2026-10-10T12:00:00Z",
-            stockCount = null,
             returnEligible = true,
         ),
     )

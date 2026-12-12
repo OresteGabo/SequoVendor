@@ -1,25 +1,14 @@
-# Sequo Vendor MVP Status
+# Sequo Vendor MVP status
 
-Source contract: `/Users/muhirwagabooreste/AndroidStudioProjects/SequoService/sequo-api/docs/contracts/contrat_mvp_sequo.tex`
+This page tracks Vendor’s obligations in the signed MVP contract. The guarded local runs use synthetic accounts and no funds. Read the device evidence and the open staging checks before approving distribution. [MVP contract](../../sequo-api/docs/contracts/contrat_mvp_sequo.tex)
 
-This file tracks only contract-listed MVP scope for the vendor app.
+| Contract area | Observed evidence | Remaining rollout check |
+| --- | --- | --- |
+| Merchant sign-in, approval and shop access | A fresh synthetic applicant signed in on physical Android, submitted an application, received staff approval and opened the provisioned shop. The API resolves access through `/api/auth/me` and current shop membership. Cross-shop access and access after staff removal were denied in the difficult-branches run. | Repeat from a clean signed install against isolated staging with the authorized Google and Apple identities. |
+| Public shop, availability and catalog | Physical Android saved a public profile and hours, uploaded a camera photo, activated the listing and exposed it in Market and the directory. Sequo for iOS read the same published listing in the simulator. The API covered draft visibility and media requirements. | Complete a new listing and staging journey on a signed iPhone. |
+| Variants, units, food options and bargaining | API fixtures exercised apparel, pack, measured and food option snapshots plus a locked negotiated price and expiry. | Confirm representative selections on the signed customer and merchant builds. |
+| Incoming orders and fulfillment | Physical Android received the paid part, accepted, prepared and packed it. The authorized courier API completed handoff and delivery, and Sequo read the same final state. The iOS simulator exercised acceptance and refusal, and physical Android cancelled that same accepted fixture order. The API covered deadline expiry, grouped review and replay after a lost response. | Repeat confirm, refuse and cancel from clean signed builds. Train Operations on the review queue and approve the process for resolving holds. [Cancellation contract](MERCHANT_CANCELLATION_CONTRACT.md) |
+| Returns, sales and payout visibility | The API covered seller-scoped return custody, one persisted refund instruction, delivered sales amounts, adjustments and shop isolation. The no-funds physical Android journey confirmed zero recognized sales and zero payouts. | Verify staged Finance reconciliation and payout visibility from a clean signed install with eligible synthetic records. [Payment readiness](PAYMENT_PROVIDER_READINESS.md) |
+| Merchant notifications | The local order alert used the recorded 60-second alert and 15-minute response policy. API tests covered `SEQUO_MERCHANT` recipient scope, logout and membership revocation. | Prove provider delivery, tap routing and cold-open on physical Android and iPhone with the staged transport. |
 
-| Contract item | Status | Progress | Evidence | Remaining MVP work |
-| --- | --- | ---: | --- | --- |
-| Vendor login/account context | In progress | 90% | `shared/src/commonMain/kotlin/dev/orestegabo/sequovendor/core/auth`, `ui/account` | Replace temporary merchant selection when API exposes merchant context robustly. |
-| Merchant receives orders | In progress | 85% | `core/fulfillment`, `ui/dashboard`, `ui/orders` | Validate with real merchant accounts and production data. |
-| Merchant accepts/rejects/prepares/marks ready | In progress | 85% | `MerchantFulfillmentApiClient`, order detail actions | Continue duplicate-submit and localized error QA. |
-| Merchant adds/edits/deactivates products | In progress | 65% | `core/catalog`, `ui/catalog` | Backend merchant catalog write/deactivate/upload routes are still required. |
-| Product photos follow real-time policy | In progress | 50% | Product editor photo-status placeholder, API media policy | Needs merchant product photo endpoint and camera upload flow. |
-| Food options/toppings/variants | In progress | 45% | API food customization domain, local editor roadmap | Needs vendor editor support and backend write route. |
-| Seller can enable/disable bargaining | In progress | 35% | Catalog model/UI placeholders | Needs local editor controls and merchant backend field. |
-| Store availability/opening hours | In progress | 65% | `ui/store`, repository interface/local store | Needs merchant-scoped store status/hours API. |
-| Merchant follows sales/returns/payment statuses | In progress | 60% | Dashboard/order/account screens | Needs richer settlement/return visibility endpoints. |
-| Notifications for merchant events | In progress | 80% | `core/notifications`, app family `SEQUO_MERCHANT` | Final device registration and production push QA. |
-
-Recommended verification:
-
-```bash
-./gradlew :androidApp:compileDebugKotlin
-./gradlew :shared:testAndroidHostTest
-```
+[New-shop journey evidence](../build/reports/new-shop-journey/verification.md) · [Difficult branches evidence](../build/reports/difficult-branches/verification.md)

@@ -1,102 +1,34 @@
-# Payment Provider Readiness
+# Payment provider readiness
 
-Source prompts and contract tracker:
+Vendor reads verified checkout, sales, return and payout state from `sequo-api`. The guarded local checkout fixture and the isolated KKiaPay integration tests establish application behavior. A hosted staging transaction and provider confirmation remain rollout checks. [KKiaPay setup](../../sequo-api/docs/KKIAPAY_SETUP.md)
 
-- `/Users/muhirwagabooreste/AndroidStudioProjects/SequoService/sequo-api/docs/contracts/CONTRACT_MVP_TRACKER.md`
-- `/Users/muhirwagabooreste/AndroidStudioProjects/SequoService/Sequo/PAYMENTS_AND_REFERRALS.md`
-- `/Users/muhirwagabooreste/AndroidStudioProjects/SequoService/sequo-api/src/main/kotlin/dev/orestegabo/sequo_api/domain/payment`
+## Checkout and callback
 
-This audit covers the contract MVP requirement to prepare Yas Togo and Moov Africa payments without adding live credentials to source control.
+- Sequo opens the hosted KKiaPay wallet flow for the supported Togo Yas/Mixx and Moov/Flooz payment options. The API creates and refreshes the hosted session through `POST /api/orders/checkouts/{checkoutId}/kkiapay-session` and `POST /api/orders/checkouts/{checkoutId}/kkiapay-refresh`.
+- Register `POST /api/payments/kkiapay/webhook` with the staged provider. The API checks the `x-kkiapay-secret` header and uses the authenticated provider verification API to confirm the transaction, amount in whole XOF, operator and checkout linkage. A verified payment creates the seller’s order part. Pending and failed attempts stay outside the merchant queue. Callback replay retains the same order and part.
+- Check `GET /api/payments/providers` on the intended API and verify the KKiaPay `checkoutConnected` and `sandbox` fields. Legacy direct Yas and Moov adapters remain gated from customer checkout. Keep `TEST_ACCOUNT_LOGIN_ENABLED` and `TEST_ORDER_FLOW_ENABLED` off outside an approved, isolated fixture. The guarded no-funds fixture admits only its configured seeds and excludes those orders from recognized sales and payouts.
 
-## Current Implementation
+## Staging configuration
 
-| Area | Current evidence | Status |
-| --- | --- | --- |
-| Provider identifiers | `SequoPaymentProviders.YasTogo`, `SequoPaymentProviders.MoovAfrica` in `PaymentProcessing.kt` | Present |
-| Payment policy | `PaymentFeature`, `ConfigurablePaymentPolicy`, country/provider rules in `PaymentProcessing.kt` | Present |
-| Payment attempt abstraction | `SequoPaymentMethod.createPaymentAttempt` and `PaymentAttemptResult` | Present, currently handler-based |
-| Payment validation abstraction | `SequoPaymentMethod.validatePayment` and `PaymentValidationStatus` | Present, default app config keeps validation pending |
-| Cancellation abstraction | `SequoPaymentMethod.cancelPayment` and `PaymentActionResult` | Present, currently handler-based |
-| Refund abstraction | `SequoPaymentMethod.refundPayment` and `PaymentRefundResult` | Present, currently handler-based |
-| Webhook endpoint | `POST /api/payments/webhooks/{provider}` in `PaymentWebhookController.kt` | Present |
-| Webhook signature/idempotency | `PaymentWebhookService` verifies HMAC signature, replay window and duplicate event IDs | Present |
-| Order payment dependency | `OrderProcessing.kt` rejects non-validated payment and creates pending checkout states | Partial until real provider status checks are wired |
-| Merchant settlement dependency | `domain/settlement` records merchant payout accruals | Present for merchant accruals |
-| Courier payout dependency | Contract requires courier payout visibility/execution | Partial; payout visibility still needs rider-scoped endpoint/app wiring |
+The API and Payments owners manage these settings in the isolated deployment. Keep checkout disabled until the sandbox keys, callback registration and public staging base URL are ready. Replace the placeholders only in the environment or approved secret store.
 
-## Missing Provider Credentials And Config
+```dotenv
+KKIAPAY_ENABLED=false
+KKIAPAY_SANDBOX=true
+KKIAPAY_LIVE_APPROVED=false
+KKIAPAY_PUBLIC_BASE_URL=https://staging-api.example.invalid
+KKIAPAY_PUBLIC_KEY=<managed-sandbox-public-key>
+KKIAPAY_PRIVATE_KEY=<managed-sandbox-private-key>
+KKIAPAY_SECRET_KEY=<managed-sandbox-secret-key>
+KKIAPAY_WEBHOOK_SECRET=<managed-distinct-webhook-secret>
+KKIAPAY_REFUNDS_ENABLED=false
+```
 
-No real provider secrets should be committed. Production readiness needs environment-backed configuration for each provider.
+The Payments owner enables checkout on the isolated endpoint and uses an approved seeded basket to verify pending, successful, declined and replayed attempts. Export only sanitized order and payment states. Confirm the right shop receives one part after verification. [New-shop fixture evidence](../build/reports/new-shop-journey/verification.md)
 
-Suggested placeholder environment variables:
+## Refunds and payouts
 
-| Provider | Placeholder variables |
-| --- | --- |
-| Yas Togo | `YAS_TOGO_API_BASE_URL`, `YAS_TOGO_API_KEY`, `YAS_TOGO_MERCHANT_ID`, `YAS_TOGO_WEBHOOK_SECRET`, `YAS_TOGO_CALLBACK_PUBLIC_URL` |
-| Moov Africa | `MOOV_AFRICA_API_BASE_URL`, `MOOV_AFRICA_API_KEY`, `MOOV_AFRICA_MERCHANT_ID`, `MOOV_AFRICA_WEBHOOK_SECRET`, `MOOV_AFRICA_CALLBACK_PUBLIC_URL` |
-| Shared payment safety | `SEQUO_PAYMENT_WEBHOOK_REPLAY_WINDOW_SECONDS`, `SEQUO_PAYMENT_STATUS_TIMEOUT_SECONDS`, `SEQUO_PAYMENT_IDEMPOTENCY_SECRET` |
-
-Existing source already references API keys and webhook secrets in environment-backed properties. Production still needs provider base URLs, merchant account identifiers, callback URLs, and adapter configuration that fails closed when any required value is missing.
-
-## Callback And Webhook Requirements
-
-- Provider callbacks must post to `/api/payments/webhooks/{provider}` with `provider` equal to `yas_togo` or `moov_africa`.
-- Requests must include `X-Sequo-Webhook-Timestamp` and `X-Sequo-Webhook-Signature`.
-- The backend verifies a HMAC-SHA256 signature against the provider webhook secret.
-- Events must be idempotent by provider and event ID.
-- Reused event IDs with different payload hashes are rejected.
-- Callback payloads must include `eventId`, `checkoutId`, `paymentReference`, `amountCfa`, `status`, and `occurredAt`.
-
-Production provider adapters still need exact field mapping for Yas Togo and Moov Africa payloads.
-
-## Order Validation Dependency
-
-The customer order flow must not mark an order complete unless the payment status is validated. Existing `OrderProcessing.kt` already treats pending, failed, cancelled and blocked payment states as non-complete states.
-
-Remaining work:
-
-- Add provider adapters that create a provider payment reference instead of using local handler defaults.
-- Add status-check calls that convert provider status into `Pending`, `Validated`, `Failed` or `Cancelled`.
-- Ensure customer apps show pending/failure states and do not fake success.
-
-## Refund Dependency
-
-The contract requires refunds after SEQUO receives and checks returned products. The current payment domain has a refund abstraction, but production refunds need:
-
-- Provider refund API mapping.
-- Refund idempotency key.
-- Safe state for pending refund instructions.
-- Admin/support visibility for failed refund instructions.
-- Tests proving no cash-refund path is exposed through relay or rider apps.
-
-## Courier Payout Dependency
-
-Courier payout execution is not the same as payout visibility. For MVP, riders need safe visibility of their own eligible or historical payout records; real payout execution can remain behind provider adapters until provider credentials and business approval are ready.
-
-Production payout execution needs:
-
-- Provider payout API mapping.
-- Courier wallet account validation.
-- Salaried courier exclusion from freelancer payable totals.
-- Idempotent payout instruction records.
-- Admin retry/failure handling.
-
-## Readiness Summary
-
-| Capability | Readiness | Notes |
-| --- | ---: | --- |
-| Policy and supported provider model | 85% | Domain model exists. |
-| Customer payment validation rule | 70% | Backend rule exists; production provider adapters are missing. |
-| Yas Togo live checkout | 30% | Placeholder config exists; real adapter/status mapping missing. |
-| Moov Africa live checkout | 30% | Placeholder config exists; real adapter/status mapping missing. |
-| Webhook safety | 75% | Generic signature/idempotency exists; provider payload mapping must be finalized. |
-| Refunds | 35% | Domain abstraction exists; live provider refund execution missing. |
-| Courier payouts | 25% | Settlement domain exists; rider visibility and provider payout execution need work. |
-
-## MVP Blocking Items
-
-- Add provider-neutral adapter interfaces with fail-closed Yas Togo and Moov Africa implementations.
-- Add tests proving missing config returns safe pending/failed results, never fake success.
-- Wire customer payment UI to pending/validated/failed/cancelled states.
-- Expose rider payout visibility endpoints before wiring the rider payout screen.
-- Keep live provider credentials out of Git and inject them through deployment environment variables.
+- Merchant cancellation preserves the original verified payment and records `refundExecuted=false`. Operations can find the order under **Orders → Merchant cancellations and reviews**. A pending review retains existing dispatch and settlement records. [Cancellation contract](MERCHANT_CANCELLATION_CONTRACT.md)
+- After recorded physical receipt and accepted inspection, authorized Operations can record a single durable refund instruction through `POST /api/returns/{returnId}/refund`. `REQUESTED / NOT_SUBMITTED` in the returns API and `INSTRUCTION_RECORDED` in customer order history mean the instruction is pending execution. A legacy `REFUNDED` order without provider confirmation is shown as `UNCONFIRMED`.
+- A gated KKiaPay full-refund adapter exists. Persistent returns and merchant cancellations have no connected provider confirmation or financial posting flow. Finance and Operations own sandbox reconciliation, approval of allocation and evidence for a completed refund. Keep `KKIAPAY_REFUNDS_ENABLED` off until the execution and reconciliation procedure is approved.
+- `GET /api/settlements/merchant-payouts` exposes shop-scoped ledger snapshots to active merchant roles. Vendor shows recorded payout stages and adjustments. Finance owns independent transfer proof, payout initiation and reconciliation in the authorized workflow. [Settlements and returns](../../sequo-api/SETTLEMENTS_AND_RETURNS.md)

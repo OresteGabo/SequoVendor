@@ -3,6 +3,8 @@
     <!-- Keystore keys cannot transfer with these encrypted session files. -->
     <exclude domain="sharedpref" path="sequo_auth_session.xml" />
     <exclude domain="sharedpref" path="sequo_secure_tokens.xml" />
+    <exclude domain="sharedpref" path="sequo_catalog_drafts.xml" />
     <!-- A restored installation must obtain its own device identity. -->
     <exclude domain="sharedpref" path="sequo_auth_device.xml" />
+    <exclude domain="sharedpref" path="sequo_vendor_native_push.xml" />
 </full-backup-content>

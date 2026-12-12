@@ -27,4 +27,23 @@ class VendorSellingOptionsTest {
         assertEquals("0.5", saved.options.single().measureAmount)
         assertFalse(saved.options.single().active)
     }
+
+    @Test fun preparationGroupsKeepExactBoundsAndSoldOutChoicesOnSave() {
+        val extras = CatalogFoodOptionGroup(
+            id = "extras", name = "Suppléments", required = true, minSelections = 2, maxSelections = 3,
+            options = listOf(
+                CatalogFoodOption("plantain", "Plantain", priceDeltaCfa = 300),
+                CatalogFoodOption("egg", "Œuf", priceDeltaCfa = 200),
+                CatalogFoodOption("avocado", "Avocat", priceDeltaCfa = 250, available = false),
+            ),
+        )
+        assertTrue(validSellingGroups(listOf(extras)))
+        assertFalse(validSellingGroups(listOf(extras.copy(minSelections = 4))))
+        val saved = listOf(extras).toOptionsRequest(7).groups.single()
+        assertEquals(2, saved.minChoices)
+        assertEquals(3, saved.maxChoices)
+        assertEquals(listOf("plantain", "egg", "avocado"), saved.options.map { it.id })
+        assertEquals(300, saved.options.first().priceDeltaCfa)
+        assertFalse(saved.options.last().active)
+    }
 }

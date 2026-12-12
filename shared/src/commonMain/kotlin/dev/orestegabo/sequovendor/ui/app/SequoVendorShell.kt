@@ -3,35 +3,16 @@ package dev.orestegabo.sequovendor.ui.app
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeContentPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Logout
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -39,6 +20,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -50,35 +37,51 @@ import dev.orestegabo.sequovendor.core.network.NetworkConfig
 import dev.orestegabo.sequovendor.ui.orders.IncomingOrderDialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.TimeZone
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.time.TimeSource
-import sequovendor.shared.generated.resources.incoming_order_refusal_reason
 import sequovendor.shared.generated.resources.incoming_order_storage_unavailable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
-import dev.orestegabo.sequo.design.SequoPageHeader
 import dev.orestegabo.sequovendor.core.auth.createVendorWorkspaceClient
 import dev.orestegabo.sequovendor.core.auth.completeVendorSignOut
 import dev.orestegabo.sequovendor.core.auth.LocalNativeAccount
 import dev.orestegabo.sequovendor.core.auth.workspaceKey
 import dev.orestegabo.sequovendor.core.auth.AuthApiClient
+import dev.orestegabo.sequovendor.core.auth.AppleSignInResult
 import dev.orestegabo.sequovendor.core.activity.MerchantActivityApiClient
 import dev.orestegabo.sequovendor.core.activity.MerchantActivitySnapshot
+import dev.orestegabo.sequovendor.core.activity.MerchantReturnSnapshot
 import dev.orestegabo.sequovendor.core.auth.AuthApiException
 import dev.orestegabo.sequovendor.core.auth.AuthRepository
 import dev.orestegabo.sequovendor.core.auth.authorizedMerchantIds
+import dev.orestegabo.sequovendor.core.auth.authorizedShops
+import dev.orestegabo.sequovendor.core.auth.VerifiedVendorSession
+import dev.orestegabo.sequovendor.core.auth.isActiveAccount
+import dev.orestegabo.sequovendor.core.store.MerchantStorefrontProfileClient
+import dev.orestegabo.sequovendor.core.store.StorefrontPhotoSelection
+import dev.orestegabo.sequovendor.ui.store.StorefrontEditorState
+import dev.orestegabo.sequovendor.ui.store.StorefrontProfileDialog
 import dev.orestegabo.sequovendor.core.auth.AuthUserMessage
 import dev.orestegabo.sequovendor.core.auth.CurrentUser
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraft
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationState
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationStatus
 import dev.orestegabo.sequovendor.core.auth.GoogleSignInFailureReason
 import dev.orestegabo.sequovendor.core.auth.GoogleSignInResult
 import dev.orestegabo.sequovendor.core.auth.SecureSessionCache
@@ -88,16 +91,58 @@ import dev.orestegabo.sequovendor.core.auth.rememberBiometricAuthenticator
 import dev.orestegabo.sequovendor.core.auth.rememberSecureTokenStorage
 import dev.orestegabo.sequovendor.core.catalog.CatalogApiClient
 import dev.orestegabo.sequovendor.core.catalog.CatalogDraftState
+import dev.orestegabo.sequovendor.core.catalog.CatalogGalleryPreviewClient
+import dev.orestegabo.sequovendor.core.catalog.CatalogOptionsWriteResult
+import dev.orestegabo.sequovendor.core.catalog.CatalogAvailabilityWriteResult
+import dev.orestegabo.sequovendor.core.catalog.FirstShopReadiness
+import dev.orestegabo.sequovendor.core.catalog.FirstShopReadinessClient
+import dev.orestegabo.sequovendor.core.catalog.CatalogProductGallery
+import dev.orestegabo.sequovendor.core.catalog.catalogMediaApiCall
 import dev.orestegabo.sequovendor.core.catalog.FakeVendorCatalogRepository
 import dev.orestegabo.sequovendor.core.catalog.NetworkVendorCatalogRepository
 import dev.orestegabo.sequovendor.core.catalog.VendorCatalogRepository
+import dev.orestegabo.sequovendor.core.catalog.VendorCatalogSnapshot
+import dev.orestegabo.sequovendor.core.catalog.VendorCatalogDrafts
+import dev.orestegabo.sequovendor.core.catalog.VendorCatalogDraftResult
+import dev.orestegabo.sequovendor.core.catalog.VendorCatalogDraftScope
+import dev.orestegabo.sequovendor.core.catalog.rememberVendorCatalogDraftStore
+import dev.orestegabo.sequovendor.core.catalog.requiresNewCatalogCapture
 import dev.orestegabo.sequovendor.core.fulfillment.FakeMerchantFulfillmentRepository
+import dev.orestegabo.sequovendor.core.fulfillment.MerchantCancellationAction
+import dev.orestegabo.sequovendor.core.fulfillment.MerchantCancellationAttempt
+import dev.orestegabo.sequovendor.core.fulfillment.MerchantCancellationUpdate
+import dev.orestegabo.sequovendor.core.fulfillment.MerchantHandoffSnapshot
+import dev.orestegabo.sequovendor.core.fulfillment.MerchantHandoffState
 import dev.orestegabo.sequovendor.core.fulfillment.MerchantFulfillmentApiClient
 import dev.orestegabo.sequovendor.core.fulfillment.MerchantFulfillmentRepository
 import dev.orestegabo.sequovendor.core.fulfillment.NetworkMerchantFulfillmentRepository
+import dev.orestegabo.sequovendor.core.fulfillment.PendingVendorOrderMutation
+import dev.orestegabo.sequovendor.core.fulfillment.VendorOrderMutationJournal
+import dev.orestegabo.sequovendor.core.fulfillment.VendorOrderResponseFeedback
+import dev.orestegabo.sequovendor.core.fulfillment.isMerchantHistory
 import dev.orestegabo.sequovendor.core.fulfillment.VendorOrderAction
+import dev.orestegabo.sequovendor.core.fulfillment.VendorOrderResponseAttempt
+import dev.orestegabo.sequovendor.core.fulfillment.VendorOrderResponseNotice
+import dev.orestegabo.sequovendor.core.fulfillment.VendorOrderResponseUpdate
+import dev.orestegabo.sequovendor.core.fulfillment.VendorPackingAttempt
+import dev.orestegabo.sequovendor.core.fulfillment.VendorPackingFeedback
+import dev.orestegabo.sequovendor.core.fulfillment.VendorPackingNotice
+import dev.orestegabo.sequovendor.core.fulfillment.VendorPackingUpdate
+import dev.orestegabo.sequovendor.core.fulfillment.canRespondToMerchantOrder
+import dev.orestegabo.sequovendor.core.fulfillment.isValidMerchantCancellationReason
+import dev.orestegabo.sequovendor.core.fulfillment.parsePackingPackageCount
+import dev.orestegabo.sequovendor.core.fulfillment.readOrderResponse
+import dev.orestegabo.sequovendor.core.fulfillment.readPackingAction
+import dev.orestegabo.sequovendor.core.fulfillment.submitOrderResponse
+import dev.orestegabo.sequovendor.core.fulfillment.submitPackingAction
+import dev.orestegabo.sequovendor.core.fulfillment.showsHandoff
 import dev.orestegabo.sequovendor.core.network.ApiFailure
+import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.core.network.ApiResult
+import dev.orestegabo.sequovendor.core.network.SequoVendorApiException
+import dev.orestegabo.sequovendor.core.network.defaultNetworkJson
+import dev.orestegabo.sequovendor.core.network.safeApiCall
+import dev.orestegabo.sequovendor.core.network.toApiFailure
 import dev.orestegabo.sequovendor.core.network.ApiHealthClient
 import dev.orestegabo.sequovendor.core.network.ApiHealthStatus
 import dev.orestegabo.sequovendor.core.negotiation.FakeVendorNegotiationRepository
@@ -106,48 +151,84 @@ import dev.orestegabo.sequovendor.core.negotiation.NetworkVendorNegotiationRepos
 import dev.orestegabo.sequovendor.core.negotiation.VendorNegotiationRepository
 import dev.orestegabo.sequovendor.core.notifications.FakeVendorNotificationsRepository
 import dev.orestegabo.sequovendor.core.notifications.NetworkVendorNotificationsRepository
+import dev.orestegabo.sequovendor.core.notifications.VendorNegotiationEvents
+import dev.orestegabo.sequovendor.core.notifications.VendorNegotiationSignal
 import dev.orestegabo.sequovendor.core.notifications.NotificationsApiClient
 import dev.orestegabo.sequovendor.core.notifications.VendorNotificationsRepository
+import dev.orestegabo.sequovendor.core.notifications.VendorDevicePushState
+import dev.orestegabo.sequovendor.core.notifications.VendorPushBridge
+import dev.orestegabo.sequovendor.core.notifications.VendorPushPermission
+import dev.orestegabo.sequovendor.core.notifications.canRetryPushRequest
 import dev.orestegabo.sequovendor.core.notifications.loadInboxSnapshot
+import dev.orestegabo.sequovendor.core.notifications.orderLinkFor
+import dev.orestegabo.sequovendor.core.notifications.negotiationLinkFor
 import dev.orestegabo.sequovendor.core.store.createVendorStoreRepository
 import dev.orestegabo.sequovendor.core.store.VendorStoreApiClient
 import dev.orestegabo.sequovendor.model.StoreAvailabilityState
 import dev.orestegabo.sequovendor.core.store.VendorStoreRepository
+import dev.orestegabo.sequovendor.core.store.VendorStoreSettings
+import dev.orestegabo.sequovendor.core.store.editableStoreSettings
 import dev.orestegabo.sequovendor.feature.auth.AuthScreen
+import dev.orestegabo.sequovendor.feature.auth.VendorAccessContent
+import dev.orestegabo.sequovendor.feature.auth.VendorOnboardingContent
 import dev.orestegabo.sequovendor.feature.settings.AppLanguage
 import dev.orestegabo.sequovendor.feature.settings.AppThemePreference
 import dev.orestegabo.sequovendor.feature.settings.appText
 import dev.orestegabo.sequovendor.model.CatalogProduct
+import dev.orestegabo.sequovendor.model.CatalogProductSyncState
 import dev.orestegabo.sequovendor.model.CatalogFoodOptionGroup
 import dev.orestegabo.sequovendor.model.DemoVendorData
 import dev.orestegabo.sequovendor.model.MerchantSlaInfo
 import dev.orestegabo.sequovendor.model.MerchantSubOrder
 import dev.orestegabo.sequovendor.model.MerchantSubOrderStatus
-import dev.orestegabo.sequovendor.model.OpeningHoursDay
-import dev.orestegabo.sequovendor.model.OpeningHoursException
 import dev.orestegabo.sequovendor.model.VendorNotification
 import dev.orestegabo.sequovendor.model.VendorNotificationPreference
 import dev.orestegabo.sequovendor.model.VendorNotificationPreferenceEventType
 import dev.orestegabo.sequovendor.model.VendorNegotiationThread
+import dev.orestegabo.sequovendor.model.VendorNegotiationAction
+import dev.orestegabo.sequovendor.model.VendorNegotiationStatus
 import dev.orestegabo.sequovendor.model.VendorSection
 import dev.orestegabo.sequovendor.model.VendorSession
 import dev.orestegabo.sequovendor.ui.account.AccountContent
+import dev.orestegabo.sequovendor.ui.account.NegotiationDrafts
+import dev.orestegabo.sequovendor.ui.account.NegotiationReply
+import dev.orestegabo.sequovendor.ui.account.NegotiationsDialog
 import dev.orestegabo.sequovendor.ui.navigation.VendorBackHandler
 import dev.orestegabo.sequovendor.ui.catalog.CatalogContent
+import dev.orestegabo.sequovendor.ui.catalog.CatalogEntryRequest
+import dev.orestegabo.sequovendor.ui.catalog.CatalogCameraResult
+import dev.orestegabo.sequovendor.ui.catalog.CatalogPhotoUpload
+import dev.orestegabo.sequovendor.ui.catalog.CatalogGalleryActions
 import dev.orestegabo.sequovendor.ui.components.VendorCard
-import dev.orestegabo.sequovendor.ui.components.VendorChip
-import dev.orestegabo.sequovendor.ui.components.VendorMark
+import dev.orestegabo.sequovendor.ui.components.VendorInlineError
+import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
+import dev.orestegabo.sequovendor.ui.chrome.VendorAmbientBackground
 import dev.orestegabo.sequovendor.ui.chrome.VendorBottomBar
+import dev.orestegabo.sequovendor.ui.chrome.VendorDrawer
+import dev.orestegabo.sequovendor.ui.chrome.VendorPrimarySections
+import dev.orestegabo.sequovendor.ui.chrome.VendorTopAppBar
 import dev.orestegabo.sequovendor.ui.dashboard.DashboardConnectionState
 import dev.orestegabo.sequovendor.ui.dashboard.DashboardContent
+import dev.orestegabo.sequovendor.ui.dashboard.FirstShopChecklist
+import dev.orestegabo.sequovendor.ui.dashboard.PublicStorefrontPreview
 import dev.orestegabo.sequovendor.ui.notifications.NotificationsContent
+import dev.orestegabo.sequovendor.ui.returns.ReturnsInboxContent
+import dev.orestegabo.sequovendor.getPlatform
 import dev.orestegabo.sequovendor.ui.orders.OrdersContent
+import dev.orestegabo.sequovendor.ui.orders.OrderCancellationPanelState
+import dev.orestegabo.sequovendor.ui.orders.OrderPackingState
+import dev.orestegabo.sequovendor.ui.orders.OrderResponseDrafts
+import dev.orestegabo.sequovendor.ui.orders.mayHaveCancellation
 import dev.orestegabo.sequovendor.ui.store.StoreContent
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import sequovendor.shared.generated.resources.Res
 import sequovendor.shared.generated.resources.store_sync_loading
-import sequovendor.shared.generated.resources.store_sync_failed
+import sequovendor.shared.generated.resources.store_sync_conflict
+import sequovendor.shared.generated.resources.store_sync_invalid
+import sequovendor.shared.generated.resources.store_last_confirmed
+import sequovendor.shared.generated.resources.store_pending_confirmation
+import sequovendor.shared.generated.resources.store_discard_pending
 import sequovendor.shared.generated.resources.store_refresh
 import sequovendor.shared.generated.resources.store_retry_save
 import sequovendor.shared.generated.resources.auth_local_test_accounts
@@ -156,6 +237,8 @@ import sequovendor.shared.generated.resources.auth_local_test_cancel
 import sequovendor.shared.generated.resources.app_name
 import sequovendor.shared.generated.resources.app_subtitle
 import sequovendor.shared.generated.resources.auth_error_account_other_method
+import sequovendor.shared.generated.resources.auth_error_apple_failed
+import sequovendor.shared.generated.resources.auth_error_apple_unavailable
 import sequovendor.shared.generated.resources.auth_error_email_format
 import sequovendor.shared.generated.resources.auth_error_email_password
 import sequovendor.shared.generated.resources.auth_error_google_could_not_verify
@@ -174,36 +257,19 @@ import sequovendor.shared.generated.resources.auth_error_social_unavailable
 import sequovendor.shared.generated.resources.auth_error_too_many_attempts
 import sequovendor.shared.generated.resources.auth_error_unavailable
 import sequovendor.shared.generated.resources.auth_merchant_required
-import sequovendor.shared.generated.resources.auth_choose_merchant
+import sequovendor.shared.generated.resources.auth_account_inactive
+import sequovendor.shared.generated.resources.error_session_detail
+import sequovendor.shared.generated.resources.vendor_demo_notice
 import sequovendor.shared.generated.resources.auth_not_ready
-import sequovendor.shared.generated.resources.cd_notifications
-import sequovendor.shared.generated.resources.cd_open_menu
-import sequovendor.shared.generated.resources.drawer_guest
-import sequovendor.shared.generated.resources.drawer_language
-import sequovendor.shared.generated.resources.drawer_merchant
-import sequovendor.shared.generated.resources.drawer_quick_links
-import sequovendor.shared.generated.resources.drawer_signed_in
-import sequovendor.shared.generated.resources.drawer_support
-import sequovendor.shared.generated.resources.drawer_support_detail
-import sequovendor.shared.generated.resources.drawer_theme
-import sequovendor.shared.generated.resources.drawer_theme_dark
-import sequovendor.shared.generated.resources.drawer_theme_light
-import sequovendor.shared.generated.resources.drawer_theme_system
-import sequovendor.shared.generated.resources.language_en
-import sequovendor.shared.generated.resources.language_fr
-import sequovendor.shared.generated.resources.nav_catalog
-import sequovendor.shared.generated.resources.nav_catalog_subtitle
-import sequovendor.shared.generated.resources.nav_dashboard
-import sequovendor.shared.generated.resources.nav_dashboard_subtitle
-import sequovendor.shared.generated.resources.nav_notifications
-import sequovendor.shared.generated.resources.nav_notifications_subtitle
-import sequovendor.shared.generated.resources.nav_orders
-import sequovendor.shared.generated.resources.nav_orders_subtitle
-import sequovendor.shared.generated.resources.nav_account
-import sequovendor.shared.generated.resources.nav_account_subtitle
-import sequovendor.shared.generated.resources.nav_store
-import sequovendor.shared.generated.resources.nav_store_subtitle
-import sequovendor.shared.generated.resources.shell_sign_out
+import sequovendor.shared.generated.resources.onboarding_contact_required
+import sequovendor.shared.generated.resources.onboarding_invalid_application
+import sequovendor.shared.generated.resources.onboarding_request_failed
+import sequovendor.shared.generated.resources.onboarding_session_changed
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.jetbrains.compose.resources.StringResource
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -214,6 +280,9 @@ internal fun SequoVendorShell(
     onThemePreferenceChange: (AppThemePreference) -> Unit,
     onGoogleSignIn: suspend () -> GoogleSignInResult,
     onGoogleSignOut: suspend () -> Unit,
+    onAppleSignIn: (suspend (String) -> AppleSignInResult)?,
+    onStorefrontPhotoPick: (suspend () -> StorefrontPhotoSelection)?,
+    onRequestPushPermission: (() -> Unit)?,
 ) {
     val deviceId = rememberAuthDeviceId()
     val sessionStore = rememberAuthSessionStore()
@@ -226,336 +295,539 @@ internal fun SequoVendorShell(
             secureSessionCache = SecureSessionCache(secureTokenStorage, biometricAuthenticator),
         )
     }
-    val apiHealthClient = remember { ApiHealthClient() }
-    val scope = rememberCoroutineScope()
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    DisposableEffect(authRepository) { onDispose { authRepository.close() } }
+    val authScope = rememberCoroutineScope()
     val notReadyMessage = appText(Res.string.auth_not_ready)
-    val authError = { error: Throwable -> userFacingAuthError(error, notReadyMessage, language) }
+    val unavailableMessage = appText(Res.string.auth_error_unavailable)
+    val sessionExpiredMessage by rememberUpdatedState(appText(Res.string.error_session_detail))
+    val onboardingSessionMessage by rememberUpdatedState(appText(Res.string.onboarding_session_changed))
+    val inactiveAccountMessage = appText(Res.string.auth_account_inactive)
+    val merchantRequiredMessage = appText(Res.string.auth_merchant_required)
+    val authError = { error: Throwable -> userFacingAuthError(error, unavailableMessage, language) }
     val googleError = { reason: GoogleSignInFailureReason -> appText(reason.stringResource(), language) }
+    val appleFailed = appText(Res.string.auth_error_apple_failed)
+    val appleUnavailable = appText(Res.string.auth_error_apple_unavailable)
 
     var session by remember { mutableStateOf<VendorSession?>(null) }
+    var workspaceGeneration by remember { mutableStateOf(0L) }
+    var draftGeneration by remember { mutableStateOf(0L) }
     var rememberedUser by remember { mutableStateOf<CurrentUser?>(null) }
-    var merchantChoice by remember { mutableStateOf<CurrentUser?>(null) }
+    var accessUser by remember { mutableStateOf<CurrentUser?>(null) }
+    var checkingAccess by remember { mutableStateOf(true) }
+    var accessCheckFailure by remember { mutableStateOf<String?>(null) }
+    var application by remember { mutableStateOf<VendorApplicationStatus?>(null) }
+    var applicationFailure by remember { mutableStateOf<StringResource?>(null) }
+    var submittingApplication by remember { mutableStateOf(false) }
     var authNotice by remember { mutableStateOf<String?>(null) }
-    var emailAuthInProgress by remember { mutableStateOf(false) }
+    var authActionInProgress by remember { mutableStateOf(false) }
     var googleSignInInProgress by remember { mutableStateOf(false) }
-    var currentSection by remember { mutableStateOf(VendorSection.Dashboard) }
-    var apiHealthStatus by remember { mutableStateOf<ApiHealthStatus?>(null) }
+    var appleSignInInProgress by remember { mutableStateOf(false) }
     var localTestAccounts by remember { mutableStateOf(emptyList<LocalNativeAccount>()) }
     var showLocalTestAccounts by remember { mutableStateOf(false) }
-    var localTestBusy by remember { mutableStateOf(false) }
+    var shopPickerOpen by remember { mutableStateOf(false) }
+    var shopPickerFailure by remember { mutableStateOf<String?>(null) }
+    val sectionDrafts = rememberVendorSectionDrafts(draftGeneration)
+    val catalogDraftStore = rememberVendorCatalogDraftStore()
     LaunchedEffect(authRepository) {
         runCatching { authRepository.localDevelopmentAccess() }.onSuccess { access ->
             localTestAccounts = if (access.enabled && access.mode == "LOCAL_FIXTURE") access.accounts else emptyList()
         }
     }
 
-    val localOrders = remember { DemoVendorData.orders() }
-    val localProducts = remember { DemoVendorData.products() }
-    val localNotifications = remember { DemoVendorData.notifications() }
-    val localNegotiations = remember { DemoVendorData.negotiations() }
-    var products by remember(session?.userId, session?.merchantId, session?.localMode) { mutableStateOf(emptyList<CatalogProduct>()) }
-    var notifications by remember(session?.userId, session?.merchantId, session?.localMode) {
-        mutableStateOf(if (session?.localMode == true) localNotifications else emptyList<VendorNotification>())
-    }
-    var negotiations by remember(session?.userId, session?.merchantId, session?.localMode) { mutableStateOf(emptyList<VendorNegotiationThread>()) }
-    var notificationPreference by remember(session?.userId, session?.merchantId, session?.localMode) { mutableStateOf(VendorNotificationPreference()) }
-    suspend fun clearSavedSessionForDifferentAccount() {
-        merchantChoice = null
-        if (rememberedUser != null || authRepository.getSavedSession() != null) {
-            runCatching { authRepository.logout() }
-            runCatching { onGoogleSignOut() }
-            rememberedUser = null
-            session = null
-        }
+    fun hideAccess() {
+        VendorPushBridge.setSessionEligible(false)
+        session = null
+        accessUser = null
+        rememberedUser = null
+        draftGeneration++
+        shopPickerOpen = false
+        shopPickerFailure = null
+        accessCheckFailure = null
+        application = null
+        applicationFailure = null
     }
 
-    suspend fun signOutCurrentWorkspace() {
-        completeVendorSignOut(
-            clearStoredSession = { authRepository.logout() },
-            clearWorkspace = {
-                rememberedUser = null
-                merchantChoice = null
-                session = null
-                showLocalTestAccounts = false
-                authNotice = null
-            },
-            signOutProvider = onGoogleSignOut,
-        )
-    }
-
-    suspend fun openMerchantWorkspace(user: CurrentUser, selection: String? = null) {
-        val authorizedIds = user.authorizedMerchantIds()
-        if (authorizedIds.isEmpty() || (selection != null && selection !in authorizedIds)) {
-            authRepository.logout()
-            rememberedUser = null
-            merchantChoice = null
-            authNotice = authError(AuthApiException(403, AuthUserMessage.MerchantRoleRequired))
-            return
-        }
-        val merchantId = selection ?: authorizedIds.singleOrNull()
-        if (merchantId == null) {
-            merchantChoice = user
-            return
-        }
-        val saved = authRepository.getSavedSession() ?: return
+    fun rememberVerifiedUser(user: CurrentUser?) {
+        val prior = rememberedUser
+        if (prior?.id != user?.id ||
+            prior?.authorizedShops()?.associate { it.merchantId to it.roles } !=
+            user?.authorizedShops()?.associate { it.merchantId to it.roles }
+        ) draftGeneration++
         rememberedUser = user
-        authRepository.rememberUser(user)
-        merchantChoice = null
+    }
+
+    suspend fun clearStoredAccount() {
+        val previous = authRepository.clearLocalSession()
+        if (previous != null) authScope.launch { authRepository.revokeSession(previous) }
+    }
+
+    fun launchAuthAction(action: suspend () -> Unit) {
+        if (authActionInProgress) return
+        authActionInProgress = true
+        authNotice = null
+        authScope.launch {
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                authNotice = authError(failure)
+            } finally {
+                authActionInProgress = false
+            }
+        }
+    }
+
+    fun signOutCurrentWorkspace() {
+        if (session?.localMode == true) {
+            hideAccess()
+            authNotice = null
+            return
+        }
+        launchAuthAction {
+            checkingAccess = true
+            hideAccess()
+            showLocalTestAccounts = false
+            try {
+                completeVendorSignOut(
+                    clearStoredSession = ::clearStoredAccount,
+                    clearWorkspace = ::hideAccess,
+                    signOutProvider = onGoogleSignOut,
+                )
+            } finally {
+                checkingAccess = false
+            }
+        }
+    }
+
+    suspend fun openMerchantWorkspace(user: CurrentUser, selection: String?, verifiedToken: String? = null) {
+        if (!user.isActiveAccount()) {
+            hideAccess()
+            clearStoredAccount()
+            authNotice = inactiveAccountMessage
+            return
+        }
+        rememberVerifiedUser(user)
+        accessUser = user
+        val authorizedIds = user.authorizedMerchantIds()
+        if (authorizedIds.isEmpty()) VendorPushBridge.setSessionEligible(false)
+        val merchantId = selection ?: authorizedIds.singleOrNull()
+        if (merchantId == null) return
+        if (merchantId !in authorizedIds) {
+            accessCheckFailure = merchantRequiredMessage
+            return
+        }
+        val token = verifiedToken ?: authRepository.getSavedSession()?.accessToken ?: return
+        accessUser = null
+        shopPickerOpen = false
+        shopPickerFailure = null
+        application = null
+        applicationFailure = null
         session = VendorSession(
             merchantId = merchantId,
             displayName = user.displayName,
-            accessToken = saved.accessToken,
+            accessToken = token,
             authProvider = user.provider,
             localMode = false,
             userId = user.id,
             email = user.email,
             status = user.status,
+            workspaceGeneration = ++workspaceGeneration,
         )
+        VendorPushBridge.setSessionEligible(true)
     }
 
-    LaunchedEffect(authRepository) {
+    suspend fun updateApplication(user: CurrentUser, draft: VendorApplicationDraft? = null) {
+        applicationFailure = null
         try {
-            rememberedUser = authRepository.getRememberedUser()
-            authRepository.restoreSavedSession()?.let { openMerchantWorkspace(it) }
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { authNotice = authError(failure) }
+            val status = if (draft == null) authRepository.vendorApplication(user.id)
+            else authRepository.submitVendorApplication(user.id, draft)
+            if (accessUser?.id != user.id) return
+            if (status == null) {
+                hideAccess()
+                authNotice = onboardingSessionMessage
+            } else {
+                application = status
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (accessUser?.id == user.id) applicationFailure = vendorApplicationFailure(failure)
+        }
     }
+
+    suspend fun verifySavedAccess(selection: String? = null) {
+        val wasOnboarding = accessUser?.authorizedMerchantIds()?.isEmpty() == true
+        checkingAccess = true
+        try {
+            val hadSession = authRepository.getSavedSession() != null
+            val user = authRepository.restoreSavedSession()
+            accessCheckFailure = null
+            if (user != null) {
+                openMerchantWorkspace(user, selection)
+                if (accessUser?.id == user.id && user.authorizedMerchantIds().isEmpty()) updateApplication(user)
+            } else {
+                VendorPushBridge.setSessionEligible(false)
+                rememberVerifiedUser(authRepository.getRememberedUser())
+                accessUser = null
+                application = null
+                applicationFailure = null
+                if (hadSession) authNotice = if (wasOnboarding) onboardingSessionMessage else sessionExpiredMessage
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            accessCheckFailure = appText(failure.toApiFailure().userMessage, language)
+        } finally {
+            checkingAccess = false
+        }
+    }
+
+    LaunchedEffect(authRepository) { verifySavedAccess() }
 
     if (session == null) {
+        val applicant = accessUser?.takeIf { it.authorizedMerchantIds().isEmpty() }
+        if (applicant != null) {
+            VendorOnboardingContent(
+                user = applicant,
+                application = application,
+                isChecking = checkingAccess,
+                isSubmitting = submittingApplication,
+                failure = accessCheckFailure ?: applicationFailure?.let { appText(it, language) },
+                onRefresh = { launchAuthAction { verifySavedAccess() } },
+                onSubmit = { draft ->
+                    launchAuthAction {
+                        submittingApplication = true
+                        try {
+                            updateApplication(applicant, draft)
+                        } finally {
+                            submittingApplication = false
+                        }
+                    }
+                },
+                onAccountChange = ::signOutCurrentWorkspace,
+            )
+            return
+        }
+        if (checkingAccess || accessUser != null || accessCheckFailure != null) {
+            VendorAccessContent(
+                user = accessUser,
+                shops = accessUser?.authorizedShops().orEmpty(),
+                isChecking = checkingAccess,
+                failure = accessCheckFailure,
+                onRefresh = { launchAuthAction { verifySavedAccess() } },
+                onShopSelected = { merchantId -> launchAuthAction { verifySavedAccess(merchantId) } },
+                onAccountChange = ::signOutCurrentWorkspace,
+            )
+            return
+        }
+        val unavailableProvider = { if (!authActionInProgress) authNotice = notReadyMessage }
         AuthScreen(
             language = language,
-            onLanguageChange = onLanguageChange,
+            onLanguageChange = {
+                authNotice = null
+                onLanguageChange(it)
+            },
             testAccountsAvailable = authRepository::testAccountsAvailable,
             onTestAccountLogin = { username, password ->
-                clearSavedSessionForDifferentAccount()
-                authRepository.loginWithTestAccount(username, password)
-                openMerchantWorkspace(checkNotNull(authRepository.currentUser()))
-            },
-            emailAuthInProgress = emailAuthInProgress,
-            googleSignInInProgress = googleSignInInProgress,
-            rememberedUser = rememberedUser,
-            onContinueRememberedUser = {
-                scope.launch {
-                    runCatching {
-                        val user = authRepository.restoreSavedSession()
-                        if (user != null) openMerchantWorkspace(user) else authNotice = notReadyMessage
-                    }.onFailure { authNotice = authError(it) }
+                check(!authActionInProgress)
+                authActionInProgress = true
+                try {
+                    clearStoredAccount()
+                    hideAccess()
+                    authRepository.loginWithTestAccount(username, password)
+                    verifySavedAccess()
+                } finally {
+                    authActionInProgress = false
                 }
             },
+            emailAuthInProgress = authActionInProgress && !googleSignInInProgress && !appleSignInInProgress,
+            googleSignInInProgress = googleSignInInProgress,
+            appleSignInInProgress = appleSignInInProgress,
+            rememberedUser = rememberedUser,
+            onContinueRememberedUser = { launchAuthAction { verifySavedAccess() } },
             onEmailLogin = { email, password ->
-                scope.launch {
-                    emailAuthInProgress = true
-                    runCatching {
-                        clearSavedSessionForDifferentAccount()
-                        authRepository.loginWithEmail(email, password)
-                        authRepository.currentUser()
-                    }.onSuccess { user ->
-                        if (user != null) openMerchantWorkspace(user) else authNotice = notReadyMessage
-                    }.onFailure { error ->
-                        authNotice = authError(error)
-                    }
-                    emailAuthInProgress = false
+                launchAuthAction {
+                    clearStoredAccount()
+                    hideAccess()
+                    authRepository.loginWithEmail(email, password)
+                    verifySavedAccess()
                 }
             },
             onEmailSignUp = { email, password, name ->
-                scope.launch {
-                    emailAuthInProgress = true
-                    runCatching {
-                        clearSavedSessionForDifferentAccount()
-                        authRepository.signUpWithEmail(email, password, name)
-                        authRepository.currentUser()
-                    }.onSuccess { user ->
-                        if (user != null) openMerchantWorkspace(user) else authNotice = notReadyMessage
-                    }.onFailure { error ->
-                        authNotice = authError(error)
-                    }
-                    emailAuthInProgress = false
+                launchAuthAction {
+                    clearStoredAccount()
+                    hideAccess()
+                    authRepository.signUpWithEmail(email, password, name)
+                    verifySavedAccess()
                 }
             },
             onGoogleLogin = {
-                if (googleSignInInProgress) return@AuthScreen
-                scope.launch {
+                launchAuthAction {
                     googleSignInInProgress = true
-                    authNotice = null
-                    clearSavedSessionForDifferentAccount()
-                    val result = runCatching { onGoogleSignIn() }
-                        .getOrElse { GoogleSignInResult.Failure(GoogleSignInFailureReason.Failed) }
-                    when (result) {
-                        is GoogleSignInResult.Success -> {
-                            runCatching {
+                    try {
+                        when (val result = onGoogleSignIn()) {
+                            is GoogleSignInResult.Success -> {
+                                clearStoredAccount()
+                                hideAccess()
                                 authRepository.loginWithGoogle(result.idToken)
-                                authRepository.currentUser()
-                            }.onSuccess { user ->
-                                if (user != null) openMerchantWorkspace(user) else authNotice = notReadyMessage
-                            }.onFailure { error ->
-                                authNotice = authError(error)
+                                verifySavedAccess()
                             }
+                            GoogleSignInResult.Cancelled -> Unit
+                            is GoogleSignInResult.Failure -> authNotice = googleError(result.reason)
                         }
-                        GoogleSignInResult.Cancelled -> Unit
-                        is GoogleSignInResult.Failure -> {
-                            authNotice = googleError(result.reason)
+                    } finally {
+                        googleSignInInProgress = false
+                    }
+                }
+            },
+            onAppleLogin = onAppleSignIn?.let { authorize ->
+                {
+                    launchAuthAction {
+                        appleSignInInProgress = true
+                        try {
+                            val challenge = authRepository.appleSignInChallenge()
+                            when (val result = authorize(challenge.nonce)) {
+                                is AppleSignInResult.Success -> {
+                                    clearStoredAccount()
+                                    hideAccess()
+                                    authRepository.loginWithApple(result.idToken, challenge.challengeId)
+                                    verifySavedAccess()
+                                }
+                                AppleSignInResult.Cancelled -> Unit
+                                AppleSignInResult.Failed -> authNotice = appleFailed
+                                AppleSignInResult.Unavailable -> authNotice = appleUnavailable
+                            }
+                        } finally {
+                            appleSignInInProgress = false
                         }
                     }
-                    googleSignInInProgress = false
                 }
             },
-            onAppleLogin = {
-                scope.launch {
-                    clearSavedSessionForDifferentAccount()
-                    authNotice = notReadyMessage
-                }
-            },
-            onFacebookLogin = {
-                scope.launch {
-                    clearSavedSessionForDifferentAccount()
-                    authNotice = notReadyMessage
-                }
-            },
-            onWhatsAppLogin = {
-                scope.launch {
-                    clearSavedSessionForDifferentAccount()
-                    authNotice = notReadyMessage
-                }
-            },
-            onPasskeyLogin = {
-                scope.launch {
-                    clearSavedSessionForDifferentAccount()
-                    authNotice = notReadyMessage
-                }
-            },
-            onSequoLogin = {
-                scope.launch {
-                    clearSavedSessionForDifferentAccount()
-                    authNotice = notReadyMessage
-                }
-            },
+            onFacebookLogin = unavailableProvider,
+            onWhatsAppLogin = unavailableProvider,
+            onPasskeyLogin = unavailableProvider,
+            onSequoLogin = unavailableProvider,
             onSkipAuth = {
-                scope.launch {
-                    clearSavedSessionForDifferentAccount()
-                    session = DemoVendorData.session()
+                if (!authActionInProgress) {
+                    VendorPushBridge.setSessionEligible(false)
+                    session = DemoVendorData.session().copy(workspaceGeneration = ++workspaceGeneration)
                 }
             },
-            onPrivacyTermsClick = { authNotice = notReadyMessage },
-            onLocalTestAccountsClick = if (localTestAccounts.isEmpty()) null else ({ authNotice = null; showLocalTestAccounts = true }),
-            localTestBusy = localTestBusy,
+            onLocalTestAccountsClick = if (localTestAccounts.isEmpty()) null else ({
+                if (!authActionInProgress) {
+                    authNotice = null
+                    showLocalTestAccounts = true
+                }
+            }),
+            localTestBusy = authActionInProgress,
+            authenticationNotice = authNotice.takeUnless { showLocalTestAccounts },
             modifier = Modifier.fillMaxSize(),
         )
         if (showLocalTestAccounts && localTestAccounts.isNotEmpty()) AlertDialog(
-            onDismissRequest = { if (!localTestBusy) showLocalTestAccounts = false },
+            onDismissRequest = { if (!authActionInProgress) showLocalTestAccounts = false },
             title = { Text(appText(Res.string.auth_local_test_accounts)) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(appText(Res.string.auth_local_test_detail))
                 authNotice?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 localTestAccounts.forEach { account ->
-                    TextButton(enabled = !localTestBusy && !emailAuthInProgress && !googleSignInInProgress, onClick = {
-                        if (!localTestBusy) {
-                            localTestBusy = true
-                            authNotice = null
-                            scope.launch {
-                                try {
-                                    clearSavedSessionForDifferentAccount()
-                                    val verified = authRepository.loginWithDevelopmentAccount(account.key)
-                                    showLocalTestAccounts = false
-                                    openMerchantWorkspace(verified)
-                                } catch (cancelled: CancellationException) { throw cancelled }
-                                catch (failure: Exception) { authNotice = authError(failure) }
-                                finally { localTestBusy = false }
-                            }
+                    TextButton(enabled = !authActionInProgress, onClick = {
+                        launchAuthAction {
+                            clearStoredAccount()
+                            hideAccess()
+                            authRepository.loginWithDevelopmentAccount(account.key)
+                            showLocalTestAccounts = false
+                            verifySavedAccess()
                         }
                     }) { Text(account.label) }
                 }
             } },
-            confirmButton = { TextButton(enabled = !localTestBusy, onClick = { showLocalTestAccounts = false }) { Text(appText(Res.string.auth_local_test_cancel)) } },
-        )
-        merchantChoice?.let { user ->
-            AlertDialog(
-                onDismissRequest = { merchantChoice = null },
-                title = { Text(appText(Res.string.auth_choose_merchant, language)) },
-                text = {
-                    Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
-                        user.authorizedMerchantIds().sorted().forEach { merchantId ->
-                            TextButton(onClick = {
-                                scope.launch {
-                                    runCatching {
-                                        val verified = authRepository.restoreSavedSession()
-                                        if (verified != null && verified.id == user.id) {
-                                            openMerchantWorkspace(verified, merchantId)
-                                        } else {
-                                            merchantChoice = null
-                                            authNotice = notReadyMessage
-                                        }
-                                    }.onFailure { authNotice = authError(it) }
-                                }
-                            }) { Text(merchantId) }
-                        }
-                    }
-                },
-                confirmButton = {},
-            )
-        }
-        authNotice?.let { notice ->
-            Box(Modifier.fillMaxSize().safeContentPadding().padding(SequoDesign.ScreenGutter), contentAlignment = Alignment.BottomCenter) {
-                VendorCard {
-                    Text(
-                        notice,
-                        modifier = Modifier.fillMaxWidth().padding(SequoDesign.CardPadding),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            confirmButton = {
+                TextButton(enabled = !authActionInProgress, onClick = { showLocalTestAccounts = false }) {
+                    Text(appText(Res.string.auth_local_test_cancel))
                 }
-            }
-        }
+            },
+        )
         return
     }
 
     val activeSession = requireNotNull(session)
     val workspaceKey = activeSession.workspaceKey()
+    val shops = rememberedUser?.takeIf { it.id == activeSession.userId }?.authorizedShops().orEmpty()
+    val activeShop = shops.firstOrNull { it.merchantId == activeSession.merchantId }
+    val scope = key(workspaceKey) { rememberCoroutineScope() }
+    val drawerState = key(workspaceKey) { rememberDrawerState(DrawerValue.Closed) }
+    var catalogSnapshot by remember(workspaceKey, draftGeneration) { mutableStateOf(VendorCatalogSnapshot()) }
+    val catalogRequests = remember(workspaceKey) { Mutex() }
+    var notifications by remember(workspaceKey) { mutableStateOf(emptyList<VendorNotification>()) }
+    val notificationReads = remember(workspaceKey) { Mutex() }
+    var negotiations by remember(workspaceKey) { mutableStateOf(emptyList<VendorNegotiationThread>()) }
+    var notificationPreference by remember(workspaceKey) {
+        mutableStateOf<VendorNotificationPreference?>(if (activeSession.localMode) VendorNotificationPreference() else null)
+    }
+    var notificationPreferenceLoading by remember(workspaceKey) { mutableStateOf(!activeSession.localMode) }
+    var notificationPreferenceSaving by remember(workspaceKey) { mutableStateOf(false) }
+    var notificationPreferenceFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    var apiHealthStatus by remember(workspaceKey) { mutableStateOf<ApiHealthStatus?>(null) }
+    val apiHealthClient = remember(workspaceKey) {
+        if (!activeSession.localMode && NetworkConfig.Environment == "LOCAL_FIXTURE") ApiHealthClient() else null
+    }
+    DisposableEffect(apiHealthClient) { onDispose { apiHealthClient?.close() } }
+    var destinations by remember(workspaceKey) { mutableStateOf(listOf(VendorSection.Dashboard)) }
+    var approvedShopSetup by remember(workspaceKey) { mutableStateOf<VendorApplicationStatus?>(null) }
+    val currentSection = destinations.last()
+    fun openSection(section: VendorSection) {
+        val existingIndex = destinations.indexOf(section)
+        destinations = if (existingIndex >= 0) destinations.take(existingIndex + 1) else destinations + section
+    }
+
     fun unavailableStore() = StoreAvailabilityState(merchantId = activeSession.merchantId, open = false,
         weekdayHours = "", weekendHours = "", configured = false, openStatus = "UNAVAILABLE")
-    var store by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) {
+    var store by remember(workspaceKey) {
         mutableStateOf(if (activeSession.localMode) DemoVendorData.store() else unavailableStore())
     }
-    var closureNote by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf("") }
-    var storeBusy by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf(false) }
-    var storeFailure by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf<ApiFailure?>(null) }
-    var storePendingRetry by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf(false) }
-    val storeChangesEnabled = !storeBusy && store.openStatus != "UNAVAILABLE"
-    var dashboardOrders by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) {
-        mutableStateOf(if (activeSession.localMode) localOrders else emptyList<MerchantSubOrder>())
+    var storeBusy by remember(workspaceKey) { mutableStateOf(false) }
+    var storeShowLoading by remember(workspaceKey) { mutableStateOf(false) }
+    var storeFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    var storePendingRetry by remember(workspaceKey) { mutableStateOf(false) }
+    var storeMayDiscardPending by remember(workspaceKey) { mutableStateOf(false) }
+    val storeChangesEnabled = !storeBusy && !storePendingRetry && storeFailure == null &&
+        store.openStatus != "UNAVAILABLE" && store.openStatus != "MERCHANT_INACTIVE"
+    var dashboardOrders by remember(workspaceKey) {
+        mutableStateOf(if (activeSession.localMode) DemoVendorData.orders().filterNot { it.isMerchantHistory() } else emptyList<MerchantSubOrder>())
     }
-    var dashboardConnectionState by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) {
-        mutableStateOf(if (activeSession.localMode) DashboardConnectionState.LocalFallback else DashboardConnectionState.Connected)
+    var lastConfirmedDashboardOrders by remember(workspaceKey) { mutableStateOf<List<MerchantSubOrder>?>(null) }
+    var ordersCheckedAt by remember(workspaceKey) { mutableStateOf<String?>(null) }
+    var ordersReadFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    var financialRecordsRequested by remember(workspaceKey) { mutableStateOf(false) }
+    var merchantOrderHistory by remember(workspaceKey) { mutableStateOf(emptyList<MerchantSubOrder>()) }
+    var orderHistoryLoading by remember(workspaceKey) { mutableStateOf(false) }
+    var orderHistoryFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    var orderHistoryRefresh by remember(workspaceKey) { mutableStateOf(0) }
+    var dashboardConnectionState by remember(workspaceKey) {
+        mutableStateOf(if (activeSession.localMode) DashboardConnectionState.Demo else DashboardConnectionState.Connected)
     }
-    var ordersLoading by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf(false) }
-    var orderActionInProgressId by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf<String?>(null) }
-    var orderActionFailed by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf(false) }
-    var detailOrder by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf<MerchantSubOrder?>(null) }
-    var detailSla by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf<MerchantSlaInfo?>(null) }
-    var detailLoading by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf(false) }
-    var detailOffline by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf(false) }
-    var catalogLoading by remember(workspaceKey) { mutableStateOf(false) }
-    var catalogOffline by remember(workspaceKey) { mutableStateOf(false) }
+    var ordersLoading by remember(workspaceKey) { mutableStateOf(!activeSession.localMode) }
+    var orderActionInProgressId by remember(workspaceKey) { mutableStateOf<String?>(null) }
+    var orderActionFailed by remember(workspaceKey) { mutableStateOf(false) }
+    val orderResponseDrafts = remember(workspaceKey) { OrderResponseDrafts() }
+    val orderResponseNotices = remember(workspaceKey) { mutableStateMapOf<String, VendorOrderResponseNotice>() }
+    var latestOrderResponseId by remember(workspaceKey) { mutableStateOf<String?>(null) }
+    val unresolvedOrderResponses = remember(workspaceKey) { mutableMapOf<String, UnconfirmedMerchantResponse>() }
+    val orderCancellations = remember(workspaceKey) { mutableStateMapOf<String, OrderCancellationPanelState>() }
+    val orderPacking = remember(workspaceKey) { mutableStateMapOf<String, OrderPackingState>() }
+    var detailOrder by remember(workspaceKey) { mutableStateOf<MerchantSubOrder?>(null) }
+    var focusedIncomingOrderId by remember(workspaceKey) { mutableStateOf<String?>(null) }
+    var detailHandoff by remember(workspaceKey, detailOrder?.id) { mutableStateOf<ApiResult<MerchantHandoffSnapshot>?>(null) }
+    var handoffRefresh by remember(workspaceKey) { mutableStateOf(0) }
+    var detailSla by remember(workspaceKey) { mutableStateOf<MerchantSlaInfo?>(null) }
+    var detailLoading by remember(workspaceKey) { mutableStateOf(false) }
+    var detailReadGeneration by remember(workspaceKey) { mutableStateOf(0) }
+    var detailOffline by remember(workspaceKey) { mutableStateOf(false) }
+    fun closeOrderDetail() {
+        detailReadGeneration++
+        detailOrder = null
+        focusedIncomingOrderId = null
+        detailSla = null
+        detailLoading = false
+        detailOffline = false
+    }
+    var catalogLoading by remember(workspaceKey, draftGeneration) { mutableStateOf(true) }
+    var catalogDraftReadFailure by remember(workspaceKey, draftGeneration) { mutableStateOf<ApiFailure?>(null) }
     var catalogSaveInProgress by remember(workspaceKey) { mutableStateOf(false) }
     var catalogSaveError by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    var photoUpload by remember(workspaceKey) { mutableStateOf<CatalogPhotoUpload?>(null) }
+    var optionsWriteResult by remember(workspaceKey) { mutableStateOf<CatalogOptionsWriteResult?>(null) }
+    var availabilityWriteResult by remember(workspaceKey) { mutableStateOf<CatalogAvailabilityWriteResult?>(null) }
+    var photoExpectedRevision by remember(workspaceKey) { mutableStateOf<Long?>(null) }
     var lastCatalogSaveState by remember(workspaceKey) { mutableStateOf<CatalogDraftState?>(null) }
-    var notificationsLoading by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf(false) }
-    var notificationsOffline by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf(false) }
-    var notificationActionFailed by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf(false) }
-    var notificationPreferenceSaved by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf(false) }
-    var includeArchivedNotifications by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf(false) }
-    var negotiationActionInProgressId by remember(activeSession.userId, activeSession.merchantId) { mutableStateOf<String?>(null) }
-    var negotiationFailure by remember(activeSession.userId, activeSession.merchantId) { mutableStateOf<ApiFailure?>(null) }
-    var negotiationsLoading by remember(activeSession.userId, activeSession.merchantId) { mutableStateOf(false) }
-    var negotiationsStale by remember(activeSession.userId, activeSession.merchantId) { mutableStateOf(true) }
-    var activitySnapshot by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf<MerchantActivitySnapshot?>(null) }
-    var activityLoading by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf(false) }
-    var activityFailure by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf<ApiFailure?>(null) }
-    var activityRefresh by remember(activeSession.userId, activeSession.merchantId, activeSession.localMode) { mutableStateOf(0) }
+    var notificationsLoading by remember(workspaceKey) { mutableStateOf(!activeSession.localMode) }
+    var notificationsOffline by remember(workspaceKey) { mutableStateOf(false) }
+    var notificationActionFailed by remember(workspaceKey) { mutableStateOf(false) }
+    var notificationPreferenceSaved by remember(workspaceKey) { mutableStateOf(false) }
+    var includeArchivedNotifications by remember(workspaceKey) { mutableStateOf(false) }
+    val devicePush by VendorPushBridge.deviceState.collectAsState()
+    val pushActions by VendorPushBridge.notifications.collectAsState()
+    val pushPermission = devicePush.permission
+    val pushLocale = if (language == AppLanguage.French) "fr" else "en"
+    var confirmedPushState by remember(workspaceKey) { mutableStateOf<Triple<VendorDevicePushState, String, String?>?>(null) }
+    var pushSyncFailed by remember(workspaceKey) { mutableStateOf(false) }
+    var notificationTapOffline by remember(workspaceKey) { mutableStateOf(false) }
+    var notificationTapUnavailable by remember(workspaceKey) { mutableStateOf(false) }
+    var processingPushTap by remember(workspaceKey) { mutableStateOf(false) }
+    var pushRetry by remember(workspaceKey) { mutableStateOf(0) }
+    var negotiationActionInProgressId by remember(workspaceKey) { mutableStateOf<String?>(null) }
+    var negotiationsOpen by remember(workspaceKey) { mutableStateOf(false) }
+    var selectedNegotiationId by remember(workspaceKey) { mutableStateOf<String?>(null) }
+    var negotiationDetail by remember(workspaceKey) { mutableStateOf<VendorNegotiationThread?>(null) }
+    var negotiationDetailCurrent by remember(workspaceKey) { mutableStateOf(false) }
+    var negotiationListFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    var negotiationDetailFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    var negotiationsLoading by remember(workspaceKey) { mutableStateOf(false) }
+    var negotiationReadGeneration by remember(workspaceKey) { mutableStateOf(0) }
+    val negotiationRequests = remember(workspaceKey) { Mutex() }
+    val negotiationDrafts = remember(workspaceKey) { NegotiationDrafts() }
+    val negotiationActionFailures = remember(workspaceKey) { mutableStateMapOf<String, ApiFailure>() }
+    var negotiationReplyPending by remember(workspaceKey) { mutableStateOf(false) }
+    var activitySnapshot by remember(workspaceKey) { mutableStateOf<MerchantActivitySnapshot?>(null) }
+    var activityLoading by remember(workspaceKey) { mutableStateOf(false) }
+    var activityFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    var activityRefresh by remember(workspaceKey) { mutableStateOf(0) }
+    var merchantReturns by remember(workspaceKey) { mutableStateOf<List<MerchantReturnSnapshot>?>(null) }
+    var returnsCheckedAt by remember(workspaceKey) { mutableStateOf<String?>(null) }
+    var returnsLoading by remember(workspaceKey) { mutableStateOf(false) }
+    var returnsFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    var returnsRefresh by remember(workspaceKey) { mutableStateOf(0) }
+    var pendingWorkspaceWrites by remember(workspaceKey) { mutableStateOf(0) }
     fun sameMerchantSession(): Boolean = session?.workspaceKey() == workspaceKey
+    fun canSwitchShop() = pendingWorkspaceWrites == 0 && !catalogSaveInProgress && !storeBusy &&
+        orderActionInProgressId == null && negotiationActionInProgressId == null && !notificationPreferenceSaving
+
+    fun applyVerifiedSession(verified: VerifiedVendorSession) {
+        rememberVerifiedUser(verified.user)
+        session = session?.copy(
+            accessToken = verified.accessToken,
+            displayName = verified.user.displayName,
+            authProvider = verified.user.provider,
+            email = verified.user.email,
+            status = verified.user.status,
+        )
+    }
+
+    suspend fun refreshShopPicker(selection: String? = null) {
+        checkingAccess = true
+        shopPickerFailure = null
+        try {
+            val verified = authRepository.restoreWorkspaceSession(activeSession.userId)
+            if (!sameMerchantSession()) return
+            if (verified == null) {
+                hideAccess()
+                authNotice = sessionExpiredMessage
+                return
+            }
+            val authorizedIds = verified.user.authorizedMerchantIds()
+            if (activeSession.merchantId !in authorizedIds) {
+                hideAccess()
+                rememberVerifiedUser(verified.user)
+                accessUser = verified.user
+                if (authorizedIds.isEmpty()) updateApplication(verified.user)
+                return
+            }
+            applyVerifiedSession(verified)
+            if (selection != null && pendingWorkspaceWrites == 0) {
+                if (selection in authorizedIds) openMerchantWorkspace(verified.user, selection, verified.accessToken)
+                else shopPickerFailure = merchantRequiredMessage
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (sameMerchantSession()) shopPickerFailure = appText(failure.toApiFailure().userMessage, language)
+        } finally {
+            checkingAccess = false
+        }
+    }
     var orderReadGeneration by remember(workspaceKey) { mutableStateOf(0) }
-    var notificationPreferencesVerified by remember(workspaceKey) { mutableStateOf(false) }
-    val incomingRinger = rememberVendorIncomingOrderAlert()
+    val incomingRinger = key(workspaceKey) { rememberVendorIncomingOrderAlert() }
     val incomingReceipts = rememberVendorIncomingOrderReceiptStore()
     val incomingClock = remember(workspaceKey) { TimeSource.Monotonic.markNow() }
     val incomingOrders = remember(workspaceKey, incomingReceipts) {
@@ -574,6 +846,9 @@ internal fun SequoVendorShell(
         val observer = LifecycleEventObserver { _, _ ->
             workspaceResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             if (!workspaceResumed) {
+                orderReadGeneration++
+                detailReadGeneration++
+                detailLoading = false
                 incomingRinger.stop()
                 incomingOrders.invalidate()
                 incomingPresentation = null
@@ -588,136 +863,286 @@ internal fun SequoVendorShell(
     }
     fun silenceIncoming(orderId: String) {
         incomingOrders.silence(orderId)
+        if (incomingPresentation?.order?.id == orderId) {
+            incomingRinger.stop()
+            incomingPresentation = null
+        }
+    }
+    fun pauseIncomingPresentation() {
+        incomingOrders.current(presentationAllowed = false)
         incomingRinger.stop()
         incomingPresentation = null
+    }
+    fun signOutWithAlertsStopped() {
+        pauseIncomingPresentation()
+        incomingOrders.invalidate()
+        signOutCurrentWorkspace()
     }
     val workspaceClient = remember(workspaceKey) {
         if (activeSession.localMode) null else createVendorWorkspaceClient(
             expected = workspaceKey,
             currentSession = { session },
-            restoreUser = { authRepository.restoreSavedSession() },
-            savedAccessToken = { authRepository.getSavedSession()?.accessToken },
-            onRefreshed = { token -> if (sameMerchantSession()) session = session?.copy(accessToken = token) },
+            restoreSession = { authRepository.restoreWorkspaceSession(workspaceKey.userId) },
+            onRefreshed = { verified ->
+                if (sameMerchantSession()) applyVerifiedSession(verified)
+            },
+            onWorkspaceRevoked = { user ->
+                if (sameMerchantSession()) {
+                    hideAccess()
+                    rememberVerifiedUser(user)
+                    accessUser = user
+                    authNotice = if (user == null) sessionExpiredMessage else null
+                    if (user != null && user.authorizedMerchantIds().isEmpty()) {
+                        launchAuthAction { verifySavedAccess() }
+                    }
+                }
+            },
+            acceptsWrites = { !shopPickerOpen },
+            onWriteCountChanged = { pendingWorkspaceWrites += it },
         )
     }
     DisposableEffect(workspaceClient) { onDispose { workspaceClient?.close() } }
     val activityClient = remember(workspaceKey) {
         workspaceClient?.let { MerchantActivityApiClient(httpClient = it) }
     }
-    val storeRepository: VendorStoreRepository = remember(workspaceKey) {
-        createVendorStoreRepository(activeSession.localMode, store) {
+    val storefrontClient = remember(workspaceKey) {
+        workspaceClient?.let { MerchantStorefrontProfileClient(activeSession.merchantId, it) }
+    }
+    val storefrontEditor = remember(workspaceKey) { StorefrontEditorState() }
+    var storefrontOpen by remember(workspaceKey) { mutableStateOf(false) }
+    val firstShopClient = remember(workspaceKey) {
+        workspaceClient?.let { FirstShopReadinessClient(activeSession.merchantId, it) }
+    }
+    var firstShopReadiness by remember(workspaceKey) { mutableStateOf<FirstShopReadiness?>(null) }
+    var firstShopFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    var firstShopLoading by remember(workspaceKey) { mutableStateOf(firstShopClient != null) }
+    var firstShopRefresh by remember(workspaceKey) { mutableStateOf(0) }
+    var readinessProfileRevision by remember(workspaceKey) { mutableStateOf<String?>(null) }
+    var catalogEntryRequest by remember(workspaceKey) { mutableStateOf<CatalogEntryRequest?>(null) }
+    var publicPreviewOpen by remember(workspaceKey) { mutableStateOf(false) }
+    var publicPreviewProductId by remember(workspaceKey) { mutableStateOf<String?>(null) }
+    fun openPublicPreview(productId: String? = null) {
+        if (!sameMerchantSession()) return
+        publicPreviewProductId = productId
+        publicPreviewOpen = true
+    }
+    fun operationDraftScope(purpose: String) = VendorCatalogDraftScope(
+        environment = "${NetworkConfig.Environment}|${NetworkConfig.BaseUrl}",
+        accountId = activeSession.userId,
+        merchantId = activeSession.merchantId,
+        purpose = purpose,
+    )
+    val storeRepository: VendorStoreRepository = remember(workspaceKey, draftGeneration) {
+        createVendorStoreRepository(
+            activeSession.localMode, store, draftStore = catalogDraftStore, draftScope = operationDraftScope("store-write"),
+        ) {
             VendorStoreApiClient(requireNotNull(workspaceClient))
         }
     }
-    suspend fun updateStore(block: suspend () -> ApiResult<StoreAvailabilityState>) {
+    suspend fun updateStore(showLoading: Boolean = true, block: suspend () -> ApiResult<StoreAvailabilityState>) {
         if (storeBusy || !sameMerchantSession()) return
-        storeBusy = true; storeFailure = null
+        storeBusy = true
+        storeShowLoading = showLoading
         try {
             val result = block()
             if (!sameMerchantSession()) return
             storePendingRetry = storeRepository.hasPending(activeSession.merchantId)
             when (result) {
-                is ApiResult.Success -> { store = result.value; closureNote = result.value.closureReason ?: result.value.temporaryClosure?.reason.orEmpty() }
-                is ApiResult.Failure -> { store = unavailableStore(); storeFailure = result.error }
+                is ApiResult.Success -> {
+                    store = result.value
+                    storeFailure = null
+                    storeMayDiscardPending = storePendingRetry
+                }
+                is ApiResult.Failure -> {
+                    storeFailure = result.error
+                    if (result.error.kind in setOf(ApiFailureKind.PermissionDenied, ApiFailureKind.SessionExpired)) {
+                        store = unavailableStore()
+                    }
+                    storeMayDiscardPending = false
+                }
             }
         } finally { if (sameMerchantSession()) storeBusy = false }
     }
-    LaunchedEffect(storeRepository) { updateStore { storeRepository.getAvailability(activeSession.merchantId) } }
+    LaunchedEffect(storeRepository) {
+        updateStore { storeRepository.getAvailability(activeSession.merchantId) }
+        val canResumeApprovedSetup = activeShop?.isOwner == true || (activeShop != null && rememberedUser?.merchantMemberships == null)
+        if (!sameMerchantSession() || activeSession.localMode || !canResumeApprovedSetup ||
+            store.configured || store.openStatus == "UNAVAILABLE"
+        ) return@LaunchedEffect
+        val status = try {
+            authRepository.vendorApplication(activeSession.userId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The Store workspace is still available if the onboarding read is unavailable.
+            null
+        }
+        if (sameMerchantSession() && status?.state == VendorApplicationState.APPROVED &&
+            status.approvedMerchantId == activeSession.merchantId
+        ) {
+            approvedShopSetup = status
+            if (destinations == listOf(VendorSection.Dashboard)) openSection(VendorSection.Store)
+        }
+    }
+
+    val storeSummaryVisible = currentSection == VendorSection.Store || currentSection == VendorSection.Dashboard
+    LaunchedEffect(storeRepository, storeSummaryVisible, workspaceResumed) {
+        if (activeSession.localMode || !storeSummaryVisible || !workspaceResumed) return@LaunchedEffect
+        if (store.openStatus == "UNAVAILABLE") delay(30_000)
+        while (isActive) {
+            if (!storePendingRetry && storeFailure?.kind !in setOf(ApiFailureKind.PermissionDenied, ApiFailureKind.SessionExpired)) {
+                updateStore(showLoading = false) { storeRepository.getAvailability(activeSession.merchantId) }
+            }
+            delay(30_000)
+        }
+    }
 
     val negotiationRepository: VendorNegotiationRepository = remember(workspaceKey) {
-        if (activeSession.localMode) FakeVendorNegotiationRepository(localNegotiations)
-        else NetworkVendorNegotiationRepository(VendorNegotiationApiClient(httpClient = requireNotNull(workspaceClient)), activeSession.merchantId)
+        if (activeSession.localMode) FakeVendorNegotiationRepository(DemoVendorData.negotiations())
+        else NetworkVendorNegotiationRepository(
+            VendorNegotiationApiClient(httpClient = requireNotNull(workspaceClient)), activeSession.merchantId,
+            draftStore = catalogDraftStore, draftScope = operationDraftScope("bargaining-reply"),
+        )
     }
-    val catalogRepository: VendorCatalogRepository = remember(workspaceKey) {
-        if (activeSession.localMode) FakeVendorCatalogRepository(localProducts)
-        else NetworkVendorCatalogRepository(CatalogApiClient(httpClient = requireNotNull(workspaceClient)))
+    val catalogRepository: VendorCatalogRepository = remember(workspaceKey, draftGeneration) {
+        if (activeSession.localMode) FakeVendorCatalogRepository(DemoVendorData.products())
+        else NetworkVendorCatalogRepository(
+            CatalogApiClient(httpClient = requireNotNull(workspaceClient)),
+            VendorCatalogDrafts(
+                catalogDraftStore,
+                VendorCatalogDraftScope(
+                    environment = "${NetworkConfig.Environment}|${NetworkConfig.BaseUrl}",
+                    accountId = activeSession.userId,
+                    merchantId = activeSession.merchantId,
+                ),
+            ),
+        )
     }
+    val galleryPreviewClient = remember(workspaceKey) {
+        if (activeSession.localMode) null else CatalogGalleryPreviewClient()
+    }
+    DisposableEffect(galleryPreviewClient) { onDispose { galleryPreviewClient?.close() } }
     val fulfillmentRepository: MerchantFulfillmentRepository = remember(workspaceKey) {
-        if (activeSession.localMode) FakeMerchantFulfillmentRepository(localOrders)
-        else NetworkMerchantFulfillmentRepository(MerchantFulfillmentApiClient(httpClient = requireNotNull(workspaceClient)))
+        if (activeSession.localMode) FakeMerchantFulfillmentRepository(DemoVendorData.orders())
+        else NetworkMerchantFulfillmentRepository(
+            MerchantFulfillmentApiClient(httpClient = requireNotNull(workspaceClient)),
+            actorUserId = activeSession.userId,
+        )
     }
     val notificationsRepository: VendorNotificationsRepository = remember(workspaceKey) {
-        if (activeSession.localMode) FakeVendorNotificationsRepository(localNotifications)
-        else NetworkVendorNotificationsRepository(NotificationsApiClient(httpClient = requireNotNull(workspaceClient)))
+        if (activeSession.localMode) FakeVendorNotificationsRepository(DemoVendorData.notifications())
+        else NetworkVendorNotificationsRepository(NotificationsApiClient(httpClient = requireNotNull(workspaceClient), workspace = workspaceKey))
     }
+    val negotiationEvents = remember(workspaceKey) {
+        if (activeSession.localMode) null else VendorNegotiationEvents()
+    }
+    DisposableEffect(negotiationEvents) { onDispose { negotiationEvents?.close() } }
     val setStoreOpen: (Boolean) -> Unit = { open ->
-        if (storeChangesEnabled) scope.launch { updateStore { storeRepository.setOpen(activeSession.merchantId, open, closureNote) } }
+        if (storeChangesEnabled) scope.launch { updateStore { storeRepository.setOpen(activeSession.merchantId, open) } }
     }
-    fun checkApiHealth() { scope.launch { apiHealthStatus = apiHealthClient.checkHealth() } }
-    val setClosureReason: (String) -> Unit = { note -> closureNote = note }
-    val saveClosureReason: () -> Unit = {
-        val note = closureNote
-        if (storeChangesEnabled) scope.launch { updateStore { storeRepository.setTemporaryClosureReason(activeSession.merchantId, note) } }
+    fun checkApiHealth() {
+        val client = apiHealthClient ?: return
+        scope.launch {
+            val result = client.checkHealth()
+            if (sameMerchantSession()) apiHealthStatus = result
+        }
     }
-    val setOpeningHours: (List<OpeningHoursDay>) -> Unit = { hours ->
-        if (storeChangesEnabled) scope.launch { updateStore { storeRepository.setOpeningHours(activeSession.merchantId, hours) } }
-    }
-    val addTemporaryException: (OpeningHoursException) -> Unit = { exception ->
-        if (storeChangesEnabled) scope.launch { updateStore { storeRepository.addTemporaryException(activeSession.merchantId, exception) } }
-    }
-
-    suspend fun refreshMerchantOrders(showLoading: Boolean = true) {
-        if (!sameMerchantSession() || orderActionInProgressId != null) return
-        val requestGeneration = ++orderReadGeneration
-        if (showLoading) ordersLoading = true
-        if (showLoading && !activeSession.localMode) dashboardOrders = emptyList()
-        try {
-            val readStarted = TimeSource.Monotonic.markNow()
-            val result = fulfillmentRepository.listSubOrders(activeSession.merchantId)
-            if (!sameMerchantSession() || requestGeneration != orderReadGeneration || !workspaceResumed) return
-            when (result) {
-                is ApiResult.Success -> {
-                    dashboardOrders = result.value
-                    if (!activeSession.localMode) incomingOrders.update(result.value, readStarted.elapsedNow().inWholeMilliseconds)
-                    dashboardConnectionState = if (activeSession.localMode) DashboardConnectionState.LocalFallback else DashboardConnectionState.Connected
-                }
-                is ApiResult.Failure -> {
-                    incomingOrders.invalidate()
-                    incomingRinger.stop()
-                    incomingPresentation = null
-                    dashboardOrders = emptyList()
-                    detailOrder = null
-                    detailSla = null
-                    activitySnapshot = null
-                    activityFailure = result.error
-                    dashboardConnectionState = DashboardConnectionState.ErrorFallback
-                }
-            }
-        } finally { if (sameMerchantSession()) ordersLoading = false }
+    val saveStoreSettings: (VendorStoreSettings, String, String?) -> Unit = { settings, reason, revision ->
+        if (storeChangesEnabled) scope.launch {
+            updateStore { storeRepository.saveSettings(activeSession.merchantId, settings, reason, revision) }
+        }
     }
 
-    suspend fun refreshCatalog(showLoading: Boolean = true) {
-        if (showLoading) catalogLoading = true
+    fun applyLocalCatalogDrafts() {
+        val confirmed = catalogSnapshot.products.filterNot { it.syncState == CatalogProductSyncState.LOCAL_DRAFT }
+        val drafts = catalogRepository.localDrafts(activeSession.merchantId)
+        catalogSnapshot = catalogSnapshot.copy(products = (confirmed + drafts).distinctBy { it.id })
+    }
+
+    suspend fun refreshCatalog() {
+        if (!sameMerchantSession()) return
+        catalogLoading = true
         try {
-            val result = catalogRepository.listProducts(activeSession.merchantId)
-            if (!sameMerchantSession()) return
-            when (result) {
-                is ApiResult.Success -> { products = result.value; catalogOffline = false }
-                is ApiResult.Failure -> catalogOffline = true
+            catalogRequests.withLock {
+                if (!sameMerchantSession()) return
+                val localResult = catalogRepository.loadDrafts(activeSession.merchantId)
+                if (!sameMerchantSession()) return
+                catalogDraftReadFailure = (localResult as? ApiResult.Failure)?.error
+                applyLocalCatalogDrafts()
+                val result = catalogRepository.listServerProducts(activeSession.merchantId)
+                if (!sameMerchantSession()) return
+                catalogSnapshot = catalogSnapshot.refreshed(
+                    result,
+                    catalogRepository.localDrafts(activeSession.merchantId),
+                    Clock.System.now(),
+                )
+                val failedWrite = availabilityWriteResult?.takeIf { it.error != null }
+                if (result is ApiResult.Success && failedWrite != null && result.value.any {
+                        it.id == failedWrite.productId && it.revision != failedWrite.reviewedRevision
+                    }
+                ) {
+                    availabilityWriteResult = null
+                }
             }
         } finally { if (sameMerchantSession()) catalogLoading = false }
     }
 
-    suspend fun refreshNotifications(showLoading: Boolean = true) {
+    suspend fun readNotificationPreference() {
+        notificationPreferenceLoading = true
+        try {
+            val result = notificationsRepository.effectivePreference(VendorNotificationPreferenceEventType.ORDER_CREATED)
+            if (!sameMerchantSession()) return
+            when (result) {
+                is ApiResult.Success -> {
+                    notificationPreference = result.value
+                    notificationPreferenceFailure = null
+                }
+                is ApiResult.Failure -> {
+                    notificationPreference = null
+                    notificationPreferenceFailure = result.error
+                    notificationPreferenceSaved = false
+                }
+            }
+        } finally {
+            if (sameMerchantSession()) notificationPreferenceLoading = false
+        }
+    }
+
+    suspend fun refreshNotifications(showLoading: Boolean = true, expectedMessageId: String? = null) {
         if (!sameMerchantSession()) return
         val requestedIncludeArchived = includeArchivedNotifications
         fun currentRequest() = sameMerchantSession() && requestedIncludeArchived == includeArchivedNotifications
-        if (showLoading) notificationsLoading = true
-        notificationActionFailed = false
-        try {
-            val snapshot = notificationsRepository.loadInboxSnapshot(requestedIncludeArchived)
+        notificationReads.withLock {
             if (!currentRequest()) return
-            notifications = snapshot.notifications
-            notificationsOffline = snapshot.isOffline
-            when (val preferenceResult = notificationsRepository.effectivePreference(VendorNotificationPreferenceEventType.ORDER_CREATED)) {
-                is ApiResult.Success -> if (currentRequest()) {
-                    notificationPreference = preferenceResult.value.copy(eventType = VendorNotificationPreferenceEventType.ALL)
-                    notificationPreferencesVerified = true
-                }
-                is ApiResult.Failure -> { notificationPreferencesVerified = false }
+            if (showLoading) {
+                notificationsLoading = true
+                notificationActionFailed = false
+                notificationPreferenceSaved = false
             }
-        } finally {
-            if (currentRequest()) notificationsLoading = false
+            try {
+                // Foreground order attention depends on its own app preference and the paid queue.
+                if (expectedMessageId == null && !notificationPreferenceSaving) {
+                    readNotificationPreference()
+                    if (!currentRequest()) return
+                }
+                var snapshot = notificationsRepository.loadInboxSnapshot(requestedIncludeArchived)
+                if (!currentRequest()) return
+                if (expectedMessageId != null) {
+                    // The WebSocket may arrive before the outbox worker commits the inbox row.
+                    repeat(2) { attempt ->
+                        if (!snapshot.isOffline && snapshot.notifications.none { it.id == expectedMessageId }) {
+                            delay((attempt + 1) * 250L)
+                            if (!currentRequest()) return
+                            snapshot = notificationsRepository.loadInboxSnapshot(requestedIncludeArchived)
+                            if (!currentRequest()) return
+                        }
+                    }
+                }
+                notifications = snapshot.notifications
+                notificationsOffline = snapshot.isOffline
+            } finally {
+                if (currentRequest()) notificationsLoading = false
+            }
         }
     }
 
@@ -743,134 +1168,613 @@ internal fun SequoVendorShell(
     }
 
     fun saveNotificationPreference(preference: VendorNotificationPreference) {
-        scope.launch {
-            if (!sameMerchantSession()) return@launch
-            notificationActionFailed = false
-            notificationPreferenceSaved = false
-            notificationPreferencesVerified = false
-            incomingRinger.stop()
-            val result = notificationsRepository.savePreference(preference)
-            if (!sameMerchantSession()) return@launch
-            when (result) {
-                is ApiResult.Success -> {
-                    notificationPreference = result.value
-                    // Re-read ORDER_CREATED: an event override can differ from the saved ALL preference.
-                    refreshNotifications(showLoading = false)
-                    notificationPreferenceSaved = notificationPreferencesVerified
-                    if (!notificationPreferencesVerified) notificationActionFailed = true
-                }
-                is ApiResult.Failure -> notificationActionFailed = true
-            }
-        }
-    }
-
-    fun sameNegotiationSession(): Boolean = session?.userId == activeSession.userId &&
-        session?.merchantId == activeSession.merchantId && session?.localMode == activeSession.localMode
-
-    suspend fun refreshNegotiations() {
-        if (negotiationsLoading || negotiationActionInProgressId != null) return
-        negotiationsLoading = true
-        negotiationFailure = null
-        when (val result = negotiationRepository.listThreads(activeSession.merchantId)) {
-            is ApiResult.Success -> if (sameNegotiationSession()) {
-                negotiations = result.value
-                negotiationsStale = false
-            }
-            is ApiResult.Failure -> if (sameNegotiationSession()) {
-                negotiationFailure = result.error
-                negotiationsStale = true
-            }
-        }
-        if (sameNegotiationSession()) negotiationsLoading = false
-    }
-
-    fun handleNegotiationAction(thread: VendorNegotiationThread, action: suspend () -> ApiResult<VendorNegotiationThread>) {
-        if (negotiationActionInProgressId != null || negotiationsLoading || negotiationsStale) return
-        // Mark busy before launch so repeated taps cannot launch parallel mutations.
-        negotiationActionInProgressId = thread.id
-        negotiationFailure = null
+        if (!sameMerchantSession() || notificationPreferenceLoading || notificationPreferenceSaving ||
+            notificationPreference?.eventType != preference.eventType
+        ) return
+        notificationPreferenceSaving = true
+        notificationPreferenceSaved = false
+        notificationPreferenceFailure = null
+        incomingRinger.stop()
         scope.launch {
             try {
-                when (val result = action()) {
-                    is ApiResult.Success -> if (sameNegotiationSession()) {
-                        negotiations = negotiations.map { if (it.id == result.value.id) result.value else it }
-                    }
-                    is ApiResult.Failure -> if (sameNegotiationSession()) {
-                        negotiationFailure = result.error
-                        negotiationsStale = true
+                notificationReads.withLock {
+                    if (!sameMerchantSession()) return@withLock
+                    val write = notificationsRepository.savePreference(preference)
+                    if (!sameMerchantSession()) return@withLock
+                    // A missing response can follow a recorded update. Confirm the effective row either way.
+                    readNotificationPreference()
+                    if (!sameMerchantSession()) return@withLock
+                    val confirmed = notificationPreference
+                    notificationPreferenceSaved = confirmed?.copy(id = preference.id) == preference
+                    if (!notificationPreferenceSaved && confirmed != null) {
+                        notificationPreferenceFailure = (write as? ApiResult.Failure)?.error
+                            ?: ApiFailure(ApiFailureKind.Unexpected, statusCode = 409)
                     }
                 }
             } finally {
-                if (sameNegotiationSession()) negotiationActionInProgressId = null
+                if (sameMerchantSession()) notificationPreferenceSaving = false
             }
         }
     }
 
-    fun saveProduct(product: CatalogProduct) {
+    fun selectNegotiation(threadId: String?) {
+        negotiationReadGeneration++
+        selectedNegotiationId = threadId
+        negotiationDetail = negotiations.firstOrNull { it.id == threadId }
+        negotiationReplyPending = false
+        negotiationDetailCurrent = false
+        negotiationDetailFailure = null
+        negotiationsLoading = true
+    }
+
+    fun openNegotiations(threadId: String? = null) {
+        if (!sameMerchantSession() || shopPickerOpen || negotiationActionInProgressId != null) return
+        selectNegotiation(threadId)
+        negotiationsOpen = true
+    }
+
+    fun leaveNegotiations() {
+        if (negotiationActionInProgressId != null) return
+        if (selectedNegotiationId != null) selectNegotiation(null)
+        else {
+            negotiationsOpen = false
+            negotiationReadGeneration++
+            negotiationsLoading = false
+        }
+    }
+
+    suspend fun refreshNegotiations(includeInbox: Boolean = false, afterReply: Boolean = false) {
+        if (!sameMerchantSession() || !negotiationsOpen || !workspaceResumed ||
+            (!afterReply && negotiationActionInProgressId != null)
+        ) return
+        val threadId = selectedNegotiationId
+        val generation = ++negotiationReadGeneration
+        fun current() = sameMerchantSession() && negotiationsOpen && workspaceResumed &&
+            negotiationReadGeneration == generation && selectedNegotiationId == threadId
+        val readInbox = includeInbox || threadId == null
+        negotiationsLoading = true
+        if (threadId != null) {
+            negotiationDetailCurrent = false
+            negotiationDetailFailure = null
+        }
+        if (readInbox) negotiationListFailure = null
+        try {
+            negotiationRequests.withLock {
+                if (!current()) return
+                if (threadId != null) {
+                    val pendingBeforeRead = negotiationRepository.pendingReply(threadId)
+                    val result = negotiationRepository.getThread(threadId)
+                    if (!current()) return
+                    when (result) {
+                        is ApiResult.Success -> {
+                            negotiationDetail = result.value
+                            negotiationReplyPending = negotiationRepository.hasPendingReply(threadId)
+                            if (pendingBeforeRead != null && !negotiationReplyPending) {
+                                negotiationDrafts.clearRetriedReply(threadId, pendingBeforeRead)
+                                negotiationActionFailures.remove(threadId)
+                            }
+                            negotiationDetailCurrent = true
+                            negotiations = negotiations.map { if (it.id == threadId) result.value else it }
+                        }
+                        is ApiResult.Failure -> {
+                            negotiationDetailFailure = result.error
+                            if (result.error.kind in setOf(ApiFailureKind.PermissionDenied, ApiFailureKind.SessionExpired, ApiFailureKind.NotFound)) {
+                                negotiationDetail = null
+                                negotiations = negotiations.filterNot { it.id == threadId }
+                                negotiationReplyPending = false
+                            }
+                        }
+                    }
+                }
+                if (readInbox) {
+                    val result = negotiationRepository.listThreads(activeSession.merchantId)
+                    if (!current()) return
+                    when (result) {
+                        is ApiResult.Success -> negotiations = result.value
+                        is ApiResult.Failure -> {
+                            negotiationListFailure = result.error
+                            if (result.error.kind == ApiFailureKind.PermissionDenied || result.error.kind == ApiFailureKind.SessionExpired) {
+                                negotiations = emptyList()
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            if (sameMerchantSession() && negotiationReadGeneration == generation) negotiationsLoading = false
+        }
+    }
+
+    fun submitNegotiationReply(reply: NegotiationReply?) {
+        val thread = negotiationDetail ?: return
+        if (!sameMerchantSession() || !workspaceResumed || !negotiationsOpen || shopPickerOpen ||
+            negotiationActionInProgressId != null || negotiationsLoading || selectedNegotiationId != thread.id ||
+            thread.merchantId != activeSession.merchantId || !negotiationDetailCurrent
+        ) return
+        if (reply == null) {
+            if (!negotiationReplyPending) return
+        } else if (negotiationReplyPending || reply.thread != thread || reply.action !in thread.allowedActions) return
+        negotiationActionInProgressId = thread.id
+        negotiationDetailCurrent = false
+        negotiationActionFailures.remove(thread.id)
+        scope.launch {
+            try {
+                negotiationRequests.withLock {
+                    if (!sameMerchantSession()) return@launch
+                    val retried = if (reply == null) negotiationRepository.pendingReply(thread.id) else null
+                    val result = when (reply?.action) {
+                        null -> negotiationRepository.retryPendingReply(thread.id)
+                        VendorNegotiationAction.ACCEPT -> negotiationRepository.accept(thread)
+                        VendorNegotiationAction.REJECT -> negotiationRepository.reject(thread, reply.message)
+                        VendorNegotiationAction.COUNTER_OFFER -> {
+                            val amount = reply.amountCfa ?: return@launch
+                            negotiationRepository.counter(thread, amount)
+                        }
+                        VendorNegotiationAction.MESSAGE -> negotiationRepository.message(thread, reply.message)
+                    }
+                    if (!sameMerchantSession()) return@launch
+                    negotiationReplyPending = negotiationRepository.hasPendingReply(thread.id)
+                    when (result) {
+                        is ApiResult.Success -> {
+                            negotiationDetail = result.value
+                            negotiations = negotiations.map { if (it.id == thread.id) result.value else it }
+                            if (reply != null) negotiationDrafts.clear(reply)
+                            else if (retried != null && !negotiationReplyPending) negotiationDrafts.clearRetriedReply(thread.id, retried)
+                        }
+                        is ApiResult.Failure -> negotiationActionFailures[thread.id] = result.error
+                    }
+                }
+                refreshNegotiations(includeInbox = true, afterReply = true)
+            } finally {
+                if (sameMerchantSession()) negotiationActionInProgressId = null
+            }
+        }
+    }
+
+    fun changeCatalogProduct(action: suspend () -> ApiResult<VendorCatalogDraftResult>) {
         if (catalogSaveInProgress || !sameMerchantSession()) return
         catalogSaveInProgress = true
         scope.launch {
             lastCatalogSaveState = null
             catalogSaveError = null
             try {
-                val result = catalogRepository.saveProduct(activeSession.merchantId, product)
-                if (!sameMerchantSession()) return@launch
-                when (result) {
-                    is ApiResult.Success -> {
-                        products = products.filterNot { it.id == product.id || it.id == result.value.product.id } + result.value.product
-                        lastCatalogSaveState = result.value.state
+                catalogRequests.withLock {
+                    if (!sameMerchantSession()) return@launch
+                    val result = action()
+                    if (!sameMerchantSession()) return@launch
+                    applyLocalCatalogDrafts()
+                    when (result) {
+                        is ApiResult.Success -> {
+                            result.value.cleanupFailure?.let { catalogDraftReadFailure = it }
+                            if (result.value.state == CatalogDraftState.SERVER_SYNCED) {
+                                val saved = result.value.product
+                                val updated = catalogSnapshot.products.filterNot { it.id == saved.id } + saved
+                                catalogSnapshot = catalogSnapshot.copy(products = updated)
+                            }
+                            lastCatalogSaveState = result.value.state
+                        }
+                        is ApiResult.Failure -> catalogSaveError = result.error
                     }
-                    is ApiResult.Failure -> catalogSaveError = result.error
                 }
             } finally { if (sameMerchantSession()) catalogSaveInProgress = false }
         }
     }
 
-    fun saveProductOptions(product: CatalogProduct, groups: List<CatalogFoodOptionGroup>) {
-        val repository = catalogRepository as? NetworkVendorCatalogRepository ?: return
+    fun saveProduct(product: CatalogProduct) = changeCatalogProduct {
+        catalogRepository.saveProduct(activeSession.merchantId, product)
+    }
+
+    fun saveProductDraft(product: CatalogProduct) = changeCatalogProduct {
+        catalogRepository.saveDraftLocally(activeSession.merchantId, product)
+    }
+
+    fun retryProductCreate(product: CatalogProduct) = changeCatalogProduct {
+        catalogRepository.retryCreate(activeSession.merchantId, product.id)
+    }
+
+    fun discardProductDraft(product: CatalogProduct) = changeCatalogProduct {
+        when (val result = catalogRepository.discardDraft(activeSession.merchantId, product.id)) {
+            is ApiResult.Failure -> result
+            is ApiResult.Success -> ApiResult.Success(VendorCatalogDraftResult(product, CatalogDraftState.DISCARDED))
+        }
+    }
+
+    fun changeProductAvailability(
+        product: CatalogProduct,
+        action: suspend (String) -> ApiResult<CatalogProduct>,
+    ) {
+        val reviewedRevision = product.revision ?: return
         if (catalogSaveInProgress || !sameMerchantSession()) return
+        val merchantId = activeSession.merchantId
+        val attempt = CatalogAvailabilityWriteResult(product.id, reviewedRevision)
+        val stale = ApiFailure(ApiFailureKind.Unexpected, 409)
+        availabilityWriteResult = null
         catalogSaveInProgress = true
         scope.launch {
-            catalogSaveError = null
             try {
-                val result = repository.saveOptions(activeSession.merchantId, product.id, groups)
-                if (!sameMerchantSession()) return@launch
-                when (result) {
-                    is ApiResult.Success -> products = products.map {
-                        if (it.id == product.id) it.copy(foodOptionGroups = result.value) else it
+                catalogRequests.withLock {
+                    if (!sameMerchantSession()) return@launch
+                    val current = catalogSnapshot.products.singleOrNull {
+                        it.id == product.id && it.syncState == CatalogProductSyncState.SERVER_SYNCED
                     }
-                    is ApiResult.Failure -> catalogSaveError = result.error
+                    if (current?.revision != reviewedRevision) {
+                        availabilityWriteResult = attempt.copy(error = stale)
+                        return@launch
+                    }
+                    val result = action(merchantId)
+                    if (!sameMerchantSession()) return@launch
+                    availabilityWriteResult = when (result) {
+                        is ApiResult.Failure -> attempt.copy(error = result.error)
+                        is ApiResult.Success -> {
+                            val confirmed = result.value
+                            val revision = confirmed.revision
+                            if (confirmed.id != product.id || revision == null || revision < reviewedRevision) {
+                                attempt.copy(error = stale)
+                            } else {
+                                catalogSnapshot = catalogSnapshot.copy(products = catalogSnapshot.products.map {
+                                    if (it.id == product.id) confirmed else it
+                                })
+                                attempt.copy(confirmedRevision = revision)
+                            }
+                        }
+                    }
+                }
+            } finally { if (sameMerchantSession()) catalogSaveInProgress = false }
+        }
+    }
+
+    fun setProductActive(product: CatalogProduct, active: Boolean) = changeProductAvailability(product) { merchantId ->
+        catalogRepository.setProductActive(merchantId, product, active)
+    }
+
+    fun setProductAvailability(product: CatalogProduct, outOfStock: Boolean) = changeProductAvailability(product) { merchantId ->
+        catalogRepository.setProductAvailability(merchantId, product, outOfStock)
+    }
+
+    fun saveProductOptions(product: CatalogProduct, reviewedRevision: Long, groups: List<CatalogFoodOptionGroup>) {
+        val repository = catalogRepository as? NetworkVendorCatalogRepository ?: return
+        if (catalogSaveInProgress || !sameMerchantSession()) return
+        val merchantId = activeSession.merchantId
+        val attempt = CatalogOptionsWriteResult(product.id, reviewedRevision)
+        optionsWriteResult = null
+        catalogSaveInProgress = true
+        scope.launch {
+            try {
+                catalogRequests.withLock {
+                    if (!sameMerchantSession()) return@launch
+                    val result = repository.saveOptions(merchantId, product, reviewedRevision, groups)
+                    if (!sameMerchantSession()) return@launch
+                    if (result is ApiResult.Failure) {
+                        optionsWriteResult = attempt.copy(error = result.error)
+                        return@launch
+                    }
+
+                    val saved = (result as ApiResult.Success).value
+                    val current = catalogSnapshot.products.singleOrNull { it.id == product.id }
+                    val confirmedRevision = saved.revision?.takeIf { it >= reviewedRevision && it - reviewedRevision <= 1 }
+                    if (current?.revision == reviewedRevision && confirmedRevision != null) {
+                        val confirmed = current.copy(foodOptionGroups = saved.groups, revision = confirmedRevision)
+                        catalogSnapshot = catalogSnapshot.copy(products = catalogSnapshot.products.map {
+                            if (it.id == confirmed.id) confirmed else it
+                        })
+                        optionsWriteResult = attempt.copy(confirmedRevision = confirmedRevision)
+                        return@launch
+                    }
+
+                    val readback = repository.listServerProducts(merchantId)
+                    if (!sameMerchantSession()) return@launch
+                    catalogSnapshot = catalogSnapshot.refreshed(readback, catalogRepository.localDrafts(merchantId), Clock.System.now())
+                    optionsWriteResult = when (readback) {
+                        is ApiResult.Failure -> attempt.copy(error = readback.error)
+                        is ApiResult.Success -> {
+                            val confirmed = readback.value.singleOrNull { it.id == product.id }?.takeIf {
+                                it.foodOptionGroups == saved.groups && (saved.revision == null || it.revision == saved.revision)
+                            }
+                            val revision = confirmed?.revision
+                            if (revision != null) attempt.copy(confirmedRevision = revision) else {
+                                attempt.copy(error = ApiFailure(ApiFailureKind.Unexpected, 409))
+                            }
+                        }
+                    }
+                }
+            } finally { if (sameMerchantSession()) catalogSaveInProgress = false }
+        }
+    }
+
+    suspend fun loadConfirmedProductPhoto(product: CatalogProduct): ByteArray? {
+        val repository = catalogRepository as? NetworkVendorCatalogRepository ?: return null
+        if (!sameMerchantSession()) return null
+        val result = repository.confirmedPhoto(activeSession.merchantId, product)
+        return (result as? ApiResult.Success)?.value?.takeIf { sameMerchantSession() }
+    }
+
+    suspend fun loadProductGallery(product: CatalogProduct): ApiResult<CatalogProductGallery> {
+        val repository = catalogRepository as? NetworkVendorCatalogRepository
+        if (repository == null || !sameMerchantSession()) return ApiResult.Failure(ApiFailure(ApiFailureKind.PermissionDenied))
+        return repository.gallery(activeSession.merchantId, product)
+    }
+
+    suspend fun loadGalleryImage(product: CatalogProduct, source: String): ByteArray? {
+        if (!sameMerchantSession() || product.merchantId != activeSession.merchantId) return null
+        if (source == "/api/catalog/products/${product.id}/image") return loadConfirmedProductPhoto(product)
+        val result = catalogMediaApiCall { galleryPreviewClient?.load(source) }
+        return (result as? ApiResult.Success)?.value?.takeIf { sameMerchantSession() }
+    }
+
+    suspend fun writeProductGallery(
+        product: CatalogProduct,
+        operation: suspend (NetworkVendorCatalogRepository, String) -> ApiResult<CatalogProductGallery>,
+    ): ApiResult<CatalogProductGallery> {
+        val repository = catalogRepository as? NetworkVendorCatalogRepository
+        val unavailable = ApiResult.Failure(ApiFailure(ApiFailureKind.PermissionDenied))
+        if (repository == null || !sameMerchantSession()) return unavailable
+        if (catalogSaveInProgress) return ApiResult.Failure(ApiFailure(ApiFailureKind.Unexpected))
+        catalogSaveInProgress = true
+        try {
+            return catalogRequests.withLock {
+                if (!sameMerchantSession()) return@withLock unavailable
+                val merchantId = activeSession.merchantId
+                val result = operation(repository, merchantId)
+                if (!sameMerchantSession()) return@withLock unavailable
+                if (result is ApiResult.Success) {
+                    val refreshed = repository.listServerProducts(merchantId)
+                    if (!sameMerchantSession()) return@withLock unavailable
+                    catalogSnapshot = catalogSnapshot.refreshed(refreshed, catalogRepository.localDrafts(merchantId), Clock.System.now())
+                    val confirmed = (refreshed as? ApiResult.Success)?.value?.singleOrNull { it.id == product.id }
+                    if (confirmed?.revision == result.value.revision) {
+                        photoUpload = CatalogPhotoUpload(product.id, confirmedRevision = result.value.revision)
+                    }
+                }
+                result
+            }
+        } finally {
+            if (sameMerchantSession()) catalogSaveInProgress = false
+        }
+    }
+
+    fun attachProductPhoto(product: CatalogProduct, capture: CatalogCameraResult.Captured) {
+        val repository = catalogRepository as? NetworkVendorCatalogRepository ?: return
+        if (catalogSaveInProgress || !sameMerchantSession()) return
+        val merchantId = activeSession.merchantId
+        val capturedAt = capture.capturedAt
+        val priorAttempt = photoUpload
+        if (priorAttempt?.productId != product.id || priorAttempt.attemptedCaptureAt != capturedAt) {
+            photoExpectedRevision = product.revision
+        }
+        val expectedRevision = photoExpectedRevision
+        val uploading = CatalogPhotoUpload(product.id, uploading = true, attemptedCaptureAt = capturedAt)
+        photoUpload = uploading
+        catalogSaveInProgress = true
+        scope.launch {
+            var refreshAfterConflict = false
+            try {
+                catalogRequests.withLock {
+                    if (!sameMerchantSession()) return@launch
+                    val result = repository.attachCameraPhoto(merchantId, product, capture.jpeg, deviceId, capturedAt, expectedRevision) {
+                        if (sameMerchantSession()) photoUpload = uploading.copy(confirming = true)
+                    }
+                    if (!sameMerchantSession()) return@launch
+                    when (result) {
+                        is ApiResult.Success -> {
+                            catalogSnapshot = catalogSnapshot.copy(products = catalogSnapshot.products.map {
+                                if (it.id == result.value.id) result.value else it
+                            })
+                            photoUpload = uploading.copy(
+                                uploading = false,
+                                completedCaptureAt = capturedAt,
+                                confirmedRevision = result.value.revision,
+                            )
+                        }
+                        is ApiResult.Failure -> {
+                            photoUpload = uploading.copy(
+                                uploading = false,
+                                failure = result.error,
+                                requiresNewCapture = result.error.requiresNewCatalogCapture(),
+                            )
+                            refreshAfterConflict = result.error.code == "camera_photo_conflict"
+                        }
+                    }
                 }
             } finally {
-                if (sameMerchantSession()) catalogSaveInProgress = false
+                if (sameMerchantSession()) {
+                    if (photoUpload?.uploading == true) photoUpload = null
+                    catalogSaveInProgress = false
+                }
+            }
+            if (refreshAfterConflict && sameMerchantSession()) refreshCatalog()
+        }
+    }
+
+    val orderJournal = remember(workspaceKey) {
+        if (activeSession.localMode) null
+        else VendorOrderMutationJournal(catalogDraftStore, operationDraftScope("order-mutations"))
+    }
+    val pendingOrderMutations = remember(workspaceKey) { mutableStateMapOf<String, PendingVendorOrderMutation>() }
+    var orderRecoveryReady by remember(workspaceKey) { mutableStateOf(orderJournal == null) }
+    var orderRecoveryUnavailable by remember(workspaceKey) { mutableStateOf(false) }
+    var orderRecoveryRefresh by remember(workspaceKey) { mutableStateOf(0) }
+    val unknownOrderOutcome = ApiFailure(ApiFailureKind.Unexpected)
+
+    suspend fun recordOrderMutation(operation: PendingVendorOrderMutation): Boolean {
+        val journal = orderJournal ?: return sameMerchantSession()
+        if (!sameMerchantSession() || !orderRecoveryReady) return false
+        if (pendingOrderMutations[operation.partId] == operation) return true
+        val result = journal.record(operation)
+        if (!sameMerchantSession()) return false
+        return when (result) {
+            is ApiResult.Success -> {
+                pendingOrderMutations[operation.partId] = operation
+                true
+            }
+            is ApiResult.Failure -> {
+                orderRecoveryReady = false
+                orderRecoveryUnavailable = true
+                false
             }
         }
     }
 
-    fun attachProductPhoto(product: CatalogProduct, jpeg: ByteArray?) {
-        val repository = catalogRepository as? NetworkVendorCatalogRepository ?: return
-        if (catalogSaveInProgress || !sameMerchantSession()) return
-        catalogSaveInProgress = true
-        scope.launch {
-            catalogSaveError = null
-            try {
-                val result = repository.attachPhoto(activeSession.merchantId, product, jpeg, deviceId)
-                if (!sameMerchantSession()) return@launch
-                when (result) {
-                    is ApiResult.Success -> products = products.map {
-                        if (it.id == result.value.id) result.value else it
-                    }
-                    is ApiResult.Failure -> catalogSaveError = result.error
-                }
-            } finally {
-                if (sameMerchantSession()) catalogSaveInProgress = false
+    suspend fun clearOrderMutation(operation: PendingVendorOrderMutation) {
+        val journal = orderJournal ?: return
+        if (!sameMerchantSession() || pendingOrderMutations[operation.partId] != operation) return
+        val result = journal.clear(operation)
+        if (!sameMerchantSession()) return
+        when (result) {
+            is ApiResult.Success -> pendingOrderMutations.remove(operation.partId)
+            is ApiResult.Failure -> {
+                orderRecoveryReady = false
+                orderRecoveryUnavailable = true
             }
         }
     }
 
     fun replaceMerchantOrder(updated: MerchantSubOrder) {
-        dashboardOrders = dashboardOrders.map { order ->
-            if (order.id == updated.id) updated else order
+        val closed = updated.isMerchantHistory()
+        fun replace(orders: List<MerchantSubOrder>): List<MerchantSubOrder> =
+            if (closed) orders.filterNot { it.id == updated.id }
+            else orders.map { order -> if (order.id == updated.id) updated else order }
+
+        dashboardOrders = replace(dashboardOrders)
+        lastConfirmedDashboardOrders = lastConfirmedDashboardOrders?.let(::replace)
+        if (closed) {
+            merchantOrderHistory = listOf(updated) + merchantOrderHistory.filterNot { it.id == updated.id }
+            orderHistoryRefresh++
+        }
+    }
+
+    suspend fun applyOrderResponse(
+        attempt: VendorOrderResponseAttempt,
+        update: VendorOrderResponseUpdate,
+        firstSubmission: Boolean = false,
+    ) {
+        val settled = !update.notice.canCheckStatus && (update.order != null ||
+            update.notice.feedback in setOf(VendorOrderResponseFeedback.Expired, VendorOrderResponseFeedback.Changed) ||
+            (firstSubmission && update.submissionFailure?.statusCode in setOf(400, 422, 429)))
+        if (settled) clearOrderMutation(PendingVendorOrderMutation.Response(attempt))
+        if (!sameMerchantSession()) return
+        val pending = update.notice.canCheckStatus || pendingOrderMutations[attempt.partId] is PendingVendorOrderMutation.Response
+        if (pending) {
+            unresolvedOrderResponses[attempt.partId] = UnconfirmedMerchantResponse(attempt, update.submissionFailure ?: unknownOrderOutcome)
+        } else {
+            unresolvedOrderResponses.remove(attempt.partId)
+        }
+        val notice = update.notice.copy(canCheckStatus = pending && !settled, canRetry = update.notice.canRetry && !settled)
+        if (orderResponseNotices[attempt.partId] != notice) {
+            orderResponseNotices[attempt.partId] = notice
+            latestOrderResponseId = attempt.partId
+        }
+        val order = update.order ?: return
+        replaceMerchantOrder(order)
+        if (!order.canRespondToMerchantOrder()) {
+            incomingOrders.onHandled(order.id)
+            orderResponseDrafts.clear(order.id)
+            activitySnapshot = null
+            activityRefresh++
+        }
+        if (detailOrder?.id == order.id) {
+            detailReadGeneration++
+            detailLoading = false
+            detailOffline = false
+            detailOrder = order
+            detailSla = order.sla
+        }
+    }
+
+    suspend fun applyOrderPacking(attempt: VendorPackingAttempt, update: VendorPackingUpdate, firstSubmission: Boolean = false) {
+        val settled = !update.notice.canCheckStatus && (update.order != null ||
+            update.notice.feedback == VendorPackingFeedback.Changed ||
+            (firstSubmission && (update.notice.feedback == VendorPackingFeedback.InvalidPackageCount ||
+                update.submissionFailure?.statusCode in setOf(400, 422, 429))))
+        if (settled) clearOrderMutation(PendingVendorOrderMutation.Packing(attempt))
+        if (!sameMerchantSession()) return
+        val pending = !settled && (update.notice.canCheckStatus || pendingOrderMutations[attempt.partId] is PendingVendorOrderMutation.Packing)
+        val previous = orderPacking[attempt.partId] ?: OrderPackingState()
+        orderPacking[attempt.partId] = previous.copy(
+            running = false,
+            attempt = attempt.takeIf { pending },
+            notice = update.notice.copy(canCheckStatus = pending, canRetry = pending && update.notice.canRetry),
+            submissionFailure = update.submissionFailure,
+        )
+        val confirmed = update.order ?: return
+        replaceMerchantOrder(confirmed)
+        activityRefresh++
+        if (detailOrder?.id == confirmed.id) {
+            detailReadGeneration++
+            detailOrder = confirmed
+            detailSla = confirmed.sla
+            detailLoading = false
+            detailOffline = false
+        }
+    }
+
+    suspend fun reconcilePackingSnapshot(order: MerchantSubOrder): Boolean {
+        val state = orderPacking[order.id] ?: return false
+        val attempt = state.attempt ?: return false
+        if (state.running) return false
+        val feedback = attempt.confirmedBy(order)
+            ?: VendorPackingFeedback.Changed.takeUnless { attempt.stillAwaitingAction(order) }
+            ?: return false
+        applyOrderPacking(attempt, VendorPackingUpdate(order, VendorPackingNotice(feedback)))
+        return true
+    }
+
+    suspend fun cancellationResult(
+        attempt: MerchantCancellationAttempt,
+        update: MerchantCancellationUpdate,
+        firstSubmission: Boolean = false,
+    ): OrderCancellationPanelState {
+        val operation = PendingVendorOrderMutation.Cancellation(attempt)
+        val invalidRequest = firstSubmission && update is MerchantCancellationUpdate.Failed && update.submissionRejected &&
+            update.error.statusCode in setOf(400, 422)
+        if (update is MerchantCancellationUpdate.Recorded || update is MerchantCancellationUpdate.Changed || invalidRequest) {
+            clearOrderMutation(operation)
+        }
+        return when (update) {
+            is MerchantCancellationUpdate.Recorded -> OrderCancellationPanelState(operation = update.operation)
+            is MerchantCancellationUpdate.Changed -> OrderCancellationPanelState(
+                eligibility = update.eligibility,
+                operation = update.existingOperation,
+                statusChanged = true,
+            )
+            is MerchantCancellationUpdate.Unconfirmed -> OrderCancellationPanelState(
+                attempt = attempt, failure = update.error, canRetry = update.canRetry,
+            )
+            is MerchantCancellationUpdate.Failed -> OrderCancellationPanelState(
+                attempt = attempt.takeIf { pendingOrderMutations[operation.partId] == operation }, failure = update.error,
+            )
+        }
+    }
+
+    suspend fun readOrderCancellation(order: MerchantSubOrder) {
+        if (activeSession.localMode || !sameMerchantSession() || order.merchantId != activeSession.merchantId ||
+            (!order.mayHaveCancellation() && order.id !in orderCancellations)
+        ) return
+        val previous = orderCancellations[order.id] ?: OrderCancellationPanelState()
+        if (previous.busy) return
+        val loading = previous.copy(busy = true)
+        orderCancellations[order.id] = loading
+        try {
+            val merchantId = activeSession.merchantId
+            val attempt = previous.attempt
+            val state = if (attempt != null) {
+                cancellationResult(attempt, fulfillmentRepository.checkCancellation(attempt))
+            } else when (val eligibility = fulfillmentRepository.getCancellationEligibility(order.id, merchantId)) {
+                is ApiResult.Success -> when (val history = fulfillmentRepository.getCancellationHistory(order.id, merchantId)) {
+                    is ApiResult.Success -> OrderCancellationPanelState(
+                        eligibility = eligibility.value,
+                        operation = history.value.singleOrNull(),
+                        statusChanged = previous.statusChanged,
+                    )
+                    is ApiResult.Failure -> OrderCancellationPanelState(failure = history.error)
+                }
+                // Older API deployments expose the paid order detail without cancellation endpoints.
+                is ApiResult.Failure -> OrderCancellationPanelState(failure = eligibility.error.takeUnless {
+                    it.kind == ApiFailureKind.NotFound && it.code == null
+                })
+            }
+            if (sameMerchantSession() && orderCancellations[order.id] === loading) orderCancellations[order.id] = state
+        } finally {
+            if (sameMerchantSession() && orderCancellations[order.id] === loading) orderCancellations[order.id] = previous
         }
     }
 
@@ -878,44 +1782,328 @@ internal fun SequoVendorShell(
         subOrderId: String,
         fallback: MerchantSubOrder? = null,
         showLoading: Boolean = true,
-    ) {
+        fromNotification: Boolean = false,
+    ): ApiResult<MerchantSubOrder>? {
+        if (!sameMerchantSession() || !workspaceResumed) return null
+        val generation = ++detailReadGeneration
+        handoffRefresh++
+        fun current() = sameMerchantSession() && workspaceResumed && detailReadGeneration == generation
         if (showLoading) detailLoading = true
         detailOffline = false
-        detailOrder = if (activeSession.localMode) fallback else null
+        detailOrder = fallback
         detailSla = null
-
-        val orderResult = fulfillmentRepository.getSubOrder(subOrderId, activeSession.merchantId)
-        if (!sameMerchantSession()) return
-        when (orderResult) {
-            is ApiResult.Success -> {
-                detailOrder = orderResult.value
-                dashboardConnectionState = if (activeSession.localMode) {
-                    DashboardConnectionState.LocalFallback
+        try {
+            val orderResult = fulfillmentRepository.getSubOrder(subOrderId, activeSession.merchantId)
+            if (!current()) return null
+            if (fromNotification && (destinations.last() != VendorSection.Notifications || shopPickerOpen)) return null
+            when (orderResult) {
+                is ApiResult.Success -> {
+                    if (fromNotification) {
+                        focusedIncomingOrderId = orderResult.value.id
+                        openSection(VendorSection.Orders)
+                    }
+                    detailOrder = orderResult.value
+                    val slaResult = fulfillmentRepository.getSla(subOrderId, activeSession.merchantId)
+                    if (!current()) return null
+                    detailSla = when (slaResult) {
+                        is ApiResult.Success -> slaResult.value
+                        is ApiResult.Failure -> orderResult.value.sla
+                    }
+                    reconcilePackingSnapshot(orderResult.value)
+                    readOrderCancellation(orderResult.value)
+                }
+                is ApiResult.Failure -> if (fromNotification) {
+                    notificationActionFailed = true
+                } else if (fallback == null || orderResult.error.kind in setOf(
+                        ApiFailureKind.PermissionDenied, ApiFailureKind.SessionExpired, ApiFailureKind.NotFound,
+                    )
+                ) {
+                    closeOrderDetail()
                 } else {
-                    DashboardConnectionState.Connected
-                }
-                replaceMerchantOrder(orderResult.value)
-                val slaResult = fulfillmentRepository.getSla(subOrderId, activeSession.merchantId)
-                if (!sameMerchantSession()) return
-                detailSla = when (slaResult) {
-                    is ApiResult.Success -> slaResult.value
-                    is ApiResult.Failure -> orderResult.value.sla
+                    detailOffline = true
                 }
             }
-            is ApiResult.Failure -> {
-                incomingOrders.invalidate()
-                incomingRinger.stop()
-                incomingPresentation = null
-                detailOffline = true
-                detailOrder = null
-                detailSla = null
-                dashboardOrders = emptyList()
-                activitySnapshot = null
-                activityFailure = orderResult.error
-                dashboardConnectionState = DashboardConnectionState.ErrorFallback
-            }
+            return orderResult
+        } finally {
+            if (current()) detailLoading = false
         }
-        detailLoading = false
+    }
+
+    fun openIncomingOrder(order: MerchantSubOrder, keepFocus: Boolean = false, verifyBeforeActions: Boolean = false): Boolean {
+        if (!sameMerchantSession() || !workspaceResumed || order.merchantId != activeSession.merchantId) return false
+        publicPreviewOpen = false
+        if (negotiationsOpen) {
+            negotiationsOpen = false
+            negotiationReadGeneration++
+        }
+        closeOrderDetail()
+        openSection(VendorSection.Orders)
+        detailOrder = order
+        detailSla = order.sla
+        if (keepFocus) {
+            focusedIncomingOrderId = order.id
+            silenceIncoming(order.id)
+            if (verifyBeforeActions) detailLoading = true
+            scope.launch { loadOrderDetail(order.id, fallback = order, showLoading = verifyBeforeActions) }
+        }
+        return true
+    }
+
+    suspend fun refreshMerchantOrders(showLoading: Boolean = true) {
+        if (!sameMerchantSession() || !workspaceResumed || orderActionInProgressId != null || (!showLoading && ordersLoading)) return
+        val requestGeneration = ++orderReadGeneration
+        fun current() = sameMerchantSession() && workspaceResumed && requestGeneration == orderReadGeneration
+        val detailGeneration = detailReadGeneration
+        val selected = detailOrder
+        val selectedCouldLeaveQueue = selected != null &&
+            (!selected.isMerchantHistory() || dashboardOrders.any { it.id == selected.id })
+        if (showLoading) ordersLoading = true
+        try {
+            val readStarted = TimeSource.Monotonic.markNow()
+            val result = fulfillmentRepository.listSubOrders(activeSession.merchantId)
+            if (!current()) return
+            when (result) {
+                is ApiResult.Success -> {
+                    val activeIds = result.value.mapTo(hashSetOf()) { it.id }
+                    if (dashboardOrders.any { it.id !in activeIds }) orderHistoryRefresh++
+                    dashboardOrders = result.value
+                    lastConfirmedDashboardOrders = result.value
+                    ordersCheckedAt = Clock.System.now().toString()
+                    if (!orderRecoveryReady && pendingOrderMutations.isNotEmpty() &&
+                        ordersReadFailure?.kind in setOf(ApiFailureKind.PermissionDenied, ApiFailureKind.SessionExpired)
+                    ) orderRecoveryRefresh++
+                    ordersReadFailure = null
+                    if (!activeSession.localMode) incomingOrders.update(result.value, readStarted.elapsedNow().inWholeMilliseconds)
+                    dashboardConnectionState = if (activeSession.localMode) DashboardConnectionState.Demo else DashboardConnectionState.Connected
+                    for ((partId, pending) in unresolvedOrderResponses.toList()) {
+                        val queued = result.value.firstOrNull { it.id == partId }
+                        val update = if (queued != null) {
+                            VendorOrderResponseUpdate(queued, pending.attempt.readback(queued, pending.failure), pending.failure)
+                        } else {
+                            // Refused and expired parts can leave the live queue before the client sees the decision.
+                            fulfillmentRepository.readOrderResponse(pending.attempt, pending.failure)
+                        }
+                        if (!current()) return
+                        applyOrderResponse(pending.attempt, update)
+                    }
+                    for (queued in result.value) {
+                        if (!reconcilePackingSnapshot(queued)) continue
+                        if (detailOrder?.id == queued.id) readOrderCancellation(queued)
+                        if (!current()) return
+                    }
+                    if (selected != null && detailGeneration == detailReadGeneration && !detailLoading) {
+                        val confirmed = result.value.firstOrNull { it.id == selected.id }
+                        if (showLoading || (confirmed == null && (selectedCouldLeaveQueue || detailOffline))) {
+                            // Paid parts can move out of the active queue while another shop or device acts.
+                            loadOrderDetail(selected.id, fallback = confirmed ?: selected)
+                        } else if (confirmed != null) {
+                            val stageChanged = confirmed.status != selected.status
+                            if (stageChanged || confirmed.sla != selected.sla) detailSla = confirmed.sla
+                            detailOrder = confirmed
+                            detailOffline = false
+                            if (stageChanged) readOrderCancellation(confirmed)
+                        }
+                    }
+                }
+                is ApiResult.Failure -> {
+                    incomingOrders.invalidate()
+                    incomingRinger.stop()
+                    incomingPresentation = null
+                    dashboardOrders = emptyList()
+                    ordersReadFailure = result.error
+                    if (result.error.kind == ApiFailureKind.PermissionDenied || result.error.kind == ApiFailureKind.SessionExpired) {
+                        lastConfirmedDashboardOrders = null
+                        ordersCheckedAt = null
+                        orderResponseNotices.clear()
+                        latestOrderResponseId = null
+                        unresolvedOrderResponses.clear()
+                        orderCancellations.clear()
+                        orderPacking.clear()
+                        if (pendingOrderMutations.isNotEmpty()) {
+                            orderRecoveryReady = false
+                            orderRecoveryUnavailable = true
+                        }
+                        merchantOrderHistory = emptyList()
+                        closeOrderDetail()
+                    } else if (detailOrder != null) {
+                        detailOffline = true
+                    }
+                    dashboardConnectionState = DashboardConnectionState.ErrorFallback
+                }
+            }
+        } finally {
+            if (current()) ordersLoading = false
+        }
+    }
+
+    fun openNotificationOrder(notification: VendorNotification) {
+        val orderId = notification.orderLinkFor(workspaceKey) ?: return
+        if (!sameMerchantSession() || shopPickerOpen) return
+        closeOrderDetail()
+        notificationActionFailed = false
+        scope.launch { loadOrderDetail(orderId, fromNotification = true) }
+    }
+
+    fun openNotificationNegotiation(notification: VendorNotification) {
+        val threadId = notification.negotiationLinkFor(workspaceKey) ?: return
+        if (currentSection != VendorSection.Notifications) return
+        openNegotiations(threadId)
+    }
+
+    fun canStartOrderOperation(order: MerchantSubOrder): Boolean =
+        orderRecoveryReady && orderActionInProgressId == null && sameMerchantSession() && workspaceResumed && !shopPickerOpen && !ordersLoading &&
+            (activeSession.localMode || order.merchantId == activeSession.merchantId)
+
+    fun runOrderResponse(
+        order: MerchantSubOrder,
+        attempt: VendorOrderResponseAttempt,
+        checkAfterFailure: ApiFailure? = null,
+    ) {
+        orderReadGeneration++
+        orderActionInProgressId = order.id
+        orderActionFailed = false
+        silenceIncoming(order.id)
+        scope.launch {
+            try {
+                val firstSubmission = checkAfterFailure == null && attempt.partId !in pendingOrderMutations
+                if (checkAfterFailure == null && !recordOrderMutation(PendingVendorOrderMutation.Response(attempt))) return@launch
+                val update = if (checkAfterFailure != null) fulfillmentRepository.readOrderResponse(attempt, checkAfterFailure)
+                else fulfillmentRepository.submitOrderResponse(attempt)
+                if (sameMerchantSession()) applyOrderResponse(attempt, update, firstSubmission)
+            } finally {
+                if (sameMerchantSession()) orderActionInProgressId = null
+            }
+            if (sameMerchantSession()) refreshMerchantOrders(showLoading = false)
+        }
+    }
+
+    fun checkOrderResponse(order: MerchantSubOrder) {
+        if (!canStartOrderOperation(order)) return
+        val pending = unresolvedOrderResponses[order.id] ?: return
+        runOrderResponse(order, pending.attempt, checkAfterFailure = pending.failure)
+    }
+
+    fun retryOrderResponse(order: MerchantSubOrder) {
+        if (!canStartOrderOperation(order) || orderResponseNotices[order.id]?.canRetry != true ||
+            !order.canRespondToMerchantOrder() || dashboardConnectionState == DashboardConnectionState.ErrorFallback
+        ) return
+        val pending = unresolvedOrderResponses[order.id] ?: return
+        runOrderResponse(order, pending.attempt)
+    }
+
+    fun runOrderCancellation(order: MerchantSubOrder, attempt: MerchantCancellationAttempt, checkOnly: Boolean) {
+        if (activeSession.localMode || !canStartOrderOperation(order) || orderCancellations[order.id]?.busy == true) return
+        orderReadGeneration++
+        orderActionInProgressId = order.id
+        orderActionFailed = false
+        val working = OrderCancellationPanelState(attempt = attempt, busy = true)
+        orderCancellations[order.id] = working
+        scope.launch {
+            try {
+                val firstSubmission = !checkOnly && attempt.subOrderId !in pendingOrderMutations
+                if (!checkOnly && !recordOrderMutation(PendingVendorOrderMutation.Cancellation(attempt))) return@launch
+                val update = if (checkOnly) fulfillmentRepository.checkCancellation(attempt)
+                    else fulfillmentRepository.submitCancellation(attempt)
+                if (!sameMerchantSession() || orderCancellations[order.id] !== working) return@launch
+                val state = cancellationResult(attempt, update, firstSubmission)
+                if (!sameMerchantSession() || orderCancellations[order.id] !== working) return@launch
+                orderCancellations[order.id] = state
+                when (update) {
+                    is MerchantCancellationUpdate.Recorded, is MerchantCancellationUpdate.Changed -> {
+                        val readback = fulfillmentRepository.getSubOrder(order.id, activeSession.merchantId)
+                        if (!sameMerchantSession()) return@launch
+                        if (readback is ApiResult.Success) {
+                            replaceMerchantOrder(readback.value)
+                            if (detailOrder?.id == order.id) {
+                                detailReadGeneration++
+                                detailOrder = readback.value
+                                detailSla = readback.value.sla
+                                detailLoading = false
+                                detailOffline = false
+                            }
+                        }
+                        activityRefresh++
+                    }
+                    is MerchantCancellationUpdate.Unconfirmed, is MerchantCancellationUpdate.Failed -> Unit
+                }
+            } finally {
+                if (sameMerchantSession()) {
+                    if (orderCancellations[order.id] === working) orderCancellations[order.id] = working.copy(busy = false)
+                    orderActionInProgressId = null
+                }
+            }
+            if (sameMerchantSession()) refreshMerchantOrders(showLoading = false)
+        }
+    }
+
+    fun submitOrderCancellation(order: MerchantSubOrder, action: MerchantCancellationAction, reason: String) {
+        val panel = orderCancellations[order.id] ?: return
+        if (order.id in pendingOrderMutations || panel.eligibility?.action != action || panel.holdsFulfillment || panel.failure != null ||
+            orderPacking[order.id]?.holdsFulfillment == true ||
+            detailLoading || detailOffline || dashboardConnectionState == DashboardConnectionState.ErrorFallback ||
+            !isValidMerchantCancellationReason(reason)
+        ) return
+        runOrderCancellation(
+            order,
+            MerchantCancellationAttempt(order.id, activeSession.merchantId, activeSession.userId, action, reason),
+            checkOnly = false,
+        )
+    }
+
+    fun checkOrderCancellation(order: MerchantSubOrder) {
+        if (!canStartOrderOperation(order)) return
+        val attempt = orderCancellations[order.id]?.attempt
+        if (attempt != null) runOrderCancellation(order, attempt, checkOnly = true)
+        else scope.launch { readOrderCancellation(order) }
+    }
+
+    fun retryOrderCancellation(order: MerchantSubOrder) {
+        val panel = orderCancellations[order.id]?.takeIf { it.canRetry } ?: return
+        val attempt = panel.attempt ?: return
+        runOrderCancellation(order, attempt, checkOnly = false)
+    }
+
+    fun runPackingAction(order: MerchantSubOrder, attempt: VendorPackingAttempt, checkOnly: Boolean) {
+        val previous = orderPacking[order.id] ?: OrderPackingState()
+        if (!canStartOrderOperation(order) || previous.running ||
+            (!checkOnly && orderCancellations[order.id]?.holdsFulfillment == true)
+        ) return
+        orderReadGeneration++
+        orderActionInProgressId = order.id
+        orderActionFailed = false
+        val working = previous.copy(running = true, attempt = attempt, notice = null)
+        orderPacking[order.id] = working
+        scope.launch {
+            try {
+                val firstSubmission = !checkOnly && attempt.partId !in pendingOrderMutations
+                if (!checkOnly && !recordOrderMutation(PendingVendorOrderMutation.Packing(attempt))) return@launch
+                val update = if (checkOnly) fulfillmentRepository.readPackingAction(attempt, previous.submissionFailure)
+                    else fulfillmentRepository.submitPackingAction(attempt)
+                if (!sameMerchantSession() || orderPacking[order.id] !== working) return@launch
+                applyOrderPacking(attempt, update, firstSubmission)
+                if (detailOrder?.id == order.id) {
+                    update.order?.let { readOrderCancellation(it) }
+                }
+            } finally {
+                if (sameMerchantSession()) {
+                    if (orderPacking[order.id] === working) orderPacking[order.id] = previous
+                    orderActionInProgressId = null
+                }
+            }
+            if (sameMerchantSession()) refreshMerchantOrders(showLoading = false)
+        }
+    }
+
+    fun checkPackingAction(order: MerchantSubOrder) {
+        val state = orderPacking[order.id] ?: return
+        val attempt = state.attempt ?: return
+        if (state.notice?.canCheckStatus == true) runPackingAction(order, attempt, checkOnly = true)
+    }
+
+    fun retryPackingAction(order: MerchantSubOrder) {
+        val state = orderPacking[order.id] ?: return
+        val attempt = state.attempt ?: return
+        if (state.notice?.canRetry == true) runPackingAction(order, attempt, checkOnly = false)
     }
 
     fun handleOrderAction(
@@ -923,84 +2111,115 @@ internal fun SequoVendorShell(
         action: VendorOrderAction,
         reason: String?,
     ) {
-        if (orderActionInProgressId != null || !sameMerchantSession()) return
+        if (!canStartOrderOperation(order) || order.id in pendingOrderMutations || orderCancellations[order.id]?.holdsFulfillment == true ||
+            orderPacking[order.id]?.holdsFulfillment == true
+        ) return
         if (!activeSession.localMode &&
-            (dashboardConnectionState == DashboardConnectionState.ErrorFallback || detailOffline)
+            (dashboardConnectionState == DashboardConnectionState.ErrorFallback || (detailOffline && detailOrder?.id == order.id))
         ) {
             orderActionFailed = true
             return
         }
-        orderReadGeneration++ // A pre-action queue response cannot overwrite its canonical result.
-        if (action == VendorOrderAction.Accept || action == VendorOrderAction.Reject) silenceIncoming(order.id)
-        orderActionInProgressId = order.id
-        scope.launch {
-            try {
-                orderActionFailed = false
-                val result = when (action) {
-                    VendorOrderAction.Accept -> fulfillmentRepository.accept(order.id, activeSession.merchantId)
-                    VendorOrderAction.StartPreparation -> fulfillmentRepository.startPreparation(order.id, activeSession.merchantId)
-                    VendorOrderAction.MarkPacked -> fulfillmentRepository.markPacked(
-                        subOrderId = order.id,
-                        merchantId = activeSession.merchantId,
-                        packageCount = reason?.toIntOrNull()?.coerceAtLeast(1) ?: order.packageCount.coerceAtLeast(1),
-                    )
-                    VendorOrderAction.Handoff -> fulfillmentRepository.handoff(order.id, activeSession.merchantId)
-                    VendorOrderAction.Reject -> fulfillmentRepository.reject(
-                        subOrderId = order.id,
-                        merchantId = activeSession.merchantId,
-                        reason = reason.orEmpty(),
-                    )
-                }
-                if (!sameMerchantSession()) return@launch
-                when (result) {
-                    is ApiResult.Success -> {
-                        activitySnapshot = null
-                        activityRefresh++
-                        replaceMerchantOrder(result.value)
-                        if (action == VendorOrderAction.Accept || action == VendorOrderAction.Reject) {
-                            incomingOrders.onHandled(result.value.id)
+        if (action == VendorOrderAction.Accept || action == VendorOrderAction.Reject) {
+            if (!order.canRespondToMerchantOrder() || order.id in unresolvedOrderResponses) return
+            val reasonToSend = reason?.trim()?.takeIf(String::isNotBlank)
+            if (action == VendorOrderAction.Reject && reasonToSend == null) return
+            runOrderResponse(order, VendorOrderResponseAttempt(order.id, activeSession.merchantId, order.displayReference, action, reasonToSend))
+            return
+        }
+        val count = if (action == VendorOrderAction.MarkPacked) parsePackingPackageCount(reason) ?: return else null
+        runPackingAction(order, VendorPackingAttempt(order.id, activeSession.merchantId, order.displayReference, action, count), checkOnly = false)
+    }
+
+    LaunchedEffect(orderJournal, workspaceResumed, orderRecoveryRefresh) {
+        val journal = orderJournal ?: return@LaunchedEffect
+        if (!workspaceResumed || orderRecoveryReady || !sameMerchantSession()) return@LaunchedEffect
+        orderRecoveryUnavailable = false
+        val restored = journal.load()
+        if (!sameMerchantSession()) return@LaunchedEffect
+        when (restored) {
+            is ApiResult.Success -> {
+                pendingOrderMutations.clear()
+                for (operation in restored.value) {
+                    pendingOrderMutations[operation.partId] = operation
+                    when (operation) {
+                        is PendingVendorOrderMutation.Response -> {
+                            val attempt = operation.attempt
+                            unresolvedOrderResponses[operation.partId] = UnconfirmedMerchantResponse(attempt, unknownOrderOutcome)
+                            orderResponseNotices[operation.partId] = attempt.withoutReadback(unknownOrderOutcome)
+                            latestOrderResponseId = operation.partId
                         }
-                        if (detailOrder?.id == result.value.id) {
-                            detailOrder = result.value
-                            loadOrderDetail(result.value.id, fallback = result.value, showLoading = false)
+                        is PendingVendorOrderMutation.Packing -> {
+                            orderPacking[operation.partId] = OrderPackingState(
+                                attempt = operation.attempt,
+                                notice = VendorPackingNotice(VendorPackingFeedback.Unconfirmed, canCheckStatus = true),
+                            )
                         }
-                        dashboardConnectionState = if (activeSession.localMode) {
-                            DashboardConnectionState.LocalFallback
-                        } else {
-                            DashboardConnectionState.Connected
+                        is PendingVendorOrderMutation.Cancellation -> {
+                            orderCancellations[operation.partId] = OrderCancellationPanelState(attempt = operation.attempt)
                         }
                     }
-                    is ApiResult.Failure -> {
-                        incomingOrders.invalidate()
-                        incomingRinger.stop()
-                        incomingPresentation = null
-                        orderActionFailed = true
-                        dashboardOrders = emptyList()
-                        detailOrder = null
-                        detailSla = null
-                        activitySnapshot = null
-                        activityFailure = result.error
-                        dashboardConnectionState = DashboardConnectionState.ErrorFallback
-                    }
                 }
-            } finally {
-                orderActionInProgressId = null
+                orderRecoveryReady = true
+                if (restored.value.isNotEmpty()) refreshMerchantOrders(showLoading = false)
+                val selected = detailOrder
+                if (sameMerchantSession() && selected != null && selected.id in pendingOrderMutations) {
+                    loadOrderDetail(selected.id, fallback = selected)
+                }
             }
+            is ApiResult.Failure -> orderRecoveryUnavailable = true
         }
     }
 
-    LaunchedEffect(activityClient, activityRefresh) {
+    val activityVisible = currentSection == VendorSection.Dashboard
+    LaunchedEffect(activityClient, activityVisible, workspaceResumed, activityRefresh) {
+        val client = activityClient ?: return@LaunchedEffect
+        if (!activityVisible || !workspaceResumed || !sameMerchantSession()) return@LaunchedEffect
+        val request = activityRefresh
+        fun current() = sameMerchantSession() && workspaceResumed &&
+            destinations.last() == VendorSection.Dashboard && activityRefresh == request
         activitySnapshot = null
         activityFailure = null
-        activityLoading = activityClient != null
+        activityLoading = true
         try {
-            val result = activityClient?.load(activeSession.merchantId) ?: return@LaunchedEffect
-            if (!sameMerchantSession() || activityFailure != null) return@LaunchedEffect
+            val result = client.load(activeSession.merchantId, includeReturns = false)
+            if (!current()) return@LaunchedEffect
             when (result) {
                 is ApiResult.Success -> activitySnapshot = result.value
                 is ApiResult.Failure -> activityFailure = result.error
             }
-        } finally { if (sameMerchantSession()) activityLoading = false }
+        } finally {
+            if (sameMerchantSession() && activityRefresh == request) activityLoading = false
+        }
+    }
+
+    LaunchedEffect(activityClient, currentSection, workspaceResumed, returnsRefresh) {
+        val client = activityClient ?: return@LaunchedEffect
+        if (currentSection != VendorSection.Returns || !workspaceResumed || !sameMerchantSession()) return@LaunchedEffect
+        val request = returnsRefresh
+        fun current() = sameMerchantSession() && workspaceResumed &&
+            destinations.last() == VendorSection.Returns && returnsRefresh == request
+        returnsLoading = true
+        returnsFailure = null
+        try {
+            val result = client.loadReturns(activeSession.merchantId)
+            if (!current()) return@LaunchedEffect
+            when (result) {
+                is ApiResult.Success -> {
+                    merchantReturns = result.value
+                    returnsCheckedAt = Clock.System.now().toString()
+                }
+                is ApiResult.Failure -> {
+                    returnsFailure = result.error
+                    if (result.error.kind == ApiFailureKind.PermissionDenied || result.error.kind == ApiFailureKind.SessionExpired) {
+                        merchantReturns = null
+                        returnsCheckedAt = null
+                    }
+                }
+            }
+        } finally {
+            if (sameMerchantSession() && returnsRefresh == request) returnsLoading = false
+        }
     }
 
     LaunchedEffect(fulfillmentRepository, workspaceKey, workspaceResumed) {
@@ -1023,12 +2242,57 @@ internal fun SequoVendorShell(
         }
     }
 
+    val ordersVisible = currentSection == VendorSection.Orders
+    val orderQueueOffline = dashboardConnectionState == DashboardConnectionState.ErrorFallback
+    val handoffOrder = detailOrder?.takeIf { ordersVisible && workspaceResumed && it.showsHandoff() }
+    LaunchedEffect(workspaceKey, handoffOrder?.id, handoffOrder?.status, handoffOrder?.deliveredAt, handoffRefresh, workspaceResumed) {
+        detailHandoff = null
+        val part = handoffOrder ?: return@LaunchedEffect
+        while (isActive && sameMerchantSession() && workspaceResumed && detailOrder?.id == part.id) {
+            val result = fulfillmentRepository.getHandoff(part.id, activeSession.merchantId)
+            if (!sameMerchantSession() || !workspaceResumed || detailOrder?.id != part.id) return@LaunchedEffect
+            detailHandoff = result
+            if (result is ApiResult.Success && result.value.handoffState == MerchantHandoffState.COLLECTED) break
+            if (result is ApiResult.Failure && (result.error.statusCode == 405 || result.error.kind in setOf(
+                    ApiFailureKind.PermissionDenied, ApiFailureKind.SessionExpired, ApiFailureKind.NotFound,
+                ))) break
+            delay(5_000)
+        }
+    }
+    LaunchedEffect(fulfillmentRepository, ordersVisible, workspaceResumed, orderHistoryRefresh, orderQueueOffline) {
+        if (!ordersVisible || !workspaceResumed || !sameMerchantSession()) return@LaunchedEffect
+        val request = orderHistoryRefresh
+        fun current() = sameMerchantSession() && workspaceResumed &&
+            destinations.last() == VendorSection.Orders && orderHistoryRefresh == request
+        orderHistoryLoading = true
+        orderHistoryFailure = null
+        try {
+            val result = fulfillmentRepository.listSubOrders(activeSession.merchantId, history = true)
+            if (!current()) return@LaunchedEffect
+            when (result) {
+                is ApiResult.Success -> merchantOrderHistory = result.value.filter { it.isMerchantHistory() }
+                is ApiResult.Failure -> {
+                    orderHistoryFailure = result.error
+                    if (result.error.kind == ApiFailureKind.PermissionDenied || result.error.kind == ApiFailureKind.SessionExpired) {
+                        merchantOrderHistory = emptyList()
+                    }
+                }
+            }
+        } finally {
+            if (sameMerchantSession() && orderHistoryRefresh == request) orderHistoryLoading = false
+        }
+    }
+
+    val incomingVisualEnabled = workspaceResumed && !activeSession.localMode && !authActionInProgress &&
+        !shopPickerOpen && !storefrontOpen && !processingPushTap &&
+        !notificationPreferenceSaving && notificationPreference?.inAppEnabled == true &&
+        dashboardConnectionState == DashboardConnectionState.Connected && orderActionInProgressId == null &&
+        (focusedIncomingOrderId == null || focusedIncomingOrderId != detailOrder?.id)
+    val currentIncomingVisualEnabled by rememberUpdatedState(incomingVisualEnabled)
     LaunchedEffect(workspaceKey, workspaceResumed, incomingOrders) {
         try {
             if (workspaceResumed && !activeSession.localMode) while (isActive) {
-                incomingPresentation = if (notificationPreferencesVerified && notificationPreference.inAppEnabled &&
-                    !notificationsOffline && dashboardConnectionState == DashboardConnectionState.Connected &&
-                    orderActionInProgressId == null) incomingOrders.current() else null
+                incomingPresentation = incomingOrders.current(presentationAllowed = currentIncomingVisualEnabled)
                 incomingReceiptIssue = !incomingOrders.receiptStorageAvailable
                 waitingOrderCount = incomingOrders.waitingCount()
                 delay(250)
@@ -1039,77 +2303,241 @@ internal fun SequoVendorShell(
         }
     }
 
-    val incomingSoundEnabled = workspaceResumed && notificationPreferencesVerified &&
-        notificationPreference.inAppEnabled && notificationPreference.pushEnabled && !notificationsOffline
-    LaunchedEffect(incomingPresentation?.order?.id, incomingSoundEnabled, workspaceResumed) {
+    val incomingSoundEnabled = incomingVisualEnabled && notificationPreference?.pushEnabled == true
+    LaunchedEffect(workspaceKey, incomingPresentation?.order?.id, incomingPresentation?.remainingRingMillis, incomingSoundEnabled) {
         val incoming = incomingPresentation
-        if (incoming != null && incomingSoundEnabled) {
+        if (incoming != null && incomingSoundEnabled && sameMerchantSession()) {
             incomingRinger.start(incoming.order.id, incoming.remainingRingMillis)
         } else incomingRinger.stop()
     }
 
     LaunchedEffect(catalogRepository, activeSession.merchantId) {
-        refreshCatalog(showLoading = true)
+        refreshCatalog()
     }
 
-    LaunchedEffect(notificationsRepository, includeArchivedNotifications) {
-        refreshNotifications(showLoading = true)
+    val readinessProductVersions = remember(catalogSnapshot.products) {
+        catalogSnapshot.products.filter { it.syncState == CatalogProductSyncState.SERVER_SYNCED }
+            .map { it.id to it.revision }.sortedBy { it.first }
     }
-
-    LaunchedEffect(negotiationRepository, currentSection) {
-        if (currentSection == VendorSection.Account) refreshNegotiations()
-    }
-
-    LaunchedEffect(Unit) {
-        checkApiHealth()
-    }
-
-    // Registered before child editors/dialogs so their close actions take precedence.
-    VendorBackHandler(enabled = currentSection != VendorSection.Dashboard) {
-        if (currentSection == VendorSection.Orders && detailOrder != null) {
-            detailOrder = null
-            detailSla = null
-            detailOffline = false
-        } else {
-            currentSection = VendorSection.Dashboard
+    val firstShopSection = currentSection == VendorSection.Dashboard ||
+        currentSection == VendorSection.Store || currentSection == VendorSection.Catalog
+    LaunchedEffect(firstShopClient, currentSection, workspaceResumed, publicPreviewOpen, firstShopRefresh,
+        store.updatedAt, store.openStatus, readinessProductVersions) {
+        val client = firstShopClient ?: return@LaunchedEffect
+        if ((!firstShopSection && !publicPreviewOpen) || !workspaceResumed || !sameMerchantSession()) return@LaunchedEffect
+        firstShopLoading = true
+        firstShopFailure = null
+        try {
+            val result = safeApiCall { client.get() }
+            if (!sameMerchantSession()) return@LaunchedEffect
+            when (result) {
+                is ApiResult.Success -> firstShopReadiness = result.value
+                is ApiResult.Failure -> {
+                    if (result.error.kind == ApiFailureKind.PermissionDenied || result.error.kind == ApiFailureKind.SessionExpired) {
+                        firstShopReadiness = null
+                    }
+                    firstShopFailure = result.error
+                }
+            }
+        } finally {
+            if (sameMerchantSession()) firstShopLoading = false
         }
     }
+
+    fun openCatalogEntry(request: CatalogEntryRequest) {
+        if (!sameMerchantSession()) return
+        catalogEntryRequest = request
+        openSection(VendorSection.Catalog)
+        if (request is CatalogEntryRequest.Edit && !catalogLoading) {
+            val saved = catalogSnapshot.products.firstOrNull { it.id == request.productId }
+            val serverRevision = firstShopReadiness?.products?.firstOrNull { it.productId == request.productId }?.revision
+            if (saved == null || (serverRevision != null && saved.revision != serverRevision)) {
+                scope.launch { refreshCatalog() }
+            }
+        }
+    }
+
+    val publicPreviewIds = firstShopReadiness?.takeIf { it.storefrontVisible }?.storefront?.products
+        ?.map { it.id }?.toSet().orEmpty()
+
+    val notificationsVisible = currentSection == VendorSection.Notifications
+    val pushTimezone = remember(workspaceResumed) { runCatching { TimeZone.currentSystemDefault().id }.getOrNull() }
+    val requestedPushState = Triple(devicePush, pushLocale, pushTimezone)
+    LaunchedEffect(notificationsRepository, includeArchivedNotifications, notificationsVisible, workspaceResumed) {
+        if (workspaceResumed) refreshNotifications(showLoading = true)
+    }
+    LaunchedEffect(workspaceKey, requestedPushState, workspaceResumed, shopPickerOpen, pushRetry) {
+        if (activeSession.localMode || !workspaceResumed || shopPickerOpen || !sameMerchantSession()) return@LaunchedEffect
+        if (requestedPushState == confirmedPushState) {
+            pushSyncFailed = false
+            return@LaunchedEffect
+        }
+        pushSyncFailed = false
+        val token = requestedPushState.first.token
+        val shouldRegister = pushPermission == VendorPushPermission.GRANTED && token != null
+        val shouldRevoke = pushPermission == VendorPushPermission.DENIED
+        if (!shouldRegister && !shouldRevoke) return@LaunchedEffect
+        val platform = getPlatform().notificationPlatform
+        while (sameMerchantSession() && workspaceResumed && !shopPickerOpen) {
+            val result = if (shouldRevoke) notificationsRepository.revokeDevice(deviceId)
+                else notificationsRepository.registerFcmToken(deviceId, requireNotNull(token), platform, pushLocale, pushTimezone)
+            if (!sameMerchantSession() || requestedPushState.first != VendorPushBridge.deviceState.value) return@LaunchedEffect
+            when (result) {
+                is ApiResult.Success -> {
+                    confirmedPushState = requestedPushState
+                    pushSyncFailed = false
+                    return@LaunchedEffect
+                }
+                is ApiResult.Failure -> {
+                    pushSyncFailed = true
+                    if (!result.error.canRetryPushRequest()) return@LaunchedEffect
+                    delay(result.error.retryAfterMillis?.coerceAtLeast(10_000L) ?: 30_000L)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(workspaceKey, pushActions.lastDelivery, workspaceResumed) {
+        if (!activeSession.localMode && workspaceResumed && pushActions.lastDelivery != null) {
+            refreshNotifications(showLoading = false)
+        }
+    }
+    LaunchedEffect(workspaceKey, pushActions.pendingTap, workspaceResumed, shopPickerOpen, pushRetry, negotiationActionInProgressId) {
+        val id = pushActions.pendingTap ?: return@LaunchedEffect
+        if (activeSession.localMode || !workspaceResumed || shopPickerOpen || !sameMerchantSession()) return@LaunchedEffect
+        fun currentTap() = sameMerchantSession() && workspaceResumed && !shopPickerOpen &&
+            VendorPushBridge.notifications.value.pendingTap == id
+        fun settleTap(failure: ApiFailure? = null) {
+            if (!currentTap()) return
+            notificationTapOffline = failure?.canRetryPushRequest() == true
+            notificationTapUnavailable = failure != null && !notificationTapOffline
+            if (!notificationTapOffline) VendorPushBridge.finishTap(id)
+        }
+        processingPushTap = true
+        notificationTapOffline = false
+        notificationTapUnavailable = false
+        try {
+            val result = notificationsRepository.notification(id)
+            if (!currentTap()) return@LaunchedEffect
+            openSection(VendorSection.Notifications)
+            when (result) {
+                is ApiResult.Success -> {
+                    val notification = result.value
+                    if (notification.archived) {
+                        settleTap(ApiFailure(ApiFailureKind.NotFound))
+                    } else {
+                        val orderId = notification.orderLinkFor(workspaceKey)
+                        val threadId = notification.negotiationLinkFor(workspaceKey)
+                        if (orderId != null) {
+                            closeOrderDetail()
+                            notificationActionFailed = false
+                            val orderReadback = loadOrderDetail(orderId, fromNotification = true)
+                            if (!currentTap()) return@LaunchedEffect
+                            when (orderReadback) {
+                                is ApiResult.Success -> settleTap()
+                                is ApiResult.Failure -> {
+                                    notificationActionFailed = false
+                                    settleTap(orderReadback.error)
+                                }
+                                null -> if (destinations.last() != VendorSection.Notifications) settleTap()
+                            }
+                        } else if (threadId == null || negotiationActionInProgressId == null) {
+                            if (threadId != null) openNegotiations(threadId)
+                            settleTap()
+                        }
+                    }
+                }
+                is ApiResult.Failure -> settleTap(result.error)
+            }
+        } finally {
+            processingPushTap = false
+        }
+    }
+
+    LaunchedEffect(negotiationRepository, negotiationsOpen, selectedNegotiationId, workspaceResumed) {
+        if (!workspaceResumed) negotiationDetailCurrent = false
+        else if (negotiationsOpen) refreshNegotiations()
+    }
+    LaunchedEffect(negotiationEvents, workspaceResumed, activeSession.accessToken) {
+        val events = negotiationEvents ?: return@LaunchedEffect
+        val token = activeSession.accessToken?.takeIf(String::isNotBlank) ?: return@LaunchedEffect
+        if (!workspaceResumed) return@LaunchedEffect
+        events.listen(workspaceKey, token) { signal ->
+            if (!sameMerchantSession() || !workspaceResumed) return@listen
+            if (negotiationsOpen) refreshNegotiations(includeInbox = true)
+            refreshNotifications(showLoading = false, expectedMessageId = (signal as? VendorNegotiationSignal.Updated)?.messageId)
+        }
+    }
+    val selectedNegotiationExpiry = negotiationDetail?.takeIf { it.status == VendorNegotiationStatus.ACCEPTED }?.lockExpiresAt
+    LaunchedEffect(negotiationsOpen, selectedNegotiationId, workspaceResumed, selectedNegotiationExpiry) {
+        if (!negotiationsOpen || !workspaceResumed || selectedNegotiationId == null) return@LaunchedEffect
+        val expiresAt = selectedNegotiationExpiry?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            ?: return@LaunchedEffect
+        delay((expiresAt - Clock.System.now()).inWholeMilliseconds.coerceAtLeast(0) + 1)
+        refreshNegotiations(includeInbox = true)
+    }
+
+    LaunchedEffect(workspaceKey) { checkApiHealth() }
+
+    fun navigateBack() {
+        if (currentSection == VendorSection.Orders && detailOrder != null) {
+            closeOrderDetail()
+        } else if (destinations.size > 1) {
+            destinations = destinations.dropLast(1)
+        }
+    }
+    // Child editors and Material dialogs handle Back before the workspace history.
+    VendorBackHandler(enabled = destinations.size > 1, onBack = ::navigateBack)
+
+    val orderReference = detailOrder?.displayReference.takeIf { currentSection == VendorSection.Orders }
+    val showBack = orderReference != null || currentSection in setOf(VendorSection.Store, VendorSection.Notifications, VendorSection.Returns)
+    val showStoreStatus = currentSection == VendorSection.Store ||
+        (currentSection == VendorSection.Account && (storeBusy || storeFailure != null || storePendingRetry))
 
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
             VendorDrawer(
+                drawerState = drawerState,
                 session = activeSession,
-                language = language,
-                onLanguageChange = onLanguageChange,
-                themePreference = themePreference,
-                onThemePreferenceChange = onThemePreferenceChange,
-                currentSection = currentSection,
-                onSectionSelected = { section ->
-                    currentSection = section
+                storeSelected = currentSection == VendorSection.Store,
+                returnsSelected = currentSection == VendorSection.Returns,
+                onOpenStore = {
+                    openSection(VendorSection.Store)
                     scope.launch { drawerState.close() }
                 },
-                onLogout = {
-                    scope.launch {
-                        signOutCurrentWorkspace()
-                        drawerState.close()
-                    }
+                onOpenReturns = {
+                    openSection(VendorSection.Returns)
+                    scope.launch { drawerState.close() }
                 },
+                onClose = { scope.launch { drawerState.close() } },
+                onLogout = ::signOutWithAlertsStopped,
             )
         },
     ) {
         Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
             topBar = {
                 VendorTopAppBar(
                     section = currentSection,
+                    modifier = Modifier.statusBarsPadding(),
+                    orderReference = orderReference,
+                    onBack = if (showBack) ::navigateBack else null,
                     onMenuClick = { scope.launch { drawerState.open() } },
-                    onNotificationsClick = { currentSection = VendorSection.Notifications },
+                    onNotificationsClick = { openSection(VendorSection.Notifications) },
+                    unreadCount = notifications.count { it.unread && !it.archived },
                 )
             },
             bottomBar = {
-                VendorBottomBar(modifier = Modifier.navigationBarsPadding(), currentSection = currentSection, onSectionSelected = { currentSection = it })
+                VendorBottomBar(
+                    modifier = Modifier.navigationBarsPadding(),
+                    selectedSection = destinations.last { it in VendorPrimarySections },
+                    onSectionSelected = ::openSection,
+                )
             },
         ) { paddingValues ->
+            VendorAmbientBackground(Modifier.fillMaxSize())
             Column(
                 Modifier
                     .fillMaxSize()
@@ -1117,34 +2545,105 @@ internal fun SequoVendorShell(
                     .padding(vertical = SequoDesign.SectionGap),
                 verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
             ) {
-                if (currentSection in listOf(VendorSection.Dashboard, VendorSection.Store, VendorSection.Account)) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (storeBusy) Text(appText(Res.string.store_sync_loading))
-                        storeFailure?.let { Text(appText(Res.string.store_sync_failed), color = MaterialTheme.colorScheme.error) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(enabled = !storeBusy, onClick = { scope.launch { updateStore { storeRepository.getAvailability(activeSession.merchantId) } } }) { Text(appText(Res.string.store_refresh)) }
-                            if (storePendingRetry) TextButton(enabled = !storeBusy, onClick = { scope.launch { updateStore { storeRepository.retryPending(activeSession.merchantId) } } }) { Text(appText(Res.string.store_retry_save)) }
+                if (activeSession.localMode) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        shape = SequoDesign.ControlShape,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter),
+                    ) {
+                        Text(appText(Res.string.vendor_demo_notice), Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                if (showStoreStatus) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter)) {
+                        if (storeBusy && storeShowLoading) VendorLoadingIndicator(appText(Res.string.store_sync_loading))
+                        storeFailure?.let { failure ->
+                            val label = when (failure.statusCode) {
+                                409 -> Res.string.store_sync_conflict
+                                400, 422 -> Res.string.store_sync_invalid
+                                else -> failure.userMessage
+                            }
+                            VendorInlineError(appText(label))
+                            if (store.openStatus != "UNAVAILABLE") Text(appText(Res.string.store_last_confirmed))
+                        }
+                        if (storePendingRetry) Text(appText(Res.string.store_pending_confirmation))
+                        Column(horizontalAlignment = Alignment.Start) {
+                            TextButton(enabled = !storeBusy, onClick = {
+                                scope.launch { updateStore { storeRepository.getAvailability(activeSession.merchantId) } }
+                            }) { Text(appText(Res.string.store_refresh)) }
+                            if (storePendingRetry) TextButton(enabled = !storeBusy, onClick = {
+                                scope.launch { updateStore { storeRepository.retryPending(activeSession.merchantId) } }
+                            }) { Text(appText(Res.string.store_retry_save)) }
+                            if (storeMayDiscardPending) TextButton(enabled = !storeBusy, onClick = {
+                                scope.launch {
+                                    if (!sameMerchantSession() || storeBusy) return@launch
+                                    if (storeRepository.discardPendingAfterRead(activeSession.merchantId) && sameMerchantSession()) {
+                                        storePendingRetry = false
+                                        storeMayDiscardPending = false
+                                    }
+                                }
+                            }) { Text(appText(Res.string.store_discard_pending)) }
                         }
                     }
                 }
-                Box(Modifier.fillMaxSize()) {
+                sectionDrafts.SaveableStateProvider(Triple(activeSession.merchantId, activeSession.localMode, currentSection)) {
                     when (currentSection) {
                         VendorSection.Dashboard -> DashboardContent(
-                            session = activeSession,
-                            orders = dashboardOrders,
-                            products = products,
-                            store = store,
-                            storeChangesEnabled = storeChangesEnabled,
+                            merchantId = activeSession.merchantId,
+                            orders = if (activeSession.localMode) dashboardOrders else lastConfirmedDashboardOrders,
+                            ordersCheckedAt = ordersCheckedAt,
+                            ordersFailure = ordersReadFailure,
+                            ordersLoading = ordersLoading,
                             connectionState = dashboardConnectionState,
+                            onRefreshOrders = { scope.launch { refreshMerchantOrders() } },
+                            onOpenOrder = { openIncomingOrder(it, keepFocus = true, verifyBeforeActions = true) },
+                            onOrdersClick = {
+                                closeOrderDetail()
+                                openSection(VendorSection.Orders)
+                            },
+                            store = store,
+                            storeStatusCurrent = storeFailure == null && !storePendingRetry,
+                            storeLoading = storeBusy && store.openStatus == "UNAVAILABLE",
+                            storeFailure = storeFailure,
+                            storePendingRetry = storePendingRetry,
+                            timezone = store.editableStoreSettings().timezone,
+                            onStoreClick = { openSection(VendorSection.Store) },
+                            onStockClick = { openCatalogEntry(CatalogEntryRequest.Stock) },
+                            onNegotiationsClick = { openNegotiations() },
                             activity = activitySnapshot,
                             activityLoading = activityLoading,
                             activityFailure = activityFailure,
                             onRefreshActivity = { activitySnapshot = null; activityRefresh++ },
-                            onStoreOpenChange = setStoreOpen,
-                            onOrdersClick = { currentSection = VendorSection.Orders },
-                            onCatalogClick = { currentSection = VendorSection.Catalog },
-                            onStoreClick = { currentSection = VendorSection.Store },
+                            onOpenReturns = { openSection(VendorSection.Returns) },
+                            openFinancialRecords = financialRecordsRequested,
+                            onFinancialRecordsOpened = { financialRecordsRequested = false },
                             modifier = Modifier.fillMaxSize(),
+                            firstShop = if (firstShopClient != null) {
+                                {
+                                    FirstShopChecklist(
+                                        readiness = firstShopReadiness,
+                                        localDraft = catalogSnapshot.products.firstOrNull {
+                                            it.syncState == CatalogProductSyncState.LOCAL_DRAFT &&
+                                                it.draftTargetId == null && it.merchantId == activeSession.merchantId
+                                        },
+                                        loading = firstShopLoading,
+                                        failure = firstShopFailure,
+                                        onRefresh = { firstShopRefresh++ },
+                                        onProfile = {
+                                            if (sameMerchantSession()) {
+                                                openSection(VendorSection.Store)
+                                                storefrontOpen = true
+                                            }
+                                        },
+                                        onStore = { openSection(VendorSection.Store) },
+                                        onAddProduct = { openCatalogEntry(CatalogEntryRequest.Add) },
+                                        onEditProduct = { id -> openCatalogEntry(CatalogEntryRequest.Edit(id)) },
+                                        onPreview = { openPublicPreview() },
+                                    )
+                                }
+                            } else null,
                         )
                         VendorSection.Orders -> OrdersContent(
                             orders = dashboardOrders,
@@ -1152,6 +2651,9 @@ internal fun SequoVendorShell(
                             isOffline = dashboardConnectionState == DashboardConnectionState.ErrorFallback,
                             actionInProgressOrderId = orderActionInProgressId,
                             actionFailed = orderActionFailed,
+                            orderRecoveryReady = orderRecoveryReady,
+                            orderRecoveryUnavailable = orderRecoveryUnavailable,
+                            onRetryOrderRecovery = { orderRecoveryRefresh++ },
                             waitingOrderCount = waitingOrderCount,
                             detailOrder = detailOrder,
                             detailSla = detailSla,
@@ -1162,64 +2664,149 @@ internal fun SequoVendorShell(
                                     loadOrderDetail(order.id, fallback = order)
                                 }
                             },
-                            onCloseDetail = {
-                                detailOrder = null
-                                detailSla = null
-                                detailOffline = false
-                            },
                             onRefresh = {
-                                scope.launch {
-                                    refreshMerchantOrders(showLoading = true)
-                                    detailOrder?.let { loadOrderDetail(it.id, fallback = it) }
-                                }
+                                orderHistoryRefresh++
+                                scope.launch { refreshMerchantOrders() }
                             },
                             onOrderAction = ::handleOrderAction,
+                            orderSupportReference = detailOrder?.takeIf {
+                                !activeSession.localMode && it.merchantId == activeSession.merchantId
+                            }?.displayReference,
                             modifier = Modifier.fillMaxSize(),
+                            historyOrders = merchantOrderHistory,
+                            historyLoading = orderHistoryLoading,
+                            historyFailure = orderHistoryFailure,
+                            onRefreshHistory = { orderHistoryRefresh++ },
+                            timezone = store.editableStoreSettings().timezone,
+                            responseDrafts = orderResponseDrafts,
+                            responseNotices = orderResponseNotices,
+                            latestResponseOrderId = latestOrderResponseId,
+                            onCheckResponse = ::checkOrderResponse,
+                            onRetryResponse = ::retryOrderResponse,
+                            cancellationPanels = orderCancellations,
+                            onSubmitCancellation = ::submitOrderCancellation,
+                            onCheckCancellation = ::checkOrderCancellation,
+                            onRetryCancellation = ::retryOrderCancellation,
+                            packingStates = orderPacking,
+                            onPackingCountChange = { order, text ->
+                                val state = orderPacking[order.id] ?: OrderPackingState()
+                                if (sameMerchantSession() && !state.holdsFulfillment) {
+                                    orderPacking[order.id] = state.copy(countText = text.take(32))
+                                }
+                            },
+                            onCheckPacking = ::checkPackingAction,
+                            onRetryPacking = ::retryPackingAction,
+                            detailHandoff = detailHandoff,
                         )
                         VendorSection.Catalog -> CatalogContent(
-                            products = products,
+                            products = catalogSnapshot.products,
                             isLoading = catalogLoading,
-                            isOffline = catalogOffline,
-                            onRefresh = { scope.launch { refreshCatalog(showLoading = true) } },
+                            readFailure = catalogSnapshot.readFailure,
+                            draftReadFailure = catalogDraftReadFailure,
+                            lastLoadedAt = catalogSnapshot.lastLoadedAt,
+                            onRefresh = { if (!catalogLoading) scope.launch { refreshCatalog() } },
                             onSaveProduct = ::saveProduct,
+                            onSaveDraft = ::saveProductDraft,
+                            onDiscardDraft = ::discardProductDraft,
+                            onRetryCreate = ::retryProductCreate,
+                            loadCategories = { catalogRepository.categories() },
                             loadProductSuggestions = { query -> catalogRepository.productSuggestions(query) },
                             loadEssentialProducts = { catalogRepository.essentialProducts() },
                             onSaveOptions = if (activeSession.localMode) null else ::saveProductOptions,
+                            optionsWriteResult = optionsWriteResult,
+                            onSetProductActive = ::setProductActive,
+                            onSetProductAvailability = ::setProductAvailability,
+                            availabilityWriteResult = availabilityWriteResult,
+                            entryRequest = catalogEntryRequest,
+                            onEntryRequestConsumed = { request ->
+                                if (catalogEntryRequest == request) catalogEntryRequest = null
+                            },
+                            publicPreviewProductIds = publicPreviewIds,
+                            onPreviewProduct = ::openPublicPreview,
                             onAttachPhoto = if (activeSession.localMode) null else ::attachProductPhoto,
+                            photoUpload = photoUpload,
+                            loadConfirmedPhoto = if (activeSession.localMode) null else ::loadConfirmedProductPhoto,
+                            galleryActions = if (activeSession.localMode) null else CatalogGalleryActions(
+                                load = ::loadProductGallery,
+                                save = { product, revision, imageIds, coverId ->
+                                    writeProductGallery(product) { repository, merchantId ->
+                                        repository.updateGallery(merchantId, product, revision, imageIds, coverId)
+                                    }
+                                },
+                                selectReference = { product, revision, imageId ->
+                                    writeProductGallery(product) { repository, merchantId ->
+                                        repository.selectGalleryReference(merchantId, product, revision, imageId)
+                                    }
+                                },
+                                loadImage = { product, _, source -> loadGalleryImage(product, source) },
+                            ),
                             saveInProgress = catalogSaveInProgress,
                             lastSaveState = lastCatalogSaveState,
                             saveError = catalogSaveError,
                             onClearSaveResult = {
                                 catalogSaveError = null
                                 lastCatalogSaveState = null
+                                availabilityWriteResult = null
                             },
                             modifier = Modifier.fillMaxSize(),
                         )
                         VendorSection.Store -> StoreContent(
                             status = store,
-                            closureReason = closureNote,
-                            onOpenChange = setStoreOpen,
-                            onClosureReasonChange = setClosureReason,
-                            onSaveClosureReason = saveClosureReason,
+                            onSave = saveStoreSettings,
                             changesEnabled = storeChangesEnabled,
-                            onOpeningHoursChange = setOpeningHours,
-                            onAddTemporaryException = addTemporaryException,
+                            isStatusCurrent = storeFailure == null && !storePendingRetry,
                             modifier = Modifier.fillMaxSize(),
+                            setupShopName = approvedShopSetup?.businessName?.takeUnless { store.configured },
+                            setupShopArea = approvedShopSetup?.area,
+                            onPublicProfile = storefrontClient?.let { { storefrontOpen = true } },
+                            onPublicPreview = if (firstShopReadiness?.storefrontVisible == true) {
+                                { openPublicPreview() }
+                            } else null,
                         )
                         VendorSection.Notifications -> NotificationsContent(
+                            workspace = workspaceKey,
                             notifications = notifications,
                             preference = notificationPreference,
                             isLoading = notificationsLoading,
                             isOffline = notificationsOffline,
                             actionFailed = notificationActionFailed,
                             preferenceSaved = notificationPreferenceSaved,
+                            preferenceLoading = notificationPreferenceLoading,
+                            preferenceSaving = notificationPreferenceSaving,
+                            preferenceFailure = notificationPreferenceFailure,
+                            timezone = store.editableStoreSettings().timezone,
                             includeArchived = includeArchivedNotifications,
                             onIncludeArchivedChange = { includeArchivedNotifications = it },
-                            onRefresh = { scope.launch { refreshNotifications(showLoading = true) } },
+                            onRefresh = {
+                                notificationTapUnavailable = false
+                                if (pushPermission == VendorPushPermission.GRANTED && devicePush.token == null) {
+                                    onRequestPushPermission?.invoke()
+                                }
+                                pushRetry++
+                                scope.launch { refreshNotifications(showLoading = true) }
+                            },
                             onMarkRead = { notification -> handleNotificationAction(notification, notificationsRepository::markRead) },
                             onArchive = { notification -> handleNotificationAction(notification, notificationsRepository::archive) },
+                            onOpenOrder = ::openNotificationOrder,
+                            onOpenNegotiation = ::openNotificationNegotiation,
                             onUnarchive = { notification -> handleNotificationAction(notification, notificationsRepository::unarchive) },
                             onPreferenceChange = ::saveNotificationPreference,
+                            pushPermission = pushPermission.takeUnless { activeSession.localMode },
+                            pushConnected = confirmedPushState == requestedPushState && pushPermission == VendorPushPermission.GRANTED,
+                            pushSyncFailed = pushSyncFailed,
+                            pushTapOffline = notificationTapOffline,
+                            pushTapUnavailable = notificationTapUnavailable,
+                            onRequestPushPermission = onRequestPushPermission,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        VendorSection.Returns -> ReturnsInboxContent(
+                            returns = merchantReturns,
+                            checkedAt = returnsCheckedAt,
+                            loading = returnsLoading,
+                            failure = returnsFailure,
+                            localMode = activeSession.localMode,
+                            timezone = store.editableStoreSettings().timezone,
+                            onRefresh = { returnsRefresh++ },
                             modifier = Modifier.fillMaxSize(),
                         )
                         VendorSection.Account -> AccountContent(
@@ -1233,24 +2820,25 @@ internal fun SequoVendorShell(
                             apiHealthStatus = apiHealthStatus,
                             onCheckApiHealth = ::checkApiHealth,
                             onAvailabilityChange = setStoreOpen,
-                            onStoreClick = { currentSection = VendorSection.Store },
-                            onNotificationsClick = { currentSection = VendorSection.Notifications },
-                            negotiations = negotiations,
-                            negotiationActionInProgressId = negotiationActionInProgressId,
-                            negotiationFailure = negotiationFailure,
-                            negotiationsLoading = negotiationsLoading,
-                            negotiationsStale = negotiationsStale,
-                            onRefreshNegotiations = { scope.launch { refreshNegotiations() } },
-                            onAcceptNegotiation = { thread -> handleNegotiationAction(thread) { negotiationRepository.accept(thread.id) } },
-                            onRejectNegotiation = { thread, reason -> handleNegotiationAction(thread) { negotiationRepository.reject(thread.id, reason) } },
-                            onCounterNegotiation = { thread, amount -> handleNegotiationAction(thread) { negotiationRepository.counter(thread.id, amount) } },
-                            onMessageNegotiation = { thread, message -> handleNegotiationAction(thread) { negotiationRepository.message(thread.id, message) } },
-                            onFinancialRecordsClick = { currentSection = VendorSection.Dashboard },
-                            onLogout = {
-                                scope.launch {
-                                    signOutCurrentWorkspace()
-                                }
+                            onStoreClick = { openSection(VendorSection.Store) },
+                            onNotificationsClick = { openSection(VendorSection.Notifications) },
+                            onOpenNegotiations = { openNegotiations() },
+                            onFinancialRecordsClick = {
+                                financialRecordsRequested = true
+                                openSection(VendorSection.Dashboard)
                             },
+                            shop = activeShop,
+                            hasOtherShops = shops.size > 1,
+                            pushPermission = pushPermission.takeUnless { activeSession.localMode },
+                            onSwitchShop = if (activeSession.localMode) null else ({
+                                if (sameMerchantSession() && canSwitchShop() && !authActionInProgress) {
+                                    pauseIncomingPresentation()
+                                    shopPickerOpen = true
+                                    launchAuthAction { refreshShopPicker() }
+                                }
+                            }),
+                            switchEnabled = canSwitchShop(),
+                            onLogout = ::signOutWithAlertsStopped,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -1265,177 +2853,122 @@ internal fun SequoVendorShell(
             }
         }
     }
-    val refusalReason = appText(Res.string.incoming_order_refusal_reason)
-    incomingPresentation?.let { incoming ->
-        IncomingOrderDialog(incoming,
-            onSilence = { silenceIncoming(incoming.order.id) },
-            onAccept = {
-                currentSection = VendorSection.Orders
-                detailOrder = incoming.order
-                detailSla = incoming.order.sla
-                detailOffline = false // This incoming action uses the fresh authorized queue, not a previous detail failure.
-                handleOrderAction(incoming.order, VendorOrderAction.Accept, null)
+    if (publicPreviewOpen && firstShopClient != null) {
+        PublicStorefrontPreview(
+            readiness = firstShopReadiness,
+            initialProductId = publicPreviewProductId,
+            loading = firstShopLoading,
+            failure = firstShopFailure,
+            loadImage = { source -> galleryPreviewClient?.load(source)?.takeIf { sameMerchantSession() } },
+            onRefresh = { firstShopRefresh++ },
+            onClose = { publicPreviewOpen = false },
+        )
+    }
+    if (negotiationsOpen) {
+        val threadId = selectedNegotiationId
+        val canRespond = workspaceResumed && negotiationDetailCurrent && !negotiationsLoading
+        NegotiationsDialog(
+            threads = negotiations,
+            selectedId = threadId,
+            detail = negotiationDetail,
+            loading = negotiationsLoading,
+            failure = if (threadId == null) negotiationListFailure else negotiationDetailFailure,
+            actionFailure = threadId?.let(negotiationActionFailures::get),
+            submitting = negotiationActionInProgressId != null,
+            actionsCurrent = canRespond,
+            pendingReply = negotiationReplyPending,
+            localMode = activeSession.localMode,
+            timezone = store.editableStoreSettings().timezone,
+            drafts = negotiationDrafts,
+            onOpenThread = ::selectNegotiation,
+            onRefresh = { scope.launch { refreshNegotiations(includeInbox = true) } },
+            onBack = ::leaveNegotiations,
+            onSubmit = { submitNegotiationReply(it) },
+            onRetry = { submitNegotiationReply(null) },
+            onReviewCurrent = { scope.launch { refreshNegotiations(includeInbox = true) } },
+        )
+    }
+    incomingPresentation?.takeIf { incomingVisualEnabled }?.let { incoming ->
+        key(incoming.order.id) {
+            IncomingOrderDialog(incoming,
+                onOpenOrder = { openIncomingOrder(incoming.order, keepFocus = true) },
+                onSilence = { silenceIncoming(incoming.order.id) },
+                soundEnabled = incomingSoundEnabled,
+                onAccept = {
+                    if (openIncomingOrder(incoming.order)) handleOrderAction(incoming.order, VendorOrderAction.Accept, null)
+                },
+                onRefuse = { reason ->
+                    if (openIncomingOrder(incoming.order)) handleOrderAction(incoming.order, VendorOrderAction.Reject, reason)
+                },
+                responseDrafts = orderResponseDrafts,
+                responseNotice = orderResponseNotices[incoming.order.id],
+                responseActionInProgress = orderActionInProgressId != null || ordersLoading || !orderRecoveryReady,
+                onCheckResponse = ::checkOrderResponse,
+                onRetryResponse = ::retryOrderResponse,
+            )
+        }
+    }
+    if (storefrontOpen && storefrontClient != null) {
+        StorefrontProfileDialog(
+            client = storefrontClient,
+            state = storefrontEditor,
+            ownerAccess = activeShop?.isOwner == true || (activeShop != null && rememberedUser?.merchantMemberships == null),
+            pickPhoto = onStorefrontPhotoPick,
+            onConfirmed = { profile ->
+                if (sameMerchantSession()) {
+                    rememberedUser = rememberedUser?.let { user ->
+                        user.copy(merchantMemberships = user.merchantMemberships?.map { shop ->
+                            if (shop.merchantId == profile.merchantId) shop.copy(name = profile.name) else shop
+                        })
+                    }
+                    if (readinessProfileRevision != profile.revision) {
+                        readinessProfileRevision = profile.revision
+                        firstShopRefresh++
+                    }
+                }
             },
-            onRefuse = {
-                currentSection = VendorSection.Orders
-                detailOrder = incoming.order
-                detailSla = incoming.order.sla
-                detailOffline = false // This incoming action uses the fresh authorized queue, not a previous detail failure.
-                handleOrderAction(incoming.order, VendorOrderAction.Reject, refusalReason)
-            })
+            onClose = { storefrontOpen = false },
+        )
     }
-    // The open drawer closes before a child editor or the selected tab.
-    VendorBackHandler(enabled = drawerState.isOpen) {
-        scope.launch { drawerState.close() }
-    }
-
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun VendorTopAppBar(
-    section: VendorSection,
-    onMenuClick: () -> Unit,
-    onNotificationsClick: () -> Unit,
-) {
-    SequoPageHeader(
-        title = section.title(),
-        subtitle = section.subtitle(),
-        modifier = Modifier.statusBarsPadding(),
-        navigationIcon = {
-            IconButton(onClick = onMenuClick) {
-                Icon(Icons.Filled.Menu, contentDescription = appText(Res.string.cd_open_menu))
-            }
-        },
-        actions = {
-            IconButton(onClick = onNotificationsClick) {
-                Icon(Icons.Filled.Notifications, contentDescription = appText(Res.string.cd_notifications))
-            }
-        },
-    )
-}
-
-@Composable
-private fun VendorDrawer(
-    session: VendorSession,
-    language: AppLanguage,
-    onLanguageChange: (AppLanguage) -> Unit,
-    themePreference: AppThemePreference,
-    onThemePreferenceChange: (AppThemePreference) -> Unit,
-    currentSection: VendorSection,
-    onSectionSelected: (VendorSection) -> Unit,
-    onLogout: () -> Unit,
-) {
-    ModalDrawerSheet {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(SequoDesign.ScreenGutter),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+    if (shopPickerOpen) {
+        Dialog(
+            onDismissRequest = { if (!checkingAccess) shopPickerOpen = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                VendorMark("S")
-                Column {
-                    Text(session.displayName.ifBlank { appText(Res.string.drawer_merchant) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        if (session.localMode) appText(Res.string.drawer_guest) else appText(Res.string.drawer_signed_in),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            DrawerSectionTitle(appText(Res.string.drawer_quick_links))
-            VendorDrawerSections.forEach { section ->
-                DrawerActionRow(section.icon(), section.title(), selected = currentSection == section) { onSectionSelected(section) }
-            }
-
-            DrawerSectionTitle(appText(Res.string.drawer_language))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VendorChip(appText(Res.string.language_en), language == AppLanguage.English, { onLanguageChange(AppLanguage.English) }, Modifier.weight(1f))
-                VendorChip(appText(Res.string.language_fr), language == AppLanguage.French, { onLanguageChange(AppLanguage.French) }, Modifier.weight(1f))
-            }
-
-            DrawerSectionTitle(appText(Res.string.drawer_theme))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VendorChip(appText(Res.string.drawer_theme_system), themePreference == AppThemePreference.System, { onThemePreferenceChange(AppThemePreference.System) }, Modifier.weight(1f))
-                VendorChip(appText(Res.string.drawer_theme_light), themePreference == AppThemePreference.Light, { onThemePreferenceChange(AppThemePreference.Light) }, Modifier.weight(1f))
-                VendorChip(appText(Res.string.drawer_theme_dark), themePreference == AppThemePreference.Dark, { onThemePreferenceChange(AppThemePreference.Dark) }, Modifier.weight(1f))
-            }
-
-            DrawerActionRow(Icons.Filled.SupportAgent, appText(Res.string.drawer_support), detail = appText(Res.string.drawer_support_detail)) {}
-            Spacer(Modifier.height(4.dp))
-            DrawerActionRow(Icons.Filled.Logout, appText(Res.string.shell_sign_out), onClick = onLogout)
-        }
-    }
-}
-
-@Composable
-private fun DrawerSectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-}
-
-@Composable
-private fun DrawerActionRow(icon: ImageVector, label: String, detail: String? = null, selected: Boolean = false, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.large,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-    ) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                detail?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                VendorAccessContent(
+                    user = rememberedUser,
+                    shops = shops,
+                    currentShopId = activeSession.merchantId,
+                    isChecking = checkingAccess,
+                    failure = shopPickerFailure,
+                    onRefresh = { launchAuthAction { refreshShopPicker() } },
+                    onShopSelected = { merchantId -> launchAuthAction { refreshShopPicker(merchantId) } },
+                    onAccountChange = ::signOutCurrentWorkspace,
+                    onDismiss = { shopPickerOpen = false },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun VendorSection.title(): String = when (this) {
-    VendorSection.Dashboard -> appText(Res.string.nav_dashboard)
-    VendorSection.Orders -> appText(Res.string.nav_orders)
-    VendorSection.Catalog -> appText(Res.string.nav_catalog)
-    VendorSection.Store -> appText(Res.string.nav_store)
-    VendorSection.Notifications -> appText(Res.string.nav_notifications)
-    VendorSection.Account -> appText(Res.string.nav_account)
+private fun rememberVendorSectionDrafts(draftGeneration: Long): SaveableStateHolder {
+    lateinit var holder: SaveableStateHolder
+    // Keep each account's shop drafts in memory instead of the OS saved-state bundle.
+    CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+        holder = key(draftGeneration) { rememberSaveableStateHolder() }
+    }
+    return holder
 }
-
-@Composable
-private fun VendorSection.subtitle(): String = when (this) {
-    VendorSection.Dashboard -> appText(Res.string.nav_dashboard_subtitle)
-    VendorSection.Orders -> appText(Res.string.nav_orders_subtitle)
-    VendorSection.Catalog -> appText(Res.string.nav_catalog_subtitle)
-    VendorSection.Store -> appText(Res.string.nav_store_subtitle)
-    VendorSection.Notifications -> appText(Res.string.nav_notifications_subtitle)
-    VendorSection.Account -> appText(Res.string.nav_account_subtitle)
-}
-
-private fun VendorSection.icon(): ImageVector = when (this) {
-    VendorSection.Dashboard -> Icons.Filled.Home
-    VendorSection.Orders -> Icons.Filled.ReceiptLong
-    VendorSection.Catalog -> Icons.Filled.Inventory2
-    VendorSection.Store -> Icons.Filled.Storefront
-    VendorSection.Notifications -> Icons.Filled.Notifications
-    VendorSection.Account -> Icons.Filled.Person
-}
-
-private val VendorDrawerSections = listOf(
-    VendorSection.Dashboard,
-    VendorSection.Orders,
-    VendorSection.Catalog,
-    VendorSection.Account,
-)
 
 private fun userFacingAuthError(error: Throwable, fallback: String, language: AppLanguage): String =
     when (error) {
         is AuthApiException -> appText(error.userMessage.stringResource(), language)
         else -> fallback
     }
+
+private data class UnconfirmedMerchantResponse(val attempt: VendorOrderResponseAttempt, val failure: ApiFailure)
 
 private fun GoogleSignInFailureReason.stringResource(): org.jetbrains.compose.resources.StringResource =
     when (this) {
@@ -1446,7 +2979,22 @@ private fun GoogleSignInFailureReason.stringResource(): org.jetbrains.compose.re
         GoogleSignInFailureReason.Unavailable -> Res.string.auth_error_google_unavailable
     }
 
-private fun AuthUserMessage.stringResource(): org.jetbrains.compose.resources.StringResource =
+private fun vendorApplicationFailure(failure: Exception): StringResource {
+    val api = failure.toApiFailure()
+    if (api.statusCode == 400) return Res.string.onboarding_invalid_application
+    if (api.statusCode == 409 && failure is SequoVendorApiException) {
+        val code = runCatching {
+            defaultNetworkJson.parseToJsonElement(failure.responseBody.orEmpty()).jsonObject["code"]?.jsonPrimitive?.content
+        }.getOrNull()
+        if (code == "partner_applicant_contact_required") return Res.string.onboarding_contact_required
+    }
+    if (api.statusCode == 401) return Res.string.onboarding_session_changed
+    return if (api.statusCode == null || api.statusCode == 429 || api.statusCode in 500..599) {
+        api.userMessage
+    } else Res.string.onboarding_request_failed
+}
+
+private fun AuthUserMessage.stringResource(): StringResource =
     when (this) {
         AuthUserMessage.EmailFormatInvalid -> Res.string.auth_error_email_format
         AuthUserMessage.EmailPasswordIncorrect -> Res.string.auth_error_email_password

@@ -1,10 +1,15 @@
 package dev.orestegabo.sequovendor.feature.auth
 
+import dev.orestegabo.sequovendor.ui.support.SellerSupportPage
+import dev.orestegabo.sequovendor.ui.support.SellerSupportLink
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import dev.orestegabo.sequo.design.sequoBrandSymbolPainter
 import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequo.design.SequoOutlineButton
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,6 +31,8 @@ import androidx.compose.foundation.layout.safeContentPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.KeyboardActions
@@ -37,7 +44,6 @@ import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Visibility
@@ -54,9 +60,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,7 +86,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -92,7 +104,10 @@ import dev.orestegabo.sequovendor.core.designsystem.component.Package2
 import dev.orestegabo.sequovendor.core.designsystem.component.SequoShapes
 import dev.orestegabo.sequovendor.feature.settings.AppLanguage
 import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.ui.components.VendorInlineError
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import sequovendor.shared.generated.resources.*
 
@@ -106,19 +121,20 @@ fun AuthScreen(
     onEmailLogin: (email: String, password: String) -> Unit,
     onEmailSignUp: (email: String, password: String, name: String) -> Unit,
     googleSignInInProgress: Boolean = false,
+    appleSignInInProgress: Boolean = false,
     onGoogleLogin: () -> Unit,
-    onAppleLogin: () -> Unit,
+    onAppleLogin: (() -> Unit)?,
     onFacebookLogin: () -> Unit = {},
     onWhatsAppLogin: () -> Unit = {},
     onPasskeyLogin: () -> Unit = {},
     onSequoLogin: () -> Unit = {},
     onSkipAuth: () -> Unit,
-    onPrivacyTermsClick: () -> Unit,
     testAccountsAvailable: suspend () -> Boolean = { false },
     onTestAccountLogin: suspend (String,String) -> Unit = { _,_ -> },
     onLocalTestAccountsClick: (() -> Unit)? = null,
     localTestBusy: Boolean = false,
     modifier: Modifier = Modifier,
+    authenticationNotice: String? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
@@ -142,6 +158,7 @@ fun AuthScreen(
             onLanguageChange = onLanguageChange,
             onAppleLogin = onAppleLogin,
             googleSignInInProgress = googleSignInInProgress,
+            appleSignInInProgress = appleSignInInProgress,
             rememberedUser = rememberedUser,
             onContinueRememberedUser = onContinueRememberedUser,
             onGoogleLogin = onGoogleLogin,
@@ -150,23 +167,25 @@ fun AuthScreen(
             onPasskeyLogin = onPasskeyLogin,
             onSequoLogin = onSequoLogin,
             onSkipAuth = onSkipAuth,
-            onPrivacyTermsClick = onPrivacyTermsClick,
             testAccountsAvailable = testAccountsAvailable,
             onTestAccountLogin = onTestAccountLogin,
             onLocalTestAccountsClick = onLocalTestAccountsClick,
             localTestBusy = localTestBusy,
+            authenticationNotice = authenticationNotice,
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SocialAuthPage(
     testAccountsAvailable: suspend () -> Boolean,
     onTestAccountLogin: suspend (String,String) -> Unit,
     language: AppLanguage,
     onLanguageChange: (AppLanguage) -> Unit,
-    onAppleLogin: () -> Unit,
+    onAppleLogin: (() -> Unit)?,
     googleSignInInProgress: Boolean,
+    appleSignInInProgress: Boolean,
     rememberedUser: CurrentUser?,
     onContinueRememberedUser: () -> Unit,
     onGoogleLogin: () -> Unit,
@@ -175,11 +194,11 @@ private fun SocialAuthPage(
     onPasskeyLogin: () -> Unit,
     onSequoLogin: () -> Unit,
     onSkipAuth: () -> Unit,
-    onPrivacyTermsClick: () -> Unit,
     onLocalTestAccountsClick: (() -> Unit)?,
     localTestBusy: Boolean,
+    authenticationNotice: String?,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
+    val noticeLocation = remember { BringIntoViewRequester() }
 
     Column(
         modifier = Modifier
@@ -188,58 +207,50 @@ private fun SocialAuthPage(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = SequoDesign.ScreenGutter)
             .padding(vertical = SequoDesign.SectionGap),
-        verticalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
     ) {
-        BrandMark(
-            language = language,
-            onLanguageChange = onLanguageChange,
+        BrandMark(language, onLanguageChange)
+        Text(
+            text = appText(Res.string.auth_title),
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.semantics { heading() },
         )
-
-        Column(verticalArrangement = Arrangement.Bottom) {
-            OnboardingPager()
-            Spacer(modifier = Modifier.size(24.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                rememberedUser?.let { user ->
-                    RememberedAccountButton(
-                        user = user,
-                        enabled = !googleSignInInProgress,
-                        onClick = onContinueRememberedUser,
-                    )
-                }
-
-                Text(
-                    text = appText(Res.string.auth_sign_in_with),
-                    color = colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                ProviderIconRow(
-                    googleSignInInProgress = googleSignInInProgress,
-                    onGoogleLogin = onGoogleLogin,
-                    onAppleLogin = onAppleLogin,
-                    onFacebookLogin = onFacebookLogin,
-                    onWhatsAppLogin = onWhatsAppLogin,
-                    onPasskeyLogin = onPasskeyLogin,
-                    onSequoLogin = onSequoLogin,
-                )
-
-                TestAccountLoginEntry(testAccountsAvailable, onTestAccountLogin, language == AppLanguage.French, Modifier.fillMaxWidth())
-                GuestBrowseLink(onClick = onSkipAuth)
-                onLocalTestAccountsClick?.let { open ->
-                    SequoOutlineButton(onClick = open, enabled = !localTestBusy && !googleSignInInProgress, modifier = Modifier.fillMaxWidth()) {
-                        Text(appText(Res.string.auth_local_test_accounts))
-                    }
-                }
-
-                TermsLine(onPrivacyTermsClick = onPrivacyTermsClick)
+        authenticationNotice?.let { notice ->
+            VendorInlineError(
+                notice,
+                Modifier.bringIntoViewRequester(noticeLocation).semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            LaunchedEffect(notice) { noticeLocation.bringIntoView() }
+        }
+        rememberedUser?.let { user ->
+            RememberedAccountButton(user, enabled = !localTestBusy, onClick = onContinueRememberedUser)
+        }
+        ProviderActions(
+            googleSignInInProgress = googleSignInInProgress,
+            appleSignInInProgress = appleSignInInProgress,
+            busy = localTestBusy,
+            onGoogleLogin = onGoogleLogin,
+            onAppleLogin = onAppleLogin,
+            onFacebookLogin = onFacebookLogin,
+            onWhatsAppLogin = onWhatsAppLogin,
+            onPasskeyLogin = onPasskeyLogin,
+            onSequoLogin = onSequoLogin,
+        )
+        TestAccountLoginEntry(
+            testAccountsAvailable, onTestAccountLogin, modifier = Modifier.fillMaxWidth(), canOpen = !localTestBusy,
+        )
+        GuestBrowseLink(onClick = onSkipAuth, enabled = !localTestBusy)
+        onLocalTestAccountsClick?.let { open ->
+            SequoOutlineButton(onClick = open, enabled = !localTestBusy, modifier = Modifier.fillMaxWidth()) {
+                Text(appText(Res.string.auth_local_test_accounts))
             }
         }
+        OnboardingPager()
+        TermsLine()
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OnboardingPager() {
     val slides = listOf(
@@ -267,32 +278,34 @@ private fun OnboardingPager() {
         ),
     )
     val pagerState = rememberPagerState(pageCount = { slides.size })
-    val colorScheme = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val page = pagerState.settledPage
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        HorizontalPager(
-            state = pagerState,
-            pageSpacing = 14.dp,
-            modifier = Modifier.fillMaxWidth(),
-        ) { page ->
-            OnboardingCard(slide = slides[page])
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        HorizontalPager(state = pagerState, pageSpacing = 14.dp, modifier = Modifier.fillMaxWidth()) { index ->
+            OnboardingCard(slide = slides[index])
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            slides.indices.forEach { index ->
-                val selected = index == pagerState.currentPage
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .size(width = if (selected) 22.dp else 8.dp, height = 8.dp)
-                        .background(
-                            color = if (selected) colorScheme.primary else colorScheme.outlineVariant,
-                            shape = SequoShapes.IconCapsule,
-                        ),
-                )
+        Text(
+            appText(Res.string.onboarding_slide_position).replace("{current}", (page + 1).toString())
+                .replace("{total}", slides.size.toString()),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(
+                enabled = page > 0 && !pagerState.isScrollInProgress,
+                onClick = { scope.launch { pagerState.animateScrollToPage(page - 1) } },
+                modifier = Modifier.heightIn(min = SequoDesign.ControlHeight),
+            ) {
+                Text(appText(Res.string.onboarding_previous_slide))
+            }
+            TextButton(
+                enabled = page < slides.lastIndex && !pagerState.isScrollInProgress,
+                onClick = { scope.launch { pagerState.animateScrollToPage(page + 1) } },
+                modifier = Modifier.heightIn(min = SequoDesign.ControlHeight),
+            ) {
+                Text(appText(Res.string.onboarding_next_slide))
             }
         }
     }
@@ -315,13 +328,12 @@ private fun OnboardingCard(slide: OnboardingSlide) {
                 color = colorScheme.onBackground,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() },
             )
             Text(
                 text = slide.subtitle,
                 color = colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -609,7 +621,6 @@ private fun EmailFallbackPage(
     onGoogleLogin: () -> Unit,
     onAppleLogin: () -> Unit,
     onSkipAuth: () -> Unit,
-    onPrivacyTermsClick: () -> Unit,
 ) {
     var authMode by rememberSaveable { mutableStateOf(AuthMode.SignIn) }
     var authStep by rememberSaveable { mutableStateOf(AuthStep.Email) }
@@ -869,7 +880,7 @@ private fun EmailFallbackPage(
                         .padding(vertical = 4.dp),
                 )
 
-                TermsLine(onPrivacyTermsClick = onPrivacyTermsClick)
+                TermsLine()
 
                 GuestBrowseLink(onClick = onSkipAuth)
             }
@@ -878,162 +889,85 @@ private fun EmailFallbackPage(
 }
 
 @Composable
-private fun GuestBrowseLink(onClick: () -> Unit) {
-    val colorScheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+private fun GuestBrowseLink(onClick: () -> Unit, enabled: Boolean = true) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = SequoDesign.ControlHeight),
     ) {
-        Icon(
-            imageVector = Icons.Filled.Package2,
-            contentDescription = null,
-            tint = colorScheme.primary,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = appText(Res.string.auth_continue_guest),
-            color = colorScheme.primary,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-        )
+        Icon(Icons.Filled.Package2, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(appText(Res.string.auth_continue_guest), textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun ProviderIconRow(
+private fun ProviderActions(
     googleSignInInProgress: Boolean,
+    appleSignInInProgress: Boolean,
+    busy: Boolean,
     onGoogleLogin: () -> Unit,
-    onAppleLogin: () -> Unit,
+    onAppleLogin: (() -> Unit)?,
     onFacebookLogin: () -> Unit,
     onWhatsAppLogin: () -> Unit,
     onPasskeyLogin: () -> Unit,
     onSequoLogin: () -> Unit,
 ) {
+    val signingIn = googleSignInInProgress || appleSignInInProgress
+    val enabled = !busy && !signingIn
     var showMoreProviders by rememberSaveable { mutableStateOf(false) }
-    var lastUsedProvider by rememberSaveable { mutableStateOf<String?>(null) }
 
-    fun providerClick(provider: AuthProviderShortcut, action: () -> Unit): () -> Unit = {
-        lastUsedProvider = provider.name
-        action()
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ProviderAction(Res.string.auth_continue_google, enabled, onGoogleLogin) {
+            Icon(GoogleIcon, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(22.dp))
+        }
+        onAppleLogin?.let { signIn ->
+            ProviderAction(Res.string.auth_continue_apple, enabled, signIn) {
+                Icon(AppleIcon, contentDescription = null, modifier = Modifier.size(22.dp))
+            }
+        }
+        if (signingIn) {
+            Text(
+                appText(Res.string.auth_signing_in),
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        TextButton(
+            onClick = { showMoreProviders = !showMoreProviders },
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth().heightIn(min = SequoDesign.ControlHeight),
         ) {
-            SquareProviderButton(
-                label = AuthProviderShortcut.Google.label,
-                lastUsed = lastUsedProvider == AuthProviderShortcut.Google.name,
-                enabled = !googleSignInInProgress,
-                onClick = providerClick(AuthProviderShortcut.Google, onGoogleLogin),
-            ) {
-                if (googleSignInInProgress) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    Icon(
-                        imageVector = GoogleIcon,
-                        contentDescription = null,
-                        tint = Color.Unspecified,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-            SquareProviderButton(
-                label = AuthProviderShortcut.Apple.label,
-                lastUsed = lastUsedProvider == AuthProviderShortcut.Apple.name,
-                onClick = providerClick(AuthProviderShortcut.Apple, onAppleLogin),
-            ) {
-                Icon(
-                    imageVector = AppleIcon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(23.dp),
-                )
-            }
-            SquareProviderButton(
-                label = AuthProviderShortcut.WhatsApp.label,
-                lastUsed = lastUsedProvider == AuthProviderShortcut.WhatsApp.name,
-                onClick = providerClick(AuthProviderShortcut.WhatsApp, onWhatsAppLogin),
-            ) {
-                Image(
-                    painter = painterResource(Res.drawable.auth_whatsapp_icon),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(25.dp),
-                )
-            }
-            SquareProviderButton(
-                label = AuthProviderShortcut.Facebook.label,
-                lastUsed = lastUsedProvider == AuthProviderShortcut.Facebook.name,
-                onClick = providerClick(AuthProviderShortcut.Facebook, onFacebookLogin),
-            ) {
-                Image(
-                    painter = painterResource(Res.drawable.auth_facebook_icon),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(25.dp),
-                )
-            }
-            SquareProviderButton(
-                label = appText(Res.string.auth_more_options),
-                onClick = { showMoreProviders = !showMoreProviders },
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.MoreHoriz,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+            Text(appText(if (showMoreProviders) Res.string.auth_fewer_options else Res.string.auth_more_options))
         }
-
         if (showMoreProviders) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SquareProviderButton(
-                    label = AuthProviderShortcut.Passkey.label,
-                    lastUsed = lastUsedProvider == AuthProviderShortcut.Passkey.name,
-                    onClick = providerClick(AuthProviderShortcut.Passkey, onPasskeyLogin),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Fingerprint,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(25.dp),
-                    )
-                }
-                SquareProviderButton(
-                    label = AuthProviderShortcut.Sequo.label,
-                    lastUsed = lastUsedProvider == AuthProviderShortcut.Sequo.name,
-                    onClick = providerClick(AuthProviderShortcut.Sequo, onSequoLogin),
-                ) {
-                    Image(
-                        painter = sequoBrandSymbolPainter(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(30.dp),
-                    )
-                }
+            ProviderAction(Res.string.auth_continue_whatsapp, enabled, onWhatsAppLogin) {
+                Image(painterResource(Res.drawable.auth_whatsapp_icon), null, Modifier.size(22.dp))
+            }
+            ProviderAction(Res.string.auth_continue_facebook, enabled, onFacebookLogin) {
+                Image(painterResource(Res.drawable.auth_facebook_icon), null, Modifier.size(22.dp))
+            }
+            ProviderAction(Res.string.auth_continue_passkey, enabled, onPasskeyLogin) {
+                Icon(Icons.Filled.Fingerprint, contentDescription = null, modifier = Modifier.size(22.dp))
+            }
+            ProviderAction(Res.string.auth_continue_sequo, enabled, onSequoLogin) {
+                Image(sequoBrandSymbolPainter(), null, Modifier.size(22.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun ProviderAction(
+    label: StringResource,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit,
+) {
+    SequoOutlineButton(onClick = onClick, modifier = Modifier.fillMaxWidth(), enabled = enabled) {
+        icon()
+        Spacer(Modifier.width(8.dp))
+        Text(appText(label), textAlign = TextAlign.Center)
     }
 }
 
@@ -1043,107 +977,30 @@ private fun RememberedAccountButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
+    val colors = MaterialTheme.colorScheme
     val provider = user.provider.lowercase()
-    val accountLabel = user.email?.takeIf { it.isNotBlank() } ?: user.displayName
+    val accountLabel = user.email?.takeIf(String::isNotBlank) ?: user.displayName
 
     Button(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = SequoDesign.ControlHeight),
+        modifier = Modifier.fillMaxWidth().heightIn(min = SequoDesign.ControlHeight),
         enabled = enabled,
         onClick = onClick,
         shape = SequoShapes.Small,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = colorScheme.primary,
-            contentColor = colorScheme.onPrimary,
-        ),
+        colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.onPrimary),
     ) {
         when (provider) {
-            "google" -> Icon(
-                imageVector = GoogleIcon,
-                contentDescription = null,
-                tint = Color.Unspecified,
-                modifier = Modifier.size(22.dp),
-            )
-            "apple" -> Icon(
-                imageVector = AppleIcon,
-                contentDescription = null,
-                tint = colorScheme.onPrimary,
-                modifier = Modifier.size(22.dp),
-            )
-            "facebook" -> Image(
-                painter = painterResource(Res.drawable.auth_facebook_icon),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(22.dp),
-            )
-            else -> Icon(
-                imageVector = Icons.Filled.Person,
-                contentDescription = null,
-                tint = colorScheme.onPrimary,
-                modifier = Modifier.size(22.dp),
-            )
+            "google" -> Icon(GoogleIcon, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(22.dp))
+            "apple" -> Icon(AppleIcon, contentDescription = null, modifier = Modifier.size(22.dp))
+            "facebook" -> Image(painterResource(Res.drawable.auth_facebook_icon), null, Modifier.size(22.dp))
+            else -> Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(22.dp))
         }
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(Modifier.width(10.dp))
         Text(
             text = appText(Res.string.auth_continue_as).replace("%1\$s", accountLabel),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
-    }
-}
-
-@Composable
-private fun SquareProviderButton(
-    label: String,
-    enabled: Boolean = true,
-    lastUsed: Boolean = false,
-    onClick: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .width(48.dp)
-            .height(56.dp)
-            .semantics { contentDescription = if (lastUsed) "$label, last used" else label },
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Surface(
-            modifier = Modifier.size(48.dp),
-            onClick = onClick,
-            enabled = enabled,
-            shape = SequoShapes.Small,
-            color = colorScheme.surface.copy(alpha = 0.92f),
-            contentColor = colorScheme.onSurface,
-            border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.72f)),
-            tonalElevation = 1.dp,
-            shadowElevation = 1.dp,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                content()
-            }
-        }
-        if (lastUsed) {
-            Surface(
-                modifier = Modifier.align(Alignment.TopCenter),
-                shape = SequoShapes.IconCapsule,
-                color = colorScheme.primary,
-                contentColor = colorScheme.onPrimary,
-                shadowElevation = 1.dp,
-            ) {
-                Text(
-                    text = appText(Res.string.auth_last_used),
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Black,
-                    maxLines = 1,
-                )
-            }
-        }
     }
 }
 
@@ -1588,15 +1445,6 @@ private enum class AuthProvider {
     Apple,
 }
 
-private enum class AuthProviderShortcut(val label: String) {
-    Google("Google"),
-    Apple("Apple"),
-    WhatsApp("WhatsApp"),
-    Facebook("Facebook"),
-    Passkey("Passkey"),
-    Sequo("Sequo"),
-}
-
 private fun emailValidationError(email: String): String? {
     if (email.isBlank()) return null
     val trimmed = email.trim()
@@ -1688,27 +1536,27 @@ private fun BrandMark(
     language: AppLanguage,
     onLanguageChange: (AppLanguage) -> Unit,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SequoMark(
-                modifier = Modifier
-                    .width(82.dp)
-                    .height(82.dp),
-            )
-        }
-        LanguageFlagSwitch(
-            language = language,
-            onLanguageChange = onLanguageChange,
-        )
+        SequoMark(Modifier.size(64.dp))
+        LanguageFlagSwitch(language, onLanguageChange, Modifier.weight(1f, fill = false))
+    }
+}
+
+@Composable
+private fun LanguageFlagSwitch(
+    language: AppLanguage,
+    onLanguageChange: (AppLanguage) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val next = if (language == AppLanguage.English) AppLanguage.French else AppLanguage.English
+    TextButton(onClick = { onLanguageChange(next) }, modifier = modifier.heightIn(min = SequoDesign.ControlHeight)) {
+        FlagIcon(if (next == AppLanguage.French) LanguageFlag.French else LanguageFlag.British)
+        Spacer(Modifier.width(8.dp))
+        Text(appText(if (next == AppLanguage.French) Res.string.auth_language_to_french else Res.string.auth_language_to_english))
     }
 }
 
@@ -1723,75 +1571,9 @@ private fun SequoMark(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun LanguageFlagSwitch(
-    language: AppLanguage,
-    onLanguageChange: (AppLanguage) -> Unit,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val useEnglish = language == AppLanguage.English
-    Surface(
-        modifier = Modifier
-            .width(82.dp)
-            .height(44.dp),
-        onClick = {
-            onLanguageChange(
-                if (useEnglish) {
-                    AppLanguage.French
-                } else {
-                    AppLanguage.English
-                },
-            )
-        },
-        shape = SequoShapes.NavItem,
-        color = colorScheme.surface.copy(alpha = 0.88f),
-        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.68f)),
-        tonalElevation = 2.dp,
-    ) {
-        Box(
-            modifier = Modifier.padding(4.dp),
-            contentAlignment = if (useEnglish) Alignment.CenterEnd else Alignment.CenterStart,
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    FlagIcon(flag = LanguageFlag.French, dimmed = useEnglish)
-                }
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    FlagIcon(flag = LanguageFlag.British, dimmed = !useEnglish)
-                }
-            }
-            Surface(
-                modifier = Modifier.size(36.dp),
-                shape = SequoShapes.IconCapsule,
-                color = colorScheme.surface,
-                border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.34f)),
-                shadowElevation = 2.dp,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    FlagIcon(
-                        flag = if (useEnglish) LanguageFlag.British else LanguageFlag.French,
-                        dimmed = false,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun FlagIcon(
     flag: LanguageFlag,
-    dimmed: Boolean,
 ) {
-    val alpha = if (dimmed) 0.36f else 1f
     Canvas(
         modifier = Modifier
             .size(width = 22.dp, height = 16.dp)
@@ -1799,61 +1581,61 @@ private fun FlagIcon(
     ) {
         when (flag) {
             LanguageFlag.French -> {
-                drawRect(Color(0xFF1B3F8B).copy(alpha = alpha), size = Size(size.width / 3f, size.height))
+                drawRect(Color(0xFF1B3F8B), size = Size(size.width / 3f, size.height))
                 drawRect(
-                    Color.White.copy(alpha = alpha),
+                    Color.White,
                     topLeft = Offset(size.width / 3f, 0f),
                     size = Size(size.width / 3f, size.height),
                 )
                 drawRect(
-                    Color(0xFFE23D3D).copy(alpha = alpha),
+                    Color(0xFFE23D3D),
                     topLeft = Offset(size.width * 2f / 3f, 0f),
                     size = Size(size.width / 3f, size.height),
                 )
             }
             LanguageFlag.British -> {
-                drawRect(Color(0xFF163B7A).copy(alpha = alpha))
+                drawRect(Color(0xFF163B7A))
                 drawLine(
-                    color = Color.White.copy(alpha = alpha),
+                    color = Color.White,
                     start = Offset(0f, 0f),
                     end = Offset(size.width, size.height),
                     strokeWidth = 5.dp.toPx(),
                 )
                 drawLine(
-                    color = Color.White.copy(alpha = alpha),
+                    color = Color.White,
                     start = Offset(size.width, 0f),
                     end = Offset(0f, size.height),
                     strokeWidth = 5.dp.toPx(),
                 )
                 drawLine(
-                    color = Color(0xFFC8102E).copy(alpha = alpha),
+                    color = Color(0xFFC8102E),
                     start = Offset(0f, 0f),
                     end = Offset(size.width, size.height),
                     strokeWidth = 2.dp.toPx(),
                 )
                 drawLine(
-                    color = Color(0xFFC8102E).copy(alpha = alpha),
+                    color = Color(0xFFC8102E),
                     start = Offset(size.width, 0f),
                     end = Offset(0f, size.height),
                     strokeWidth = 2.dp.toPx(),
                 )
                 drawRect(
-                    Color.White.copy(alpha = alpha),
+                    Color.White,
                     topLeft = Offset(size.width / 2f - 2.5.dp.toPx(), 0f),
                     size = Size(5.dp.toPx(), size.height),
                 )
                 drawRect(
-                    Color.White.copy(alpha = alpha),
+                    Color.White,
                     topLeft = Offset(0f, size.height / 2f - 2.5.dp.toPx()),
                     size = Size(size.width, 5.dp.toPx()),
                 )
                 drawRect(
-                    Color(0xFFC8102E).copy(alpha = alpha),
+                    Color(0xFFC8102E),
                     topLeft = Offset(size.width / 2f - 1.4.dp.toPx(), 0f),
                     size = Size(2.8.dp.toPx(), size.height),
                 )
                 drawRect(
-                    Color(0xFFC8102E).copy(alpha = alpha),
+                    Color(0xFFC8102E),
                     topLeft = Offset(0f, size.height / 2f - 1.4.dp.toPx()),
                     size = Size(size.width, 2.8.dp.toPx()),
                 )
@@ -1941,27 +1723,16 @@ private fun GoogleButton(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TermsLine(onPrivacyTermsClick: () -> Unit) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+private fun TermsLine() {
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
     ) {
-        Text(
-            text = appText(Res.string.auth_terms_prefix),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = appText(Res.string.auth_privacy_terms),
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.clickable(onClick = onPrivacyTermsClick),
-        )
+        SellerSupportLink(SellerSupportPage.Privacy)
+        SellerSupportLink(SellerSupportPage.Terms)
+        SellerSupportLink(SellerSupportPage.Contact)
     }
 }
 

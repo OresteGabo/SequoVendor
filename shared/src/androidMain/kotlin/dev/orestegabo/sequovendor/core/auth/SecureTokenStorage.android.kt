@@ -7,6 +7,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 actual fun rememberSecureTokenStorage(): SecureTokenStorage {
@@ -34,19 +36,19 @@ private class AndroidSecureTokenStorage(
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
 
-    override suspend fun saveRefreshToken(token: String) {
-        preferences.edit()
-            .putString(RefreshTokenKey, token)
-            .apply()
+    override suspend fun saveRefreshToken(token: String) = withContext(Dispatchers.IO) {
+        check(preferences.edit().putString(RefreshTokenKey, token).commit()) {
+            "Secure session storage is unavailable. Please try again."
+        }
     }
 
     override suspend fun getRefreshToken(): String? =
         preferences.getString(RefreshTokenKey, null)
 
-    override suspend fun clearSession() {
-        preferences.edit()
-            .remove(RefreshTokenKey)
-            .apply()
+    override suspend fun clearSession() = withContext(Dispatchers.IO) {
+        check(preferences.edit().remove(RefreshTokenKey).commit()) {
+            "Secure session storage is unavailable. Please try again."
+        }
     }
 
     private companion object {

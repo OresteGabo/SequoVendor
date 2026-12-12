@@ -32,6 +32,12 @@ data class CatalogProductDto(
     val productReference: CatalogProductReference? = null,
     val unitDeliveryWeightGrams: Int? = null,
     val bulky: Boolean = false,
+    val imageUrls: List<String> = emptyList(),
+    val merchantReference: String? = null,
+    val publicReference: String? = null,
+    val revision: Long? = null,
+    val outOfStock: Boolean = false,
+    val canAcceptOrders: Boolean? = null,
 )
 
 @Serializable
@@ -75,6 +81,9 @@ data class PatchCatalogProductRequest(
     val productReferenceId: String? = null,
     val unitDeliveryWeightGrams: Int? = null,
     val bulky: Boolean? = null,
+    val expectedRevision: Long? = null,
+    val clearFields: List<String> = emptyList(),
+    val outOfStock: Boolean? = null,
 )
 
 fun CatalogProductDto.toDomain(): CatalogProduct =
@@ -95,9 +104,7 @@ fun CatalogProductDto.toDomain(): CatalogProduct =
         bargainingEnabled = bargainingEnabled,
         bargainFloorCfa = bargainFloorCfa,
         capturedAtLabel = capturedAtLabel,
-        stockSummary = status.toStockSummary(),
         updatedAt = capturedAtLabel,
-        stockCount = null,
         preparationTimeMinutes = null,
         returnEligible = false,
         syncState = CatalogProductSyncState.SERVER_SYNCED,
@@ -107,6 +114,11 @@ fun CatalogProductDto.toDomain(): CatalogProduct =
         productReference = productReference,
         unitDeliveryWeightGrams = unitDeliveryWeightGrams,
         bulky = bulky,
+        imageUrls = imageUrls,
+        merchantReference = merchantReference,
+        publicReference = publicReference,
+        revision = revision,
+        outOfStock = outOfStock,
     )
 
 private fun String.toCatalogProductStatus(): CatalogProductStatus =
@@ -125,14 +137,6 @@ private fun String.toCatalogProductKind(): CatalogProductKind =
         else -> CatalogProductKind.SellerSpecific
     }
 
-private fun String.toStockSummary(): String =
-    when (uppercase()) {
-        "ACTIVE" -> "Available"
-        "DRAFT" -> "Draft"
-        "ARCHIVED" -> "Archived"
-        else -> "Paused"
-    }
-
 fun CatalogProduct.toManageCatalogProductRequest(merchantId: String): ManageCatalogProductRequest =
     ManageCatalogProductRequest(
         merchantId = merchantId,
@@ -146,9 +150,7 @@ fun CatalogProduct.toManageCatalogProductRequest(merchantId: String): ManageCata
         optionHint = optionHint,
         originalPriceCfa = originalPriceCfa,
         bargainingEnabled = bargainingEnabled,
-        bargainFloorCfa = bargainFloorCfa,
-        cameraVerified = cameraVerified,
-        capturedAtLabel = capturedAtLabel,
+        bargainFloorCfa = bargainFloorCfa.takeUnless { bargainFloorCleared },
         idempotencyKey = id.takeIf { it.isNotBlank() },
         productReferenceId = productReference?.id ?: if (sharedReferenceCleared) "" else null,
         unitDeliveryWeightGrams = unitDeliveryWeightGrams,
@@ -164,14 +166,18 @@ fun CatalogProduct.toPatchCatalogProductRequest(): PatchCatalogProductRequest =
         subcategory = subcategory.orEmpty(),
         detail = detail.orEmpty(),
         basePriceCfa = priceCfa,
-        optionHint = optionHint,
+        optionHint = optionHint.orEmpty(),
         originalPriceCfa = originalPriceCfa,
         bargainingEnabled = bargainingEnabled,
-        bargainFloorCfa = bargainFloorCfa,
-        cameraVerified = cameraVerified,
-        capturedAtLabel = capturedAtLabel,
+        bargainFloorCfa = bargainFloorCfa.takeUnless { bargainFloorCleared },
         unitDeliveryWeightGrams = unitDeliveryWeightGrams,
         bulky = bulky,
+        expectedRevision = revision,
+        clearFields = if (revision == null) emptyList() else buildList {
+            if (originalPriceCfa == null) add("originalPriceCfa")
+            if (bargainFloorCleared) add("bargainFloorCfa")
+            if (unitDeliveryWeightGrams == null) add("unitDeliveryWeightGrams")
+        },
     )
 
 private fun CatalogProductKind.toApiValue(): String =
@@ -209,12 +215,12 @@ data class CatalogOptionGroupDto(
     val sortOrder: Int = 0,
     val active: Boolean = true,
     val options: List<CatalogOptionDto>,
-    val type: String = "PREPARATION",
+    val type: String? = null,
     val unit: String? = null,
 )
 
 @Serializable
-internal data class SaveCatalogOptionsRequest(val groups: List<CatalogOptionGroupDto>)
+internal data class SaveCatalogOptionsRequest(val groups: List<CatalogOptionGroupDto>, val expectedRevision: Long? = null)
 
 internal fun CatalogOptionGroupDto.toDomain() = CatalogFoodOptionGroup(
     id = id.orEmpty(),
@@ -224,10 +230,10 @@ internal fun CatalogOptionGroupDto.toDomain() = CatalogFoodOptionGroup(
     minSelections = minChoices,
     active = active,
     options = options.map { CatalogFoodOption(it.id.orEmpty(), it.name, it.priceDeltaCfa, it.active, it.measureAmount) },
-    type = type, unit = unit,
+    type = type ?: "PREPARATION", unit = unit,
 )
 
-internal fun List<CatalogFoodOptionGroup>.toOptionsRequest() = SaveCatalogOptionsRequest(mapIndexed { index, group ->
+internal fun List<CatalogFoodOptionGroup>.toOptionsRequest(expectedRevision: Long? = null) = SaveCatalogOptionsRequest(mapIndexed { index, group ->
     CatalogOptionGroupDto(
         id = group.id.ifBlank { null },
         name = group.name,
@@ -240,7 +246,7 @@ internal fun List<CatalogFoodOptionGroup>.toOptionsRequest() = SaveCatalogOption
             CatalogOptionDto(option.id.ifBlank { null }, option.label, option.priceDeltaCfa, sort, option.available, option.measureAmount)
         },
     )
-})
+}, expectedRevision)
 
 @Serializable
 data class CatalogProductReference(val id: String, val name: String, val category: String,

@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.composeCompiler)
+    alias(libs.plugins.googleServices) apply false
 }
 
 kotlin {
@@ -16,6 +17,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.playServicesAuth)
+    implementation(libs.firebase.messaging)
     implementation(libs.googleid)
     implementation(libs.play.services.auth)
 
@@ -26,6 +28,11 @@ dependencies {
 val sequoEnvironment = providers.gradleProperty("sequoEnvironment").orElse("PRODUCTION").get()
 val sequoReleaseId = providers.gradleProperty("sequoReleaseId").orNull
 val sequoAcceptance = sequoEnvironment != "PRODUCTION"
+val enableFirebase = providers.gradleProperty("sequoFirebaseGoogleServices").orNull == "true"
+
+if (enableFirebase && sequoEnvironment != "LOCAL_FIXTURE") {
+    apply(plugin = "com.google.gms.google-services")
+}
 
 android {
     namespace = "dev.orestegabo.sequovendor"
@@ -37,8 +44,12 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "1.0"
+        if (sequoAcceptance) {
+            applicationIdSuffix = if (sequoEnvironment == "LOCAL_FIXTURE") ".fixture" else ".staging"
+            versionNameSuffix = "-${sequoReleaseId ?: "acceptance"}"
+        }
         manifestPlaceholders["sequoAppLabel"] = if (sequoAcceptance) "SequoVendor [$sequoEnvironment]" else "@string/app_name"
-        manifestPlaceholders["sequoCleartextAllowed"] = "false"
+        manifestPlaceholders["sequoCleartextAllowed"] = (sequoEnvironment == "LOCAL_FIXTURE").toString()
     }
     packaging {
         resources {
@@ -46,13 +57,6 @@ android {
         }
     }
     buildTypes {
-        debug {
-            if (sequoAcceptance) {
-                applicationIdSuffix = if (sequoEnvironment == "LOCAL_FIXTURE") ".fixture" else ".staging"
-                versionNameSuffix = "-${sequoReleaseId ?: "acceptance"}"
-            }
-            manifestPlaceholders["sequoCleartextAllowed"] = (sequoEnvironment == "LOCAL_FIXTURE").toString()
-        }
         release {
             isMinifyEnabled = false
             proguardFiles(

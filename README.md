@@ -1,359 +1,93 @@
 # Sequo Vendor
 
-Sequo Vendor is the Kotlin Multiplatform merchant app for Sequo sellers and merchant staff. Its purpose is to let an authenticated merchant safely operate the seller side of Sequo commerce: receive paid merchant sub-orders, accept or reject them, prepare packages, mark packages ready, hand packages off to Sequo logistics, review seller catalog state, and manage store availability once the backend exposes a seller-ready settings contract.
-
-This app must follow the customer app product rules from `../Sequo`: operational clarity over marketing UI, French-first copy with English support, CFA integer money, backend-confirmed order/payment state, safe loading/error states, no raw debug errors, and no mobile-side authority for financial or lifecycle truth.
-
-## Product Purpose
-
-- Give merchant owners and staff a focused operational console for paid Sequo orders.
-- Reduce seller response and packing delays by showing SLA deadlines and clear next actions.
-- Preserve Sequo logistics boundaries: the seller owns only its sub-order/package, while Sequo operations handle consolidation, courier dispatch, relay workflows, settlement, and support escalations.
-- Provide catalog visibility and draft/editor surfaces without inventing seller write contracts that the backend has not safely exposed.
-- Prepare for store status, hours, notification, and settlement workflows behind repository interfaces once the API is mobile-ready.
-
-## Current Implementation Status
-
-Implemented in the app:
-
-- Production-style Kotlin Multiplatform app shell inspired by the Sequo customer app: splash, onboarding, drawer/settings language and theme controls, operational bottom navigation, dense seller dashboard, safe error panels, and EN/FR localized strings.
-- Auth flow with Google social sign-in, email sign-in/sign-up surfaces, secure token/session storage, refresh-session restore, logout, `/api/auth/me`, merchant-role gating, and a clear local/demo fallback when backend credentials or merchant scope are unavailable.
-- Network layer using `/api`, JSON content type, bearer auth, one refresh-and-retry attempt on `401`, `Retry-After` parsing for `429`, typed safe failures, and no raw backend debug messages in UI.
-- Dashboard that loads merchant sub-orders from `GET /api/merchant/sub-orders?merchantId=...` when authenticated, derives pending/accepted/preparing/ready counts, shows sales/net visibility from real sub-order fields, marks return/settlement state as not available where no mobile read model exists, and shows SLA warnings, recent orders, quick actions, store state, and API connection state.
-- Orders list with localized tabs/filters for new, accepted, preparing, ready, completed, and rejected/cancelled orders. Cards show code, status, CFA subtotal/net/commission, timestamps, SLA deadlines, package count, and safe next actions.
-- Order detail with lifecycle timeline, financial summary, SLA panel from `GET /api/merchant/sub-orders/{id}/sla`, package count entry, rejection reason handling, duplicate-submit protection, and action calls to the active merchant fulfillment endpoints.
-- Store availability and weekly opening-hours UI behind `VendorStoreRepository`, including open/closed toggle, temporary closure reason, customer-facing preview, weekday rows, copy-Monday-to-weekdays, temporary exceptions, and validation.
-- Catalog browse/editor UI for seller products using public catalog reads by `merchantId`, with search, category/status filters, camera-photo indicator, CFA price, stock/availability summary, last-updated labels, and local draft saves only.
-- Notifications inbox/preferences using `SEQUO_MERCHANT` through `/api/notifications/...`, including read/archive/unarchive and push/in-app/SMS preference controls where the API supports them.
-- Account/settings with authenticated user display, merchant context, language EN/FR, theme system/light/dark, logout, API health via `/actuator/health`, notifications entry, payments accepted, availability entry, and legal/privacy copy.
-- Focused Android host tests for status/action mapping, safe error mapping, CFA formatting, opening-hours validation, order action request bodies, and auth refresh retry behavior.
-
-Mocked or local for now:
-
-- Local/demo mode uses `DemoVendorData` and fake repositories for auth fallback, orders, catalog, notifications, and store state when a real authenticated merchant session is unavailable.
-- Store open/closed state, temporary closure reason, weekly hours, and temporary exceptions are local-only because no merchant-scoped store availability endpoint exists yet.
-- Catalog editor saves local drafts through the repository interface. It intentionally does not call global catalog write routes because seller-scoped product management is not mobile-ready.
-- Product media/camera verification is represented in UI/model state only; no mobile camera upload endpoint is called.
-- Notification device registration support exists in the API client, but actual Firebase client token provisioning is not wired in the shared UI.
-- Return and settlement visibility currently uses "not available yet" placeholders in dashboard/account where merchant-scoped mobile data is not exposed to the app. No fake return/payment values are shown.
-
-Known backend gaps:
-
-- The mobile guide says merchant auth should use `appSource=SEQUO_MERCHANT`, but the active backend `AppSource` enum currently exposes `SEQUO_APP`, `SEQUO_HUB`, and `SEQUO_RIDER`. SequoVendor currently uses the backend-accepted source for social login so sign-in can work; the API should add a merchant app source or document the intended accepted source for vendor auth.
-- Auth returns merchant roles but does not yet expose a dedicated merchant membership/selection endpoint for users with multiple merchants.
-- Seller catalog write endpoints are not mobile-ready. Needed: `GET /api/merchant/products`, `POST /api/merchant/products`, `PATCH /api/merchant/products/{productId}`, archive/unarchive, availability, stock, bargaining controls, return eligibility, variant/option updates, and merchant ownership validation.
-- Seller product media endpoints are missing. Needed: real-time camera capture upload/evidence, approved generic sealed-item catalog reference attachment, media freshness/verification read state, and server-side rejection of gallery uploads for seller-specific products.
-- Merchant store settings endpoints are missing. Needed: `GET/PUT /api/merchant/store-availability` or `GET/PUT /api/merchant/store-settings` with open/closed state, weekly hours, temporary exceptions, closure note, effective availability, and owner/staff scope validation.
-- Richer order detail would benefit from merchant line-item snapshots, option/variant labels, safe handoff/rider context, and package-label data.
-- Merchant return visibility is missing. Needed: a merchant-scoped returns endpoint or read model that exposes returns affecting the merchant's sub-orders, return status, seller action needed, collection/drop-off state, and any settlement hold.
-- Merchant settlement visibility needs a mobile-ready summary/read model wired to the app. The API exposes `/api/settlements/merchant-payouts`, but the vendor UI still needs scoped summary/status data per merchant/sub-order before showing payout state as real.
-
-## Source Of Truth
-
-- Current implemented mobile API: `../sequo-api/MOBILE_API_GUIDE.md` and active Spring controllers.
-- Target/future API ideas: `../sequo-api/API_SPEC.md`. Do not treat target endpoints as implemented unless an active controller exists.
-- Customer/product rules: `../Sequo/README.md`, `../Sequo/UI_PATTERNS.md`, `../Sequo/CATALOG_AND_ORDERING.md`, and `../Sequo/GUARDRAIL.md`.
-
-Important current API rules:
-
-- Use base path `/api` for implemented routes.
-- Send JSON request bodies with `Content-Type: application/json`.
-- Protected routes require `Authorization: Bearer <accessToken>`.
-- Responses are not wrapped in a universal `{ data, meta }` envelope.
-- Money is integer CFA, never floating point.
-- Treat `401`, `403`, and `429` distinctly; honor `Retry-After` on rate limits.
-- Do not call webhook, admin-only, provider-secret, or settlement/admin finance routes from normal merchant navigation.
-
-## API Endpoints Currently Available
-
-### Authentication
-
-Implemented in `AuthController.kt`; vendor mobile uses `/api/auth` to match the current mobile guide.
-
-| Method | Path | Use In Vendor App |
-| --- | --- | --- |
-| `POST` | `/api/auth/whatsapp/request` | Request WhatsApp OTP for login. |
-| `POST` | `/api/auth/whatsapp/verify` | Verify OTP and create session. Merchant `appSource` is intended to be `SEQUO_MERCHANT`, but the active backend enum still needs that value. |
-| `POST` | `/api/auth/social/{provider}` | Social login where configured. |
-| `POST` | `/api/auth/passkey/register/challenge` | Start passkey registration for authenticated user. |
-| `POST` | `/api/auth/passkey/register/finish` | Finish passkey registration. |
-| `POST` | `/api/auth/passkey/authenticate/challenge` | Start passkey auth. |
-| `POST` | `/api/auth/passkey/authenticate/finish` | Finish passkey auth and receive tokens. |
-| `POST` | `/api/auth/cross-device/initiate` | Start cross-device login. |
-| `POST` | `/api/auth/cross-device/resolve` | Resolve cross-device login. |
-| `POST` | `/api/auth/refresh` | Refresh rotated token pair with `refreshToken` and `deviceId`. |
-| `POST` | `/api/auth/logout` | Revoke supplied refresh token. |
-| `POST` | `/api/auth/logout-all` | Revoke all sessions for authenticated user. |
-| `GET` | `/api/auth/me` | Read current safe profile and roles. |
-| `GET` | `/api/auth/sessions` | List refresh sessions without exposing token material. |
-| `DELETE` | `/api/auth/sessions/{sessionId}` | Revoke one session. |
+Sequo Vendor is the Kotlin Multiplatform app for Sequo shop owners and staff on Android and iOS. It supports seller admission, storefront and catalog publishing, paid order fulfillment, and scoped sales, returns and payout reads. The app uses shared Sequo components, French-first and English resources, and whole CFA amounts from the API.
 
-### Merchant Fulfillment
+Use the [readiness matrix](docs/VENDOR_READINESS_MATRIX.md) to trace screens, permissions and verified behavior. The [release handoff](docs/VENDOR_RELEASE_HANDOFF.md) records build and staging requirements, release gates, and setup owners. Active API controllers and the [mobile API guide](../sequo-api/MOBILE_API_GUIDE.md) define the server contract. [Sequo design patterns](../Sequo/UI_PATTERNS.md)
 
-Implemented in `MerchantFulfillmentController.kt` at `/api/merchant/sub-orders`. A merchant user must be in a merchant owner/staff role and scoped to the `merchantId` it sends.
+## Sign in and open a shop
 
-| Method | Path | Body/Query | Use In Vendor App |
-| --- | --- | --- | --- |
-| `GET` | `/api/merchant/sub-orders` | query `merchantId`, optional `status` | List seller sub-orders. Defaults to active merchant statuses. |
-| `GET` | `/api/merchant/sub-orders/{subOrderId}` | optional query `merchantId` | Read one sub-order. |
-| `GET` | `/api/merchant/sub-orders/{subOrderId}/sla` | optional query `merchantId` | Read seller response and packing deadlines. |
-| `POST` | `/api/merchant/sub-orders/{subOrderId}/accept` | `{ "merchantId": "..." }` | Accept a pending sub-order. |
-| `POST` | `/api/merchant/sub-orders/{subOrderId}/start-preparation` | `{ "merchantId": "..." }` | Mark accepted order as being prepared. |
-| `POST` | `/api/merchant/sub-orders/{subOrderId}/mark-packed` | `{ "merchantId": "...", "packageCount": 1 }` | Mark packages ready for pickup. |
-| `POST` | `/api/merchant/sub-orders/{subOrderId}/handoff` | `{ "merchantId": "..." }` | Confirm courier/Sequo handoff. |
-| `POST` | `/api/merchant/sub-orders/{subOrderId}/reject` | `{ "merchantId": "...", "reason": "..." }` | Reject the seller sub-order with a safe reason. |
+Vendor supports Google sign-in and native Sign in with Apple on iOS. Sign-in exchanges use `appSource=SEQUO_HUB`. Apple binds the device ID and nonce from `POST /api/auth/apple/challenge` to `POST /api/auth/social/APPLE`. The challenge expires in five minutes and a successful exchange consumes it once. A linked identity keeps working when a later Apple response omits email. If the API returns `409 account_link_required`, use the method already attached to the account and contact Sequo support about linking.
 
-Merchant sub-order statuses are:
+After sign-in, `GET /api/auth/me` supplies the active shop memberships and roles. A signed-in person with zero shops can submit or resume an application through `GET` and `POST /api/partner-applications/vendor/me`. The API binds the application to that account and its contact. Applicants can see the recorded review status and reference. Applications filed on the partner site use the existing admin queue.
 
-- `MERCHANT_PENDING`
-- `ACCEPTED`
-- `PREPARING`
-- `PACKED_READY`
-- `HANDED_TO_COURIER`
-- `REJECTED`
-- `CANCELLED`
+Authorized staff approve and provision the shop in **Sequo Admin → Merchants → Applications**. Approval records the matched account and role grant. If approval invalidates the applicant's session, sign in again with the same account. Vendor opens the approved workspace after `/api/auth/me` confirms access. A newly provisioned owner can continue to **Store** with the approved profile.
 
-Operator/admin-only fulfillment routes exist but should not be exposed as normal seller actions:
+Use **Account → Switch shop** when the user has several memberships. Workspace data, drafts, notification links and pending requests use the account, shop and API environment. Owners and staff operate their assigned shop within the server's permissions. Owners request staff changes through Sequo operations, who apply and audit them in Admin. Removed staff must sign in again to check their current access.
 
-- `POST /api/merchant/sub-orders`
-- `POST /api/merchant/sub-orders/sla/publish-overdue`
-- `GET /api/merchant/sub-orders/{subOrderId}/escalations`
-- `POST /api/merchant/sub-orders/{subOrderId}/escalations`
+Demo and guarded fixture entry have separate controls and data. Release and staging builds use the authorized environment and ordinary merchant-session checks. Local fixture builds require an isolated loopback API and server-enabled capability. [Development mobile access](../sequo-api/docs/DEVELOPMENT_MOBILE_ACCESS.md)
 
-### Catalog Read
+## Storefront and catalog
 
-Implemented in `CommerceApi.kt` at `/api/catalog`.
+| Workflow | App and API |
+| --- | --- |
+| Change public shop details | **Store → Public shop profile** uses `GET` and `PUT /api/merchant/storefront/profile`. Owners can edit the name, area, description, business email and phone, and publish or remove a logo and cover. Staff can open the preview. Use contacts intended for public display. |
+| Set hours or pause new orders | **Store** uses `GET` and `PUT /api/merchant/store`. Weekly hours and dated exceptions use the displayed shop time zone. The manual open control and accepting-orders control are independent. Reviews use the saved version, reason and retry key. Checkout rechecks changed availability. Paid orders remain available for fulfillment. |
+| Find and edit offers | **Catalog** uses shop-scoped `GET` and `POST /api/merchant/catalog/products` and `PATCH /api/merchant/catalog/products/{productId}`. The editor supports company catalog references, offer-specific titles and descriptions, CFA prices, stock state and delivery attributes. The list includes inactive offers, missing photos and drafts. |
+| Configure selling options | **Sizes, amounts & options** or **Food choices and extras** writes through `PUT /api/merchant/catalog/products/{productId}/customizations`. Saved choice IDs stay stable. The server validates choices, quantities and measured increments and calculates price and delivery eligibility. |
+| Publish the first offer | The Dashboard checklist uses `GET /api/merchant/catalog/readiness`. Save the seller offer, upload a camera photo when required and choose **Activate**. Use **Public preview** to check the published shop and offer by their public references. |
+| Manage stock and visibility | Stock status uses the expected-revision product `PATCH`. The shop uses `POST …/{productId}/activate` and `/deactivate` for publication. A sold-out active offer is visible and unavailable to buy. The contract stores availability flags and choice state. |
 
-| Method | Path | Query | Use In Vendor App |
-| --- | --- | --- | --- |
-| `GET` | `/api/catalog/home` | optional `category`, `subcategory` | Read catalog home aggregate. |
-| `GET` | `/api/catalog/categories` | none | Read active catalog categories. |
-| `GET` | `/api/catalog/merchants` | optional `category`, `subcategory`, `area`, `sort` | Read public merchant storefronts. |
-| `GET` | `/api/catalog/products` | optional `category`, `subcategory`, `merchantId`, `includeArchived` | Read products, including seller products by `merchantId`. Archived products require authenticated caller. |
-| `GET` | `/api/catalog/products/{productId}/related` | optional `limit`, max 6 | Read dynamic related products. |
+**Save draft** keeps a separate local copy, even while the active offer serves customers. Drafts reappear after relaunch when the same account has current access to the shop in the same API environment. **Retry creation** reuses the saved request and creation key. Editing an existing offer checks the reviewed revision. If another device saved first, refresh and review the current offer before saving again. [Write recovery](docs/MERCHANT_WRITE_RECOVERY.md)
 
-Current SequoVendor implementation uses `GET /api/catalog/products?merchantId={merchantId}&includeArchived=true` for authenticated seller catalog browsing. The Catalog screen supports product search, category filtering, active/draft/paused/archived status filtering, camera verification state, CFA price display, local availability summary, and a last-updated label when the API/model exposes one. If the API read fails or the app is in local/demo mode, the screen uses local mock products only.
+Under **Delivery attributes**, record the weight of an item or portion and flag bulky items where appropriate. When the customer selects grams or kilograms, Sequo uses the measured quantity to calculate parcel weight. Food groups support required and optional choices, limits, extra charges and sold-out selections. Saved preparation guidance appears on the public product page. Paid quantities, selections and supported customer notes remain on the packing list after catalog changes.
 
-### Notifications
+### Product photos and gallery
 
-Available per `MOBILE_API_GUIDE.md`; use `appFamily=SEQUO_MERCHANT`.
+Open a saved offer, choose **Take a photo**, and review the preview. Camera uploads use `POST /api/merchant/catalog/products/{productId}/photos/camera` with the original capture time and reviewed revision. The API accepts JPEGs up to 8 MiB and 12 megapixels with captures made within 15 minutes. A different saved revision or fresher photo can require a new capture. The confirmed picture remains visible during a replacement. A recoverable failure retains the pending preview for retry while the editor is open.
 
-| Method | Path | Use In Vendor App |
-| --- | --- | --- |
-| `POST` | `/api/notifications/devices/fcm` | Register/rotate device token. |
-| `DELETE` | `/api/notifications/devices/{appFamily}/{deviceId}` | Revoke the current user's token for a device. |
-| `GET` | `/api/notifications/inbox` | Read in-app inbox. |
-| `PATCH` | `/api/notifications/inbox/{messageId}/read` | Mark notification read. |
-| `POST` | `/api/notifications/inbox/{messageId}/archive` | Archive notification. |
-| `DELETE` | `/api/notifications/inbox/{messageId}/archive` | Unarchive notification. |
-| `GET` | `/api/notifications/preferences/{appFamily}/effective` | Read effective preference for an event type. |
-| `PUT` | `/api/notifications/preferences/{appFamily}` | Save one event preference. |
+**Manage gallery** uses `GET` and `PUT /api/merchant/catalog/products/{productId}/gallery` for eligible cover selection, ordering and removal. Refresh stale gallery revisions. A photo-required active offer keeps an eligible cover. For eligible generic sealed goods, **Choose an approved image** selects a catalog reference through `POST …/{productId}/photos`. Published detail uses the API's trust label and image order. [Readiness and media evidence](docs/VENDOR_READINESS_MATRIX.md#catalog-and-checkout)
 
-### Preferences And Account
+### Negotiations
 
-| Method | Path | Use In Vendor App |
-| --- | --- | --- |
-| `GET` | `/api/preferences?appFamily=SEQUO_MERCHANT` | Read app preferences. |
-| `PATCH` | `/api/preferences?appFamily=SEQUO_MERCHANT` | Update safe preferences such as theme/language. |
-| `POST` | `/api/account/deletion-requests` | Request audited account deletion. |
+Enable bargaining on the offer and set an optional private floor in whole CFA. The server determines public eligibility from publication, stock and price policy. In **Account → Negotiations**, review the latest offer, remaining attempts, turn and expiry. `GET /api/bargaining/threads` and `GET …/{threadId}` read the authorized thread. `POST …/{threadId}/offers` submits a server-permitted response with the expected offer and a retry key.
 
-### Settlement Read
+A newer offer requires review before replying. Turning bargaining off pauses replies on open threads. Accepted prices remain bound to the server's expiry and checkout rules. The authenticated foreground stream and notification inbox refresh the active shop's negotiations.
 
-Available but should be treated carefully and scoped to merchant finance UI.
+## Orders and support
 
-| Method | Path | Query | Use In Vendor App |
-| --- | --- | --- | --- |
-| `GET` | `/api/settlements/merchant-payouts` | `merchantId`, optional `status` | Read merchant payout state when merchant role/scope allows it. |
+The active queue is populated from verified paid merchant parts. Use **Orders** to find incoming, in-progress, ready, handed-off and closed work by seller part or customer order reference. The API owns payment, seller deadlines, accepted states and order totals. Historical orders can show their saved labels even when a newer paid snapshot has more fields.
 
-Current SequoVendor implementation does not call this endpoint yet. Dashboard/account show order-derived sales/net values from merchant sub-orders, while settlement state remains localized as "not available yet" until a mobile-ready payout summary is wired.
+| Workflow | App and API |
+| --- | --- |
+| Read the queue and packing list | Owner or staff uses `GET /api/merchant/sub-orders?merchantId={id}`, optional `history=true`, and `GET …/{subOrderId}` or `/sla`. The detail shows immutable paid amounts and selections, available deadlines and the seller's fulfillment mode. |
+| Respond to a new order | **Confirm order** and **Refuse order** use `POST …/{subOrderId}/accept` and `/reject`. The order detail offers the same scoped actions. Refusal collects a reason. The queue rereads the server after a conflict or uncertain request. |
+| Prepare and mark ready | `POST …/{subOrderId}/start-preparation` and `/mark-packed` record server-confirmed preparation and a positive package count. The order detail preserves the confirmed count for handoff. |
+| Cancel accepted work or ask for review | **Order detail** reads `GET …/{subOrderId}/cancellation` and submits its permitted `CANCEL` or `REQUEST_REVIEW`. Use scoped cancellation history to recover the original operation after a lost response. [Cancellation and Operations policy](docs/MERCHANT_CANCELLATION_CONTRACT.md) |
+| Read the handoff | `GET …/{subOrderId}/handoff` shows the supported route, count and reference. The assigned courier or customer records physical custody through their own authorized path. Grouped and relay flows follow the logistics contract. |
 
-### Returns Read
+While the workspace is in the foreground, Vendor polls its queue every five seconds. New paid parts use stored server deadlines. The current defaults allow up to 60 seconds of sound and 15 minutes to respond. Silencing an alert leaves the order in the queue. Stored older timing and untimed records retain their server policy. Server expiry runs independently of the app.
 
-Return flows exist in the backend for customer/admin/relay operations, but SequoVendor has no merchant-scoped return list/status endpoint to call safely. Dashboard/account therefore show returns awaiting action as "not available yet" instead of inventing return counts.
+For **Cancellation review**, keep the parcel until Operations resolves the dispatch hold. A recorded cancellation stops eligible fulfillment and keeps the original payment record. Refund instructions and payment confirmation have their own states. In **Account → Help and support**, use the configured help, contact and privacy pages. **Order detail** can copy a public order reference. Provide the public reference and recorded support reference to Operations for a review or disputed handoff. Send account lifecycle questions through the configured support route and follow the audited ownership and access process.
 
-## API Endpoints Missing Or Not Mobile-Ready
+## Notifications, returns and sales
 
-These are required for a complete seller app but should not be called until active, mobile-safe backend controllers exist.
+**Notifications** uses `SEQUO_MERCHANT` for inbox, preferences and Firebase installation registration. Configured Android FCM and iOS APNs/FCM builds register and rotate tokens and revoke device registration on logout. Taps carry an opaque inbox ID. Vendor checks recipient and active-shop access after session restore before opening an order or negotiation. Foreground polling and inbox refresh also work when provider delivery is unavailable. Signed physical background and cold-open tests are release gates. [Notification contracts](docs/NOTIFICATION_APP_FAMILY_AUDIT.md)
 
-### Seller Catalog Management
+**Returns** uses `GET /api/returns/merchant?merchantId={id}` and shows only the active shop's affected paid items, eligibility, custody, refund instruction status and holds. The relay and authorized Sequo operations record custody, inspection and refund instructions. Follow the published review process when action is required.
 
-Current `CommerceApi.kt` exposes global product mutation routes:
+**Dashboard → Sales and payouts** reads delivered paid parts and `GET /api/settlements/merchant-payouts?merchantId={id}`. Frozen order values supply gross sales, commission and seller net. Canceled orders and no-funds tests remain in history and are outside recognized delivered sales. Payout stages, holds and adjustments use server values. Provider-confirmed payout status requires explicit transfer evidence. [Payment and settlement boundaries](docs/PAYMENT_PROVIDER_READINESS.md)
 
-- `POST /api/catalog/products`
-- `PATCH /api/catalog/products/{productId}`
-- `POST /api/catalog/products/{productId}/archive`
+## Build and verification
 
-These are not currently safe enough for normal vendor mobile use because the controller does not enforce a merchant-owner route shape like the target `/merchant/products` contract in `API_SPEC.md`.
+Use the standard Kotlin and Gradle host checks for the current app sources with the isolated fixture target.
 
-Needed mobile-ready seller endpoints:
-
-- `GET /api/merchant/products`
-- `POST /api/merchant/products`
-- `PATCH /api/merchant/products/{productId}`
-- `POST` or `PATCH /api/merchant/products/{productId}/archive`
-- `PATCH /api/merchant/products/{productId}/availability`
-- `PATCH /api/merchant/products/{productId}/stock`
-- `PATCH /api/merchant/products/{productId}/bargaining`
-- `POST /api/merchant/products/{productId}/photos`
-- seller-scoped stock, option, variant, and return-eligibility updates
-- seller-scoped validation that authenticated merchant owns the product
-- seller-scoped `updatedAt`, stock/out-of-stock, draft, paused, and media verification fields in read responses
-
-### Product Media And Real-Time Photo Evidence
-
-Customer rules require seller-specific real-time camera photos. Missing vendor-ready contracts:
-
-- create/upload live camera capture evidence
-- attach approved generic catalog reference for generic sealed items
-- read media verification state and freshness
-- reject gallery/internet uploads server-side for seller-specific products
-
-### Store Status And Hours
-
-Hub opening-hours endpoints exist for relay/hub apps, but merchant store hours/status are not available as a seller contract.
-
-Current SequoVendor implementation: the Store screen uses a `VendorStoreRepository` interface with a `LocalVendorStoreRepository` fake/local implementation. It lets a seller mark the store open/closed, enter a temporary closure reason, see a last-updated local marker, and preview the customer-facing availability message. It does not call `/api/hub/opening-hours` or `/api/hub/control-state` because those routes are relay/hub scoped, not merchant scoped.
-
-Weekly opening hours and temporary exceptions are also local-only for now. The app supports one row per weekday, closed-day time omission, open-day `HH:mm` validation, "copy Monday to weekdays", and temporary date exceptions with closed/open override plus reason. This state is intentionally kept behind `VendorStoreRepository` until a merchant-owned backend contract exists.
-
-Needed:
-
-- `GET /api/merchant/store-availability?merchantId=...` or `GET /api/merchant/store-settings?merchantId=...`
-- `PUT /api/merchant/store-availability` or `PUT /api/merchant/store-settings`
-- open/closed state
-- weekly hours and temporary exceptions
-- prep time/closure note
-- server-generated effective availability state
-- merchant ownership/scope validation for owner and staff users
-
-### Merchant Staff And Merchant Selection
-
-Auth tokens include merchant scope IDs, but a vendor app still needs mobile-ready UX contracts for:
-
-- listing the authenticated user's merchant memberships
-- switching active merchant when a staff user belongs to multiple merchants
-- inviting/removing staff
-- role-specific permissions inside the merchant app
-
-### Merchant Bargaining
-
-Customer bargaining endpoints exist. Target merchant bargaining actions are listed in `API_SPEC.md`, but active merchant-side controller routes are not present in `CommerceApi.kt`.
-
-Needed:
-
-- read merchant bargaining threads/offers by merchant
-- accept/reject/counter customer offers
-- enforce attempt limits and 24-hour lock windows server-side
-
-### Order Detail Completeness
-
-Merchant sub-orders currently expose seller accounting and lifecycle fields, but vendor UI may need richer mobile-ready detail:
-
-- line items belonging to the merchant sub-order
-- product snapshots/options/variants
-- safe customer delivery context where allowed
-- package labels or pickup instructions
-- rider/courier handoff summary without exposing private proof/PIN data
-
-### Realtime
-
-`MOBILE_API_GUIDE.md` explicitly lists WebSocket/STOMP realtime as not mobile-ready yet. Vendor app should use polling/refresh until realtime subscription contracts are finalized.
-
-### Payment Initiation And Provider Operations
-
-Provider webhooks and payment validation are server/provider concerns. Vendor app must not call payment webhook routes or expose provider-secret operations.
-
-### Admin And Operations
-
-Admin, SLA publishing, commission overrides, settlement ledger, dispatch, courier assignment, relay parcel administration, and webhook routes are not normal seller-mobile features.
-
-## Implementation Phases
-
-### Phase 0: Contract And Skeleton
-
-- Keep `README.md` and API inventory current.
-- Keep app modules building for Android and iOS targets.
-- Establish repository interfaces for auth, merchant sub-orders, catalog read, store settings, notifications, and preferences.
-- Add typed DTOs matching active controllers only.
-
-### Phase 1: Auth And Session Safety
-
-- Implement WhatsApp OTP login with `appSource=SEQUO_MERCHANT`.
-- Add secure token storage per platform.
-- Add refresh/logout/session handling.
-- Add merchant-scope selection after login.
-- Add user-safe handling for `401`, `403`, and `429`.
-
-### Phase 2: Merchant Orders MVP
-
-- List active merchant sub-orders.
-- Filter by `MerchantSubOrderStatus`.
-- Show SLA deadlines.
-- Show order detail using currently available safe fields.
-- Wire seller actions: accept, start preparation, mark packed, handoff, reject.
-- Add duplicate-submit protection and clean retry/error states.
-
-### Phase 3: Catalog Read And Local Drafts
-
-- Read merchant products through `/api/catalog/products?merchantId=...`.
-- Show camera verification, bargaining, status, category, and price fields.
-- Provide local draft/editor UI only, clearly marked as non-persistent until seller-scoped write endpoints exist.
-
-### Phase 4: Store Status, Hours, And Notifications
-
-- Implement store status/hours repository against new merchant settings endpoints when available.
-- Register FCM with `appFamily=SEQUO_MERCHANT`.
-- Add notification inbox and preferences.
-- Keep realtime behind an interface until WebSocket/STOMP mobile contract is ready.
-
-### Phase 5: Seller Catalog Writes And Media
-
-- Integrate seller-scoped product create/update/archive endpoints after backend authorization is ready.
-- Add real-time camera capture workflow and media verification display.
-- Add stock, variants/options, return eligibility, and bargaining controls.
-
-### Phase 6: Merchant Finance And Staff
-
-- Add scoped payout/settlement read views where allowed.
-- Add merchant staff/member management after backend contracts exist.
-- Keep admin/ledger/provider routes out of seller navigation.
-
-## Build Commands
-
-Exact commands used in the final integration pass:
-
-```bash
-./gradlew :androidApp:compileDebugKotlin
+```sh
+./gradlew --offline -PsequoEnvironment=LOCAL_FIXTURE \
+  -PsequoApiBaseUrl="http://127.0.0.1:${FIXTURE_PORT:?}" -PsequoReleaseId="${FIXTURE_RELEASE_ID:?}" \
+  :shared:testAndroidHostTest :androidApp:compileDebugKotlin :shared:compileKotlinIosSimulatorArm64
+python3 -m unittest discover -s scripts/tests
 ```
 
-```bash
-./gradlew :shared:testAndroidHostTest
+The acceptance builder packages an explicit isolated target. For a physical Android fixture, use the loopback origin with a task-owned `adb reverse` bridge. For iOS simulator verification, use the `iosApp` scheme, the fixture bundle and the simulator keychain setup recorded in the evidence. Use the original release configuration and the matching signed profile for authorized physical staging verification.
+
+```sh
+python3 scripts/build-acceptance.py --platform android --physical-android \
+  --environment LOCAL_FIXTURE --api-base-url "http://127.0.0.1:${FIXTURE_PORT:?}" \
+  --release-id "${FIXTURE_RELEASE_ID:?}"
+
+python3 scripts/build-acceptance.py --platform ios \
+  --environment LOCAL_FIXTURE --api-base-url "http://127.0.0.1:${FIXTURE_PORT:?}" \
+  --release-id "${FIXTURE_RELEASE_ID:?}"
 ```
 
-```bash
-./gradlew :androidApp:assembleDebug
-```
-
-Other useful commands:
-
-```bash
-./gradlew :shared:iosSimulatorArm64Test
-```
-
-## Current Repository Notes
-
-- This repository is a Kotlin Multiplatform app with `androidApp`, `iosApp`, and `shared` modules.
-- Treat generated `build/` artifacts and local screenshots as development output, not source-of-truth product documentation.
-- Do not call target/future backend routes until active controllers exist and enforce merchant scope.
-
-## Incoming paid orders
-
-Real merchant sessions check their authorized queue every five seconds while the app is in the foreground. Newly paid orders with server timing snapshots open a localized incoming-order screen with the actual merchant reference, quantities and subtotal. Accept and Refuse use the existing merchant-scoped server actions and canonical readback. Keep waiting only silences the alert.
-
-The default sound window is 60 seconds; the order remains pending afterwards and can still be accepted before its fifteen-minute server deadline. The backend snapshots both deadlines when the paid merchant part is created and enforces expiration independently of the app. Existing untimed orders are retained without retroactive ringing or cancellation. Device receipts prevent an already presented alert from ringing again after relaunch. Failed reads stop attention and never pretend an action succeeded.
-
-Native foreground sound/haptics respect system silent/DND/volume settings and effective notification preferences. Background/closed-app delivery is **not connected**: native Firebase/APNs registration and server push transport must be configured and verified before advertising wake-from-closed ringing. This is an order alert, using ordinary notification audio; no telephony/VoIP or background-audio capability is requested. Actual audible volume and haptics still need physical-phone verification.
-
-Server policy, migration, grouped-order/refund handling and local native verification are recorded in the sibling API's `docs/verification/vendor-incoming-orders-2026-11-09.md`. Only fixed synthetic localhost fixtures are used for verification; no real payment or refund is performed.
-
-Timing update: the user selected 60 seconds of ringing and a fifteen-minute total confirmation window. These defaults apply to newly paid merchant parts. Stored 45-second/ten-minute snapshots remain unchanged; the previous verification report is historical evidence for that earlier setting.
+The release handoff records the approved configuration, build artifacts and release checks. Keep credentials, private signing material and customer data in their authorized environment. The release owner handles distribution. [Release handoff](docs/VENDOR_RELEASE_HANDOFF.md)

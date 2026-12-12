@@ -17,3 +17,6 @@ captures
 !*.xcworkspace/contents.xcworkspacedata
 **/xcshareddata/WorkspaceSettings.xcsettings
 node_modules/
+iosApp/iosApp/GoogleService-Info.plist
+androidApp/google-services.json
+androidApp/src/**/google-services.json

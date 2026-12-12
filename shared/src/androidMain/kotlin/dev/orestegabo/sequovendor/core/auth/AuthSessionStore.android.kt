@@ -8,6 +8,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -38,10 +40,8 @@ private class AndroidAuthSessionStore(
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
 
-    override suspend fun save(session: AuthSession) {
-        preferences.edit()
-            .putString(AuthSessionKey, json.encodeToString(session))
-            .apply()
+    override suspend fun save(session: AuthSession) = persist {
+        putString(AuthSessionKey, json.encodeToString(session))
     }
 
     override suspend fun get(): AuthSession? =
@@ -49,10 +49,8 @@ private class AndroidAuthSessionStore(
             runCatching { json.decodeFromString<AuthSession>(encodedSession) }.getOrNull()
         }
 
-    override suspend fun saveRememberedUser(user: CurrentUser) {
-        preferences.edit()
-            .putString(RememberedUserKey, json.encodeToString(user))
-            .apply()
+    override suspend fun saveRememberedUser(user: CurrentUser) = persist {
+        putString(RememberedUserKey, json.encodeToString(user))
     }
 
     override suspend fun getRememberedUser(): CurrentUser? =
@@ -60,11 +58,13 @@ private class AndroidAuthSessionStore(
             runCatching { json.decodeFromString<CurrentUser>(encodedUser) }.getOrNull()
         }
 
-    override suspend fun clear() {
-        preferences.edit()
-            .remove(AuthSessionKey)
-            .remove(RememberedUserKey)
-            .apply()
+    override suspend fun clear() = persist {
+        remove(AuthSessionKey)
+        remove(RememberedUserKey)
+    }
+
+    private suspend fun persist(update: SharedPreferences.Editor.() -> Unit) = withContext(Dispatchers.IO) {
+        check(preferences.edit().apply(update).commit()) { "Secure session storage is unavailable. Please try again." }
     }
 
     private companion object {

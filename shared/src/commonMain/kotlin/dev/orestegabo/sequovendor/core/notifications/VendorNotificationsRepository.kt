@@ -1,15 +1,20 @@
 package dev.orestegabo.sequovendor.core.notifications
 
 import dev.orestegabo.sequovendor.core.network.ApiResult
+import dev.orestegabo.sequovendor.core.network.ApiFailure
+import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.core.network.safeApiCall
 import dev.orestegabo.sequovendor.model.VendorNotification
 import dev.orestegabo.sequovendor.model.VendorNotificationPreference
 import dev.orestegabo.sequovendor.model.VendorNotificationPreferenceEventType
 
 interface VendorNotificationsRepository {
-    suspend fun registerFcmToken(deviceId: String, fcmToken: String, platform: String): ApiResult<Unit>
+    suspend fun registerFcmToken(
+        deviceId: String, fcmToken: String, platform: String, locale: String? = null, timezone: String? = null,
+    ): ApiResult<Unit>
     suspend fun revokeDevice(deviceId: String): ApiResult<Unit>
     suspend fun inbox(includeArchived: Boolean = false): ApiResult<List<VendorNotification>>
+    suspend fun notification(messageId: String): ApiResult<VendorNotification>
     suspend fun markRead(messageId: String): ApiResult<VendorNotification>
     suspend fun archive(messageId: String): ApiResult<VendorNotification>
     suspend fun unarchive(messageId: String): ApiResult<VendorNotification>
@@ -32,10 +37,13 @@ internal suspend fun VendorNotificationsRepository.loadInboxSnapshot(
 class NetworkVendorNotificationsRepository(
     private val apiClient: NotificationsApiClient,
 ) : VendorNotificationsRepository {
-    @Suppress("UNUSED_EXPRESSION")
-    override suspend fun registerFcmToken(deviceId: String, fcmToken: String, platform: String): ApiResult<Unit> =
+    override suspend fun registerFcmToken(
+        deviceId: String, fcmToken: String, platform: String, locale: String?, timezone: String?,
+    ): ApiResult<Unit> =
         safeApiCall {
-            apiClient.registerFcmToken(deviceId, fcmToken, platform).let { Unit }
+            val device = apiClient.registerFcmToken(deviceId, fcmToken, platform, locale = locale, timezone = timezone)
+            check(device.deviceId == deviceId && device.appFamily == SequoMerchantAppFamily &&
+                device.platform == platform && device.status == "ACTIVE") { "Device registration was not confirmed." }
         }
 
     override suspend fun revokeDevice(deviceId: String): ApiResult<Unit> =
@@ -43,6 +51,9 @@ class NetworkVendorNotificationsRepository(
 
     override suspend fun inbox(includeArchived: Boolean): ApiResult<List<VendorNotification>> =
         safeApiCall { apiClient.inbox(includeArchived = includeArchived) }
+
+    override suspend fun notification(messageId: String): ApiResult<VendorNotification> =
+        safeApiCall { apiClient.notification(messageId) }
 
     override suspend fun markRead(messageId: String): ApiResult<VendorNotification> =
         safeApiCall { apiClient.markRead(messageId) }
@@ -66,14 +77,18 @@ class FakeVendorNotificationsRepository(
     private var messages = initialNotifications
     private var preference = VendorNotificationPreference()
 
-    override suspend fun registerFcmToken(deviceId: String, fcmToken: String, platform: String): ApiResult<Unit> =
-        ApiResult.Success(Unit)
+    override suspend fun registerFcmToken(
+        deviceId: String, fcmToken: String, platform: String, locale: String?, timezone: String?,
+    ): ApiResult<Unit> = ApiResult.Success(Unit)
 
     override suspend fun revokeDevice(deviceId: String): ApiResult<Unit> =
         ApiResult.Success(Unit)
 
     override suspend fun inbox(includeArchived: Boolean): ApiResult<List<VendorNotification>> =
         ApiResult.Success(messages.filter { includeArchived || !it.archived })
+
+    override suspend fun notification(messageId: String): ApiResult<VendorNotification> =
+        ApiResult.Failure(ApiFailure(ApiFailureKind.NotFound))
 
     override suspend fun markRead(messageId: String): ApiResult<VendorNotification> =
         update(messageId) { it.copy(readAt = it.readAt ?: "Local update") }
@@ -85,7 +100,7 @@ class FakeVendorNotificationsRepository(
         update(messageId) { it.copy(archivedAt = null) }
 
     override suspend fun effectivePreference(eventType: VendorNotificationPreferenceEventType): ApiResult<VendorNotificationPreference> =
-        ApiResult.Success(preference.copy(eventType = eventType))
+        ApiResult.Success(preference)
 
     override suspend fun savePreference(preference: VendorNotificationPreference): ApiResult<VendorNotificationPreference> {
         this.preference = preference

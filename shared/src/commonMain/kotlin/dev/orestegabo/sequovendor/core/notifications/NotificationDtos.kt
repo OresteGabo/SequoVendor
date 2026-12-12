@@ -13,7 +13,7 @@ internal const val SequoMerchantAppFamily = "SEQUO_MERCHANT"
 data class RegisterFcmTokenRequestDto(
     val deviceId: String,
     val fcmToken: String,
-    val appFamily: String = SequoMerchantAppFamily,
+    val appFamily: String,
     val platform: String,
     val appVersion: String? = null,
     val locale: String? = null,
@@ -50,6 +50,7 @@ data class NotificationMessageDto(
     val createdAt: String,
     val deliveries: List<NotificationDeliveryDto> = emptyList(),
     val smsSuppressedReason: String? = null,
+    val merchantId: String? = null,
 )
 
 @Serializable
@@ -65,10 +66,10 @@ data class NotificationDeliveryDto(
 
 @Serializable
 data class SaveNotificationPreferenceRequestDto(
-    val eventType: String = "ALL",
-    val pushEnabled: Boolean = true,
-    val inAppEnabled: Boolean = true,
-    val smsEnabled: Boolean = false,
+    val eventType: String,
+    val pushEnabled: Boolean,
+    val inAppEnabled: Boolean,
+    val smsEnabled: Boolean,
     val quietHoursStart: String? = null,
     val quietHoursEnd: String? = null,
 )
@@ -98,6 +99,8 @@ fun NotificationMessageDto.toDomain(): VendorNotification =
         readAt = readAt,
         archivedAt = archivedAt,
         createdAt = createdAt,
+        recipientUserId = recipientUserId,
+        merchantId = merchantId,
     )
 
 fun NotificationPreferenceDto.toDomain(): VendorNotificationPreference =

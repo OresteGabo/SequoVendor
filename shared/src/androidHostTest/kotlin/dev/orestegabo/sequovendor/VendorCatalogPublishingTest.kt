@@ -21,12 +21,17 @@ import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -34,6 +39,65 @@ class VendorCatalogPublishingTest {
     private val baseUrl = "https://catalog.sequoservice.test"
     private val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
     private val active = """{"id":"server-product","merchantId":"merchant-1","name":"Mango","priceCfa":750,"detail":"Fresh mango"}"""
+
+    @Test
+    fun merchantPolicyPreservesTheFloorOnToggleAndClearsItOnlyOnRequest(): Unit = runBlocking {
+        val savedWithFloor = active.dropLast(1) + ""","revision":4,"bargainingEnabled":true,"bargainFloorCfa":500}"""
+        val writes = mutableListOf<JsonObject>()
+        val engine = MockEngine { request ->
+            when (request.method) {
+                HttpMethod.Post -> {
+                    assertEquals("/api/merchant/catalog/products", request.url.encodedPath)
+                    val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                    assertEquals("merchant-1", body.getValue("merchantId").jsonPrimitive.content)
+                    assertTrue(body.getValue("bargainingEnabled").jsonPrimitive.boolean)
+                    assertEquals(500, body.getValue("bargainFloorCfa").jsonPrimitive.int)
+                    respond(savedWithFloor, HttpStatusCode.OK, jsonHeaders)
+                }
+                HttpMethod.Patch -> {
+                    assertEquals("/api/merchant/catalog/products/server-product", request.url.encodedPath)
+                    assertEquals("merchant-1", request.url.parameters["merchantId"])
+                    val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                    writes += body
+                    val floor = body["bargainFloorCfa"]?.jsonPrimitive?.int
+                    val revision = body.getValue("expectedRevision").jsonPrimitive.int + 1
+                    val policy = body["bargainingEnabled"]?.jsonPrimitive?.boolean ?: false
+                    val fields = ""","revision":$revision,"bargainingEnabled":$policy""" +
+                        if (floor != null) ""","bargainFloorCfa":$floor""" else ""
+                    respond(active.dropLast(1) + fields + "}", HttpStatusCode.OK, jsonHeaders)
+                }
+                else -> error("Unexpected catalog method")
+            }
+        }
+        createSequoVendorHttpClient(baseUrl, engine = engine).use { http ->
+            val api = CatalogApiClient(baseUrl, http)
+            val saved = api.createMerchantProduct("merchant-1", CatalogProduct(
+                "local-product-policy", "Mango", priceCfa = 750, bargainingEnabled = true, bargainFloorCfa = 500,
+            ))
+            assertEquals(500, saved.bargainFloorCfa)
+
+            val disabled = api.updateMerchantProduct(saved.copy(bargainingEnabled = false))
+            assertFalse(disabled.bargainingEnabled)
+            assertEquals(500, disabled.bargainFloorCfa)
+            assertEquals(4, writes[0].getValue("expectedRevision").jsonPrimitive.int)
+            assertFalse(writes[0].getValue("bargainingEnabled").jsonPrimitive.boolean)
+            assertTrue(writes[0].getValue("clearFields").jsonArray.none { it.jsonPrimitive.content == "bargainFloorCfa" })
+
+            val cleared = api.updateMerchantProduct(disabled.copy(bargainFloorCfa = null, bargainFloorCleared = true))
+            assertNull(cleared.bargainFloorCfa)
+            assertFalse(cleared.bargainFloorCleared)
+            assertEquals(5, writes[1].getValue("expectedRevision").jsonPrimitive.int)
+            assertNull(writes[1]["bargainFloorCfa"])
+            assertTrue(writes[1].getValue("clearFields").jsonArray.any { it.jsonPrimitive.content == "bargainFloorCfa" })
+
+            val olderDraft = Json.decodeFromString<CatalogProduct>(
+                """{"id":"server-product","merchantId":"merchant-1","name":"Mango","revision":6}""",
+            )
+            api.updateMerchantProduct(olderDraft)
+            assertNull(writes[2]["bargainFloorCfa"])
+            assertTrue(writes[2].getValue("clearFields").jsonArray.none { it.jsonPrimitive.content == "bargainFloorCfa" })
+        }
+    }
 
     @Test
     fun essentialsUseTheSharedCatalogWithoutCreatingSellerOffers() = runBlocking {
@@ -115,19 +179,24 @@ class VendorCatalogPublishingTest {
     }
 
     @Test
-    fun optionSaveCarriesStableIdsConstraintsAndAvailability() = runBlocking {
-        val json = """{"groups":[{"id":"side","name":"Side","minChoices":1,"options":[{"id":"plantain","name":"Plantain","priceDeltaCfa":500,"active":false}]}]}"""
+    fun optionSaveCarriesStableIdsReviewedRevisionAndExplicitGroupType() = runBlocking {
+        val json = """{"expectedRevision":9,"groups":[{"id":"side","name":"Side","type":"PREPARATION","minChoices":1,"options":[{"id":"plantain","name":"Plantain","priceDeltaCfa":500,"active":false}]}]}"""
         val engine = MockEngine { request ->
             assertEquals(HttpMethod.Put, request.method)
             assertEquals("/api/merchant/catalog/products/server-product/customizations", request.url.encodedPath)
             assertEquals("merchant-1", request.url.parameters["merchantId"])
             assertEquals(Json.parseToJsonElement(json), Json.parseToJsonElement((request.body as TextContent).text))
-            respond(Json.parseToJsonElement(json).jsonObject.getValue("groups").toString(), HttpStatusCode.OK, jsonHeaders)
+            respond(
+                Json.parseToJsonElement(json).jsonObject.getValue("groups").toString(), HttpStatusCode.OK,
+                headersOf(HttpHeaders.ContentType to listOf("application/json"), "X-Catalog-Revision" to listOf("10")),
+            )
         }
         createSequoVendorHttpClient(baseUrl, engine = engine).use { http ->
             val groups = listOf(CatalogFoodOptionGroup("side", "Side", required = true,
                 options = listOf(CatalogFoodOption("plantain", "Plantain", 500, false))))
-            assertEquals(groups, CatalogApiClient(baseUrl, http).saveOptions("merchant-1", "server-product", groups))
+            val saved = CatalogApiClient(baseUrl, http).saveOptions("merchant-1", "server-product", 9, groups)
+            assertEquals(groups, saved.groups)
+            assertEquals(10L, saved.revision)
         }
     }
 
@@ -138,7 +207,8 @@ class VendorCatalogPublishingTest {
             assertEquals("/api/merchant/catalog/products/server-product/photos/camera", request.url.encodedPath)
             assertEquals("merchant-1", request.url.parameters["merchantId"])
             assertEquals("fixture-device", request.url.parameters["deviceId"])
-            assertTrue(!request.url.parameters["capturedAt"].isNullOrBlank())
+            assertEquals("2026-11-09T12:00:00Z", request.url.parameters["capturedAt"])
+            assertEquals("4", request.url.parameters["expectedRevision"])
             assertEquals("Bearer vendor-fixture", request.headers[HttpHeaders.Authorization])
             val multipart = assertIs<MultiPartFormDataContent>(request.body)
             assertTrue(multipart.contentType.toString().startsWith("multipart/form-data;"))
@@ -152,7 +222,8 @@ class VendorCatalogPublishingTest {
         }
         createSequoVendorHttpClient(baseUrl, accessTokenProvider = { "vendor-fixture" }, engine = engine).use { http ->
             val product = CatalogApiClient(baseUrl, http).uploadCameraPhoto(
-                "merchant-1", CatalogProduct("server-product", "Mango"), byteArrayOf(1, 2), "fixture-device",
+                "merchant-1", CatalogProduct("server-product", "Mango", revision = 4), byteArrayOf(1, 2), "fixture-device",
+                Instant.parse("2026-11-09T12:00:00Z"),
             )
             assertEquals("/api/catalog/products/server-product/image", product.imageUrl)
             assertTrue(product.cameraVerified)
@@ -185,7 +256,9 @@ class VendorCatalogPublishingTest {
             )
             val failed = assertIs<ApiResult.Failure>(repository.saveProduct("merchant-1", draft))
             assertEquals(ApiFailureKind.ServerUnavailable, failed.error.kind)
-            assertTrue(assertIs<ApiResult.Success<*>>(repository.listProducts("merchant-1")).value == emptyList<CatalogProduct>())
+            val pending = assertIs<ApiResult.Success<List<CatalogProduct>>>(repository.listProducts("merchant-1")).value.single()
+            assertEquals(draft.name, pending.name)
+            assertTrue(pending.pendingCreate)
 
             val retried = repository.saveProduct("merchant-1", draft)
             assertIs<ApiResult.Success<dev.orestegabo.sequovendor.core.catalog.VendorCatalogDraftResult>>(retried)
@@ -204,6 +277,7 @@ class VendorCatalogPublishingTest {
             assertEquals("/api/merchant/catalog/products/server-product", request.url.encodedPath)
             assertEquals("merchant-1", request.url.parameters["merchantId"])
             val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+            assertEquals(7, body.getValue("expectedRevision").jsonPrimitive.int)
             val status = body.getValue("status").jsonPrimitive.content
             statuses += status
             val bargainingEnabled = body.getValue("bargainingEnabled").jsonPrimitive.boolean
@@ -213,7 +287,7 @@ class VendorCatalogPublishingTest {
         }
         createSequoVendorHttpClient(baseUrl, engine = engine).use { http ->
             val repository = NetworkVendorCatalogRepository(CatalogApiClient(baseUrl, http))
-            val edit = CatalogProduct("server-product", "Mango", detail = "Updated description")
+            val edit = CatalogProduct("server-product", "Mango", detail = "Updated description", revision = 7)
             assertIs<ApiResult.Success<*>>(repository.saveProduct("merchant-1", edit.copy(status = CatalogProductStatus.PAUSED)))
             val enabled = assertIs<ApiResult.Success<dev.orestegabo.sequovendor.core.catalog.VendorCatalogDraftResult>>(
                 repository.saveProduct("merchant-1", edit.copy(bargainingEnabled = true))

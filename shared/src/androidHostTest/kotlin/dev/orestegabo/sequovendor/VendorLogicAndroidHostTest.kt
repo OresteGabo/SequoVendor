@@ -26,6 +26,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -53,7 +54,7 @@ class VendorLogicAndroidHostTest {
         assertEquals(VendorOrderAction.Accept, MerchantSubOrderStatus.MERCHANT_PENDING.primaryVendorAction())
         assertEquals(VendorOrderAction.StartPreparation, MerchantSubOrderStatus.ACCEPTED.primaryVendorAction())
         assertEquals(VendorOrderAction.MarkPacked, MerchantSubOrderStatus.PREPARING.primaryVendorAction())
-        assertEquals(VendorOrderAction.Handoff, MerchantSubOrderStatus.PACKED_READY.primaryVendorAction())
+        assertNull(MerchantSubOrderStatus.PACKED_READY.primaryVendorAction())
         assertNull(MerchantSubOrderStatus.HANDED_TO_COURIER.primaryVendorAction())
         assertNull(MerchantSubOrderStatus.REJECTED.primaryVendorAction())
         assertNull(MerchantSubOrderStatus.CANCELLED.primaryVendorAction())
@@ -76,6 +77,7 @@ class VendorLogicAndroidHostTest {
         assertEquals(429, failure.statusCode)
         assertEquals(12_000, failure.retryAfterMillis)
         assertEquals(failure.kind.userMessage, failure.userMessage)
+        assertEquals(ApiFailureKind.NetworkUnavailable, IOException("Connection closed").toApiFailure().kind)
         assertEquals(30_000, retryAfterDelayMillis("30"))
         assertEquals(0, retryAfterDelayMillis("-4"))
         assertNull(retryAfterDelayMillis("not-seconds"))

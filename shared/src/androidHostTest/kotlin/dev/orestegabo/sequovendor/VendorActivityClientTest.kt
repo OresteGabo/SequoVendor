@@ -2,10 +2,16 @@ package dev.orestegabo.sequovendor
 
 import dev.orestegabo.sequovendor.core.activity.MerchantActivityApiClient
 import dev.orestegabo.sequovendor.core.activity.MerchantActivitySnapshot
+import dev.orestegabo.sequovendor.core.activity.MerchantReturnSnapshot
 import dev.orestegabo.sequovendor.core.activity.MerchantSettlementStage
 import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.core.network.ApiResult
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
+import dev.orestegabo.sequovendor.model.formatCfa
+import dev.orestegabo.sequovendor.ui.dashboard.payoutStageLabel
+import dev.orestegabo.sequovendor.ui.returns.custodyLabel
+import dev.orestegabo.sequovendor.ui.returns.eligibilityLabel
+import dev.orestegabo.sequovendor.ui.returns.payoutLabel
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
@@ -20,6 +26,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import sequovendor.shared.generated.resources.*
 
 class VendorActivityClientTest {
     private val baseUrl = "https://merchant-activity.sequo.test"
@@ -87,6 +94,41 @@ class VendorActivityClientTest {
     }
 
     @Test
+    fun payoutLabelRequiresExplicitTransferConfirmationInTheScopedApiResponse() = runBlocking<Unit> {
+        var transferStatus = "UNCONFIRMED"
+        val client = MerchantActivityApiClient(baseUrl, createSequoVendorHttpClient(baseUrl, engine = MockEngine { request ->
+            assertEquals("merchant-A", request.url.parameters["merchantId"])
+            val payload = when (request.url.encodedPath) {
+                "/api/merchant/sub-orders" -> "[$order]"
+                "/api/settlements/merchant-payouts" -> "[${payout("Paid").replace(
+                    "\"ledgerEntries\":[]", """"transferStatus":"$transferStatus","ledgerEntries":[],"adjustments":[
+                        {"id":"fixture-debit","direction":"Debit","amountCfa":50,"createdAt":"2026-11-10T09:00:00Z"}]""",
+                )}]"
+                else -> error("The financial activity view does not load returns separately.")
+            }
+            respond(payload, HttpStatusCode.OK, headers)
+        }))
+        try {
+            val recorded = assertIs<ApiResult.Success<MerchantActivitySnapshot>>(client.load("merchant-A", includeReturns = false))
+                .value.payouts.single()
+            assertEquals(Res.string.finance_payout_recorded_settled, payoutStageLabel(recorded))
+            assertEquals(1_700, recorded.merchantNetCfa)
+            assertEquals(50, recorded.adjustments?.single()?.amountCfa)
+            transferStatus = "CONFIRMED"
+            val confirmed = assertIs<ApiResult.Success<MerchantActivitySnapshot>>(client.load("merchant-A", includeReturns = false))
+                .value.payouts.single()
+            assertEquals(Res.string.finance_payout_confirmed, payoutStageLabel(confirmed))
+        } finally { client.close() }
+    }
+
+    @Test
+    fun activityMoneyUsesWholeCfaAndKeepsTheSignOnAdjustments() {
+        assertEquals("3 000 000 000 CFA", 3_000_000_000L.formatCfa())
+        assertEquals("-100 CFA", (-100L).formatCfa())
+        assertEquals("-9 223 372 036 854 775 808 CFA", Long.MIN_VALUE.formatCfa())
+    }
+
+    @Test
     fun nullableLegacyOrderAndReturnMetadataDoNotBecomeValidatedPayments() = runBlocking<Unit> {
         val legacyOrder = """{"id":"legacy-sub","subOrderCode":"legacy","orderId":"old-order","merchantId":"merchant-A","status":"CANCELLED","itemSubtotalCfa":0,"commissionRateBps":1500,"commissionCfa":0,"merchantNetCfa":0,"packageCount":0,"updatedAt":"2026-11-08T10:00:00Z"}"""
         val legacyReturn = """{"id":"legacy-return","orderId":"old-order","status":"RefundPending","requestedAt":"2026-11-08T10:00:00Z","refundInstructionState":"LEGACY_REVIEW_REQUIRED","refundPaymentStatus":"UNCONFIRMED","lines":[]}"""
@@ -104,7 +146,64 @@ class VendorActivityClientTest {
             assertNull(data.orders.single().deliveredAt)
             assertEquals("LEGACY_REVIEW_REQUIRED", data.returns.single().refundInstructionState)
             assertNull(data.returns.single().orderPaymentStatus)
+            assertEquals(Res.string.finance_unknown, data.returns.single().payoutLabel())
+            assertEquals(Res.string.finance_unknown, data.returns.single().eligibility.eligibilityLabel())
             assertTrue(data.payouts.isEmpty())
+        } finally { client.close() }
+    }
+
+    @Test
+    fun returnInboxReadsOnItsOwnAndUsesConfirmedCustodyPolicyAndHolds() = runBlocking<Unit> {
+        val scopedReturn = returnRecord.replace(
+            "\"lines\":[",
+            """"merchantId":"merchant-A","custodyState":"RECEIVED_BY_SEQUO","payoutEffect":"RETURN_HOLD",
+                "sellerAction":"NONE","inspectedAt":"2026-11-08T14:30:00Z","refundInstructedAt":"2026-11-08T15:00:00Z",
+                "eligibility":{"eligible":false,"code":"return_already_requested","returnWindowEndsAt":"2026-11-11T10:00:00Z"},
+                "lines":[""",
+        ).replace("\"quantity\":2", "\"quantity\":2,\"optionLabel\":\"Blue / small\"")
+        val client = MerchantActivityApiClient(baseUrl, createSequoVendorHttpClient(baseUrl, engine = MockEngine { request ->
+            assertEquals("merchant-A", request.url.parameters["merchantId"])
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/api/returns/merchant", request.url.encodedPath)
+            respond("[$scopedReturn]", HttpStatusCode.OK, headers)
+        }))
+        try {
+            val item = assertIs<ApiResult.Success<List<MerchantReturnSnapshot>>>(client.loadReturns("merchant-A")).value.single()
+            assertEquals("Blue / small", item.lines.single().optionLabel)
+            assertEquals("2026-11-08T14:30:00Z", item.inspectedAt)
+            assertEquals("2026-11-08T15:00:00Z", item.refundInstructedAt)
+            assertEquals("2026-11-11T10:00:00Z", item.eligibility?.returnWindowEndsAt)
+            assertEquals(Res.string.finance_return_received, item.custodyLabel())
+            assertEquals(Res.string.finance_return_received, item.copy(custodyState = null).custodyLabel())
+            assertEquals(Res.string.returns_already_requested, item.eligibility.eligibilityLabel())
+            assertEquals(Res.string.finance_return_hold, item.payoutLabel())
+            assertEquals(Res.string.returns_payout_both_holds, item.copy(payoutEffect = "BOTH_HOLDS").payoutLabel())
+            assertEquals(Res.string.returns_payout_no_record, item.copy(payoutEffect = "NO_PAYOUT_RECORD").payoutLabel())
+            assertEquals("NOT_SUBMITTED", item.refundPaymentStatus)
+        } finally { client.close() }
+    }
+
+    @Test
+    fun returnInboxRejectsMismatchedScopeAndSurfacesFailureUntilRetrySucceeds() = runBlocking<Unit> {
+        var status = HttpStatusCode.OK
+        var response = "[${returnRecord.replace("\"id\":\"return-1\"", "\"id\":\"return-1\",\"merchantId\":\"merchant-B\"")}]"
+        val client = MerchantActivityApiClient(baseUrl, createSequoVendorHttpClient(baseUrl, engine = MockEngine { request ->
+            assertEquals("/api/returns/merchant", request.url.encodedPath)
+            assertEquals("merchant-A", request.url.parameters["merchantId"])
+            respond(response, status, headers)
+        }))
+        try {
+            assertEquals(ApiFailureKind.PermissionDenied, assertIs<ApiResult.Failure>(client.loadReturns("merchant-A")).error.kind)
+            status = HttpStatusCode.Forbidden
+            response = "{}"
+            assertEquals(ApiFailureKind.PermissionDenied, assertIs<ApiResult.Failure>(client.loadReturns("merchant-A")).error.kind)
+            status = HttpStatusCode.ServiceUnavailable
+            assertEquals(ApiFailureKind.ServerUnavailable, assertIs<ApiResult.Failure>(client.loadReturns("merchant-A")).error.kind)
+            status = HttpStatusCode.OK
+            response = "[$returnRecord]"
+            val legacy = assertIs<ApiResult.Success<List<MerchantReturnSnapshot>>>(client.loadReturns("merchant-A")).value.single()
+            assertNull(legacy.merchantId)
+            assertEquals("R98-765-4Q4", legacy.displayReference)
         } finally { client.close() }
     }
 
@@ -124,6 +223,9 @@ class VendorActivityClientTest {
                     assertEquals(kind, assertIs<ApiResult.Failure>(client.load("merchant-A")).error.kind)
                 }
             }
+            failingPath = "/api/returns/merchant"
+            status = HttpStatusCode.ServiceUnavailable
+            assertIs<ApiResult.Success<MerchantActivitySnapshot>>(client.load("merchant-A", includeReturns = false))
             failingPath = "none"
             val recovered = assertIs<ApiResult.Success<MerchantActivitySnapshot>>(client.load("merchant-A")).value
             assertTrue(recovered.orders.isEmpty() && recovered.returns.isEmpty() && recovered.payouts.isEmpty())

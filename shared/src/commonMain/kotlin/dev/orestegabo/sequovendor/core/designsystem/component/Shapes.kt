@@ -1,11 +1,13 @@
 package dev.orestegabo.sequovendor.core.designsystem.component
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
 
 object SequoShapes {
-    val Small = SequoDesign.ControlShape
+    val Small = RoundedCornerShape(8.dp)
     val Card = SequoDesign.CardShape
     val NavContainer = SequoDesign.NavContainer
     val NavItem = SequoDesign.NavItem
-    val IconCapsule = SequoDesign.ControlShape
+    val IconCapsule = RoundedCornerShape(12.dp)
 }

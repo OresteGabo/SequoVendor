@@ -48,18 +48,22 @@ internal class FiniteVendorIncomingOrderAlert(
             return
         }
         val now = nowMillis()
+        val requestedEnd = if (now > Long.MAX_VALUE - duration) Long.MAX_VALUE else now + duration
         if (this.orderId == orderId) {
             if (deadlineMillis <= now) { stop(); return }
-            deadlineMillis = minOf(deadlineMillis, now + duration)
-            scheduleExpiry()
+            if (requestedEnd < deadlineMillis) {
+                deadlineMillis = requestedEnd
+                scheduleExpiry()
+            }
             return
         }
         stop()
         this.orderId = orderId
-        deadlineMillis = now + duration
+        deadlineMillis = requestedEnd
         try {
             playback.start()
-            scheduleExpiry()
+            if (nowMillis() >= deadlineMillis || !isForeground()) stop()
+            else scheduleExpiry()
         } catch (_: Exception) {
             // Audio availability must never block the real order queue or its actions.
             stop()

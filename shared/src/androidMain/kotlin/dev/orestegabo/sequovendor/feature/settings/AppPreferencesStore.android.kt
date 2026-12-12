@@ -1,6 +1,7 @@
 package dev.orestegabo.sequovendor.feature.settings
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -8,11 +9,14 @@ import androidx.compose.ui.platform.LocalContext
 @Composable
 actual fun rememberAppPreferencesStore(): AppPreferencesStore {
     val context = LocalContext.current.applicationContext
-    return remember(context) { AndroidAppPreferencesStore(context) }
+    return remember(context) {
+        AndroidAppPreferencesStore(context.getSharedPreferences("sequo_vendor_preferences", Context.MODE_PRIVATE))
+    }
 }
 
-private class AndroidAppPreferencesStore(context: Context) : AppPreferencesStore {
-    private val preferences = context.getSharedPreferences(PreferencesName, Context.MODE_PRIVATE)
+internal class AndroidAppPreferencesStore(
+    private val preferences: SharedPreferences,
+) : AppPreferencesStore {
 
     override suspend fun getLanguage(): AppLanguage? =
         preferences.getString(LanguageKey, null)?.let { value ->
@@ -33,7 +37,6 @@ private class AndroidAppPreferencesStore(context: Context) : AppPreferencesStore
     }
 
     private companion object {
-        const val PreferencesName = "sequo_vendor_preferences"
         const val LanguageKey = "language"
         const val ThemeKey = "theme"
     }

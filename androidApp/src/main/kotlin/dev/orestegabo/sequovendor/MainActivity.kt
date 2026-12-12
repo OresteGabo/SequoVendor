@@ -1,5 +1,7 @@
 package dev.orestegabo.sequovendor
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.util.Base64
 import android.util.Log
@@ -7,31 +9,42 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.core.view.WindowCompat
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.lifecycle.lifecycleScope
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.auth.api.signin.GoogleSignInStatusCodes
 import com.google.android.gms.common.api.ApiException
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import dev.orestegabo.sequovendor.core.auth.GoogleSignInFailureReason
 import dev.orestegabo.sequovendor.core.auth.GoogleSignInResult
+import dev.orestegabo.sequovendor.core.notifications.VendorPushBridge
+import dev.orestegabo.sequovendor.core.store.StorefrontPhotoSelection
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.security.SecureRandom
 import kotlin.coroutines.resume
 
 private const val GoogleSignInTag = "SequoVendorGoogleSignIn"
 
 class MainActivity : ComponentActivity() {
+    private lateinit var push: AndroidVendorPush
     private val credentialManager by lazy { CredentialManager.create(this) }
     private val secureRandom = SecureRandom()
     private var legacyGoogleSignInContinuation: CancellableContinuation<GoogleSignInResult>? = null
@@ -40,10 +53,23 @@ class MainActivity : ComponentActivity() {
     ) { result ->
         completeLegacyGoogleSignIn(result)
     }
+    private var storefrontPhotoContinuation: CancellableContinuation<Uri?>? = null
+    private val storefrontPhotoLauncher = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val continuation = storefrontPhotoContinuation
+        storefrontPhotoContinuation = null
+        if (continuation?.isActive == true) continuation.resume(uri)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        push = AndroidVendorPush(this)
+        push.captureTap(intent)
+        lifecycleScope.launch {
+            VendorPushBridge.sessionEligible.collect { eligible ->
+                if (eligible != null) push.updateSession(eligible)
+            }
+        }
 
         setContent {
             App(
@@ -55,7 +81,57 @@ class MainActivity : ComponentActivity() {
                         Log.w(GoogleSignInTag, "Could not clear Google credential state.", error)
                     }
                 },
+                onThemeChanged = { _, darkTheme ->
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !darkTheme
+                        isAppearanceLightNavigationBars = !darkTheme
+                    }
+                },
+                onStorefrontPhotoPick = ::pickStorefrontPhoto,
+                onRequestPushPermission = push::requestPermission,
             )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        push.captureTap(intent)
+        setIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        push.onResume()
+    }
+
+    override fun onPause() {
+        push.onPause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        push.onDestroy()
+        super.onDestroy()
+    }
+
+    private suspend fun pickStorefrontPhoto(): StorefrontPhotoSelection {
+        if (storefrontPhotoContinuation != null) return StorefrontPhotoSelection.Failed
+        return try {
+            val uri = suspendCancellableCoroutine<Uri?> { continuation ->
+                storefrontPhotoContinuation = continuation
+                try {
+                    storefrontPhotoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                } catch (failure: Exception) {
+                    storefrontPhotoContinuation = null
+                    continuation.resumeWith(Result.failure(failure))
+                }
+            } ?: return StorefrontPhotoSelection.Cancelled
+            val jpeg = withContext(Dispatchers.IO) { readStorefrontPhoto(contentResolver, uri) }
+            jpeg?.let { StorefrontPhotoSelection.Selected(it) } ?: StorefrontPhotoSelection.Failed
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            StorefrontPhotoSelection.Failed
         }
     }
 
@@ -99,12 +175,11 @@ class MainActivity : ComponentActivity() {
                 GoogleSignInResult.Failure(GoogleSignInFailureReason.Failed)
             }
         } catch (error: GetCredentialCancellationException) {
-            Log.e(GoogleSignInTag, "Credential Manager cancelled Google sign-in after account selection.", error)
             if (error.message?.contains("Account reauth failed", ignoreCase = true) == true) {
                 Log.w(GoogleSignInTag, "Retrying Google sign-in with Play Services fallback.")
                 signInWithLegacyGoogleClient()
             } else {
-                GoogleSignInResult.Failure(GoogleSignInFailureReason.Interrupted)
+                GoogleSignInResult.Cancelled
             }
         } catch (error: GoogleIdTokenParsingException) {
             Log.e(GoogleSignInTag, "Google returned an invalid ID token credential.", error)
@@ -115,7 +190,9 @@ class MainActivity : ComponentActivity() {
         } catch (error: IllegalArgumentException) {
             Log.e(GoogleSignInTag, "Google sign-in response was invalid.", error)
             GoogleSignInResult.Failure(GoogleSignInFailureReason.Failed)
-        } catch (error: Throwable) {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
             Log.e(GoogleSignInTag, "Unexpected Google sign-in failure.", error)
             GoogleSignInResult.Failure(GoogleSignInFailureReason.Failed)
         }
@@ -164,14 +241,12 @@ class MainActivity : ComponentActivity() {
         val account = try {
             GoogleSignIn.getSignedInAccountFromIntent(result.data).getResult(ApiException::class.java)
         } catch (error: ApiException) {
+            if (result.data == null || error.statusCode == GoogleSignInStatusCodes.SIGN_IN_CANCELLED) {
+                continuation.resume(GoogleSignInResult.Cancelled)
+                return
+            }
             Log.e(GoogleSignInTag, "Play Services Google sign-in failed with status ${error.statusCode}.", error)
-            continuation.resume(
-                if (result.data == null) {
-                    GoogleSignInResult.Cancelled
-                } else {
-                    GoogleSignInResult.Failure(GoogleSignInFailureReason.Failed)
-                },
-            )
+            continuation.resume(GoogleSignInResult.Failure(GoogleSignInFailureReason.Failed))
             return
         } catch (error: Throwable) {
             Log.e(GoogleSignInTag, "Play Services Google sign-in failed.", error)

@@ -1,6 +1,8 @@
 package dev.orestegabo.sequovendor.core.fulfillment
 
 import dev.orestegabo.sequovendor.core.network.ApiResult
+import dev.orestegabo.sequovendor.core.network.ApiFailure
+import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.model.DemoVendorData
 import dev.orestegabo.sequovendor.model.MerchantSlaInfo
 import dev.orestegabo.sequovendor.model.MerchantSubOrder
@@ -14,11 +16,12 @@ class FakeMerchantFulfillmentRepository(
     override suspend fun listSubOrders(
         merchantId: String,
         status: MerchantSubOrderStatus?,
+        history: Boolean,
     ): ApiResult<List<MerchantSubOrder>> =
         ApiResult.Success(
             orders
                 .filter { it.merchantId == null || it.merchantId == merchantId }
-                .filter { status == null || it.status == status },
+                .filter { order -> status?.let { order.status == it } ?: (history || !order.isMerchantHistory()) },
         )
 
     override suspend fun getSubOrder(
@@ -71,6 +74,9 @@ class FakeMerchantFulfillmentRepository(
             copy(status = MerchantSubOrderStatus.HANDED_TO_COURIER, handedToCourierAt = DemoInstant, updatedAt = DemoInstant)
         }
 
+    override suspend fun getHandoff(subOrderId: String, merchantId: String): ApiResult<MerchantHandoffSnapshot> =
+        ApiResult.Failure(ApiFailure(ApiFailureKind.NotFound))
+
     override suspend fun reject(
         subOrderId: String,
         merchantId: String,
@@ -79,6 +85,21 @@ class FakeMerchantFulfillmentRepository(
         updateOrder(subOrderId, merchantId) {
             copy(status = MerchantSubOrderStatus.REJECTED, rejectionReason = reason.trim(), updatedAt = DemoInstant)
         }
+
+    override suspend fun getCancellationEligibility(subOrderId: String, merchantId: String): ApiResult<MerchantCancellationEligibility> =
+        ApiResult.Success(MerchantCancellationEligibility(MerchantCancellationAction.NONE))
+
+    override suspend fun getCancellationHistory(
+        subOrderId: String,
+        merchantId: String,
+        idempotencyKey: String?,
+    ): ApiResult<List<MerchantCancellationOperation>> = ApiResult.Success(emptyList())
+
+    override suspend fun submitCancellation(attempt: MerchantCancellationAttempt): MerchantCancellationUpdate =
+        MerchantCancellationUpdate.Failed(ApiFailure(ApiFailureKind.NotFound))
+
+    override suspend fun checkCancellation(attempt: MerchantCancellationAttempt): MerchantCancellationUpdate =
+        MerchantCancellationUpdate.Failed(ApiFailure(ApiFailureKind.NotFound))
 
     private fun findOrder(subOrderId: String, merchantId: String): MerchantSubOrder =
         orders.first { it.id == subOrderId && (it.merchantId == null || it.merchantId == merchantId) }

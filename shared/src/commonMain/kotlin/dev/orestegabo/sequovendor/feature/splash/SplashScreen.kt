@@ -2,6 +2,7 @@ package dev.orestegabo.sequovendor.feature.splash
 
 import dev.orestegabo.sequo.design.sequoBrandWordmarkPainter
 import dev.orestegabo.sequo.design.sequoBrandSymbolPainter
+import dev.orestegabo.sequo.theme.SequoTheme
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -39,7 +40,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequovendor.core.designsystem.component.Package2
 import dev.orestegabo.sequovendor.feature.settings.appText
-import dev.orestegabo.sequovendor.theme.SequoVendorTheme
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.painterResource
 import sequovendor.shared.generated.resources.Res
@@ -289,7 +289,7 @@ private fun DrawScope.drawAngularFacet(
 @Preview(name = "Splash Light")
 @Composable
 fun SplashScreenLightPreview() {
-    SequoVendorTheme(darkTheme = false) {
+    SequoTheme(darkTheme = false) {
         SplashScreen()
     }
 }
@@ -297,7 +297,7 @@ fun SplashScreenLightPreview() {
 @Preview(name = "Splash Dark")
 @Composable
 fun SplashScreenDarkPreview() {
-    SequoVendorTheme(darkTheme = true) {
+    SequoTheme(darkTheme = true) {
         SplashScreen()
     }
 }

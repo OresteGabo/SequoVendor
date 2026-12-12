@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_push_channel">Alertes Sequo Vendor</string>
+    <string name="vendor_push_channel_description">Nouvelles alertes à consulter dans Sequo Vendor.</string>
+    <string name="vendor_push_title">Nouvelle alerte Sequo Vendor</string>
+    <string name="vendor_push_text">Ouvrez Sequo Vendor pour consulter vos alertes.</string>
+</resources>

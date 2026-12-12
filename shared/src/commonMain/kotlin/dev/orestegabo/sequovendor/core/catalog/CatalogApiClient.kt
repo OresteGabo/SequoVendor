@@ -2,28 +2,42 @@ package dev.orestegabo.sequovendor.core.catalog
 
 import dev.orestegabo.sequovendor.core.network.NetworkConfig
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
+import dev.orestegabo.sequovendor.core.network.bindMerchant
+import dev.orestegabo.sequovendor.model.CatalogCategory
 import dev.orestegabo.sequovendor.model.CatalogProduct
 import dev.orestegabo.sequovendor.model.CatalogFoodOptionGroup
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.accept
 import io.ktor.client.request.get
 import io.ktor.client.request.patch
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
+import io.ktor.utils.io.readRemaining
+import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
-import kotlin.time.Clock
+import kotlin.time.Instant
+
+internal const val MaxCatalogCameraPhotoBytes = 8 * 1024 * 1024
 
 class CatalogApiClient(
     private val baseUrl: String = NetworkConfig.BaseUrl,
     private val httpClient: HttpClient = createSequoVendorHttpClient(baseUrl),
 ) {
+    suspend fun categories(): List<CatalogCategory> =
+        httpClient.get(NetworkConfig.apiUrl("catalog/categories", baseUrl)).body()
+
     suspend fun essentialProducts(): List<CatalogProductReference> =
         httpClient.get(NetworkConfig.apiUrl("catalog/product-references/essentials", baseUrl)).body()
 
@@ -32,40 +46,77 @@ class CatalogApiClient(
             parameter("q", query); parameter("limit", 6)
         }.body()
 
-    suspend fun listMerchantProducts(
-        merchantId: String,
-        includeArchived: Boolean = true,
-    ): List<CatalogProduct> =
-        httpClient.get(NetworkConfig.apiUrl("catalog/products", baseUrl)) {
+    suspend fun listMerchantProducts(merchantId: String): List<CatalogProduct> {
+        val products = httpClient.get(NetworkConfig.apiUrl("merchant/catalog/products", baseUrl)) {
             parameter("merchantId", merchantId)
-            parameter("includeArchived", includeArchived)
         }.body<List<CatalogProductDto>>()
-            .map { it.toDomain() }
-            .filter { it.merchantId == merchantId }
+        check(products.all { it.merchantId == merchantId }) { "Catalog response is outside the active workspace." }
+        return products.map { it.toDomain() }
+    }
 
     suspend fun createMerchantProduct(
         merchantId: String,
         product: CatalogProduct,
-    ): CatalogProduct =
+    ): CatalogProduct = createMerchantProduct(product.toManageCatalogProductRequest(merchantId))
+
+    internal suspend fun createMerchantProduct(request: ManageCatalogProductRequest): CatalogProduct =
         httpClient.post(NetworkConfig.apiUrl("merchant/catalog/products", baseUrl)) {
-            setBody(product.toManageCatalogProductRequest(merchantId))
+            bindMerchant(request.merchantId)
+            setBody(request)
         }.body<CatalogProductDto>()
             .toDomain()
 
     suspend fun updateMerchantProduct(product: CatalogProduct, merchantId: String? = product.merchantId): CatalogProduct =
-        httpClient.patch(NetworkConfig.apiUrl("merchant/catalog/products/${product.id}", baseUrl)) {
+        patchMerchantProduct(product.id, merchantId, product.toPatchCatalogProductRequest())
+
+    internal suspend fun setProductAvailability(
+        merchantId: String,
+        productId: String,
+        expectedRevision: Long,
+        outOfStock: Boolean,
+    ): CatalogProduct = patchMerchantProduct(
+        productId,
+        merchantId,
+        PatchCatalogProductRequest(expectedRevision = expectedRevision, outOfStock = outOfStock),
+    )
+
+    internal suspend fun patchMerchantProduct(
+        productId: String,
+        merchantId: String?,
+        request: PatchCatalogProductRequest,
+    ): CatalogProduct =
+        httpClient.patch(NetworkConfig.apiUrl("merchant/catalog/products/$productId", baseUrl)) {
             parameter("merchantId", merchantId)
-            setBody(product.toPatchCatalogProductRequest())
+            setBody(request)
         }.body<CatalogProductDto>()
             .toDomain()
 
-    suspend fun saveOptions(merchantId: String, productId: String, groups: List<CatalogFoodOptionGroup>): List<CatalogFoodOptionGroup> =
-        httpClient.put(NetworkConfig.apiUrl("merchant/catalog/products/$productId/customizations", baseUrl)) {
+    internal suspend fun saveOptions(
+        merchantId: String,
+        productId: String,
+        reviewedRevision: Long,
+        groups: List<CatalogFoodOptionGroup>,
+    ): CatalogSavedOptions {
+        val response = httpClient.put(NetworkConfig.apiUrl("merchant/catalog/products/$productId/customizations", baseUrl)) {
             parameter("merchantId", merchantId)
-            setBody(groups.toOptionsRequest())
-        }.body<List<CatalogOptionGroupDto>>().map { it.toDomain() }
+            setBody(groups.toOptionsRequest(reviewedRevision))
+        }
+        val saved = response.body<List<CatalogOptionGroupDto>>().map { it.toDomain() }
+        check(saved.all { group -> group.id.isNotBlank() && group.options.all { it.id.isNotBlank() } }) {
+            "Saved selling options are missing their selection identifiers."
+        }
+        return CatalogSavedOptions(saved, response.headers["X-Catalog-Revision"]?.toLongOrNull())
+    }
 
-    suspend fun uploadCameraPhoto(merchantId: String, product: CatalogProduct, jpeg: ByteArray, deviceId: String): CatalogProduct {
+    suspend fun uploadCameraPhoto(
+        merchantId: String,
+        product: CatalogProduct,
+        jpeg: ByteArray,
+        deviceId: String,
+        capturedAt: Instant,
+        expectedRevision: Long? = product.revision,
+    ): CatalogProduct {
+        require(jpeg.size in 1..MaxCatalogCameraPhotoBytes)
         val multipart = MultiPartFormDataContent(formData {
             append("file", jpeg, Headers.build {
                 append(HttpHeaders.ContentType, "image/jpeg")
@@ -75,32 +126,88 @@ class CatalogApiClient(
         return httpClient.post(NetworkConfig.apiUrl("merchant/catalog/products/${product.id}/photos/camera", baseUrl)) {
             parameter("merchantId", merchantId)
             parameter("deviceId", deviceId)
-            parameter("capturedAt", Clock.System.now().toString())
+            parameter("capturedAt", capturedAt.toString())
+            parameter("expectedRevision", expectedRevision)
+            timeout { requestTimeoutMillis = 120_000L }
             contentType(multipart.contentType)
             setBody(multipart)
         }.body<CatalogProductDto>().toDomain()
     }
 
-    suspend fun attachGenericPhoto(merchantId: String, product: CatalogProduct): CatalogProduct {
-        val status = httpClient.post(NetworkConfig.apiUrl("merchant/catalog/products/${product.id}/photos", baseUrl)) {
-            setBody(GenericPhotoRequest(merchantId, "GenericCatalogReference", "standard"))
-        }.body<GenericPhotoResponse>()
-        return product.copy(imageUrl = status.publicUrl, cameraVerified = false)
+    suspend fun confirmedPhoto(merchantId: String, productId: String): ByteArray =
+        httpClient.prepareGet(NetworkConfig.apiUrl("merchant/catalog/products/$productId/image", baseUrl)) {
+            parameter("merchantId", merchantId)
+            accept(ContentType.Image.JPEG)
+        }.execute { response ->
+            val bytes = response.bodyAsChannel().readRemaining(MaxCatalogCameraPhotoBytes.toLong() + 1).readByteArray()
+            check(bytes.size in 1..MaxCatalogCameraPhotoBytes) { "Invalid confirmed catalog photo length." }
+            bytes
+        }
+
+    internal suspend fun gallery(merchantId: String, productId: String): CatalogProductGallery =
+        httpClient.get(NetworkConfig.apiUrl("merchant/catalog/products/$productId/gallery", baseUrl)) {
+            parameter("merchantId", merchantId)
+        }.body<CatalogProductGallery>().requireProduct(productId)
+
+    internal suspend fun updateGallery(
+        merchantId: String,
+        productId: String,
+        expectedRevision: Long,
+        imageIds: List<String>,
+        coverId: String?,
+    ): CatalogProductGallery =
+        httpClient.put(NetworkConfig.apiUrl("merchant/catalog/products/$productId/gallery", baseUrl)) {
+            parameter("merchantId", merchantId)
+            setBody(CatalogGalleryRequest(expectedRevision, imageIds, coverId))
+        }.body<CatalogProductGallery>().requireProduct(productId)
+
+    internal suspend fun selectGalleryReference(
+        merchantId: String,
+        productId: String,
+        expectedRevision: Long,
+        catalogImageId: String,
+    ): CatalogProductGallery {
+        httpClient.post(NetworkConfig.apiUrl("merchant/catalog/products/$productId/photos", baseUrl)) {
+            bindMerchant(merchantId)
+            setBody(GenericPhotoRequest(merchantId, catalogImageId, expectedRevision, "GenericCatalogReference"))
+        }
+        return gallery(merchantId, productId)
     }
 
-    suspend fun activateMerchantProduct(productId: String): CatalogProduct =
-        httpClient.post(NetworkConfig.apiUrl("merchant/catalog/products/$productId/activate", baseUrl))
-            .body<CatalogProductDto>()
-            .toDomain()
+    suspend fun activateMerchantProduct(
+        productId: String,
+        merchantId: String? = null,
+        expectedRevision: Long? = null,
+    ): CatalogProduct = setProductPublication(productId, "activate", merchantId, expectedRevision)
 
-    suspend fun deactivateMerchantProduct(productId: String): CatalogProduct =
-        httpClient.post(NetworkConfig.apiUrl("merchant/catalog/products/$productId/deactivate", baseUrl))
-            .body<CatalogProductDto>()
-            .toDomain()
+    suspend fun deactivateMerchantProduct(
+        productId: String,
+        merchantId: String? = null,
+        expectedRevision: Long? = null,
+    ): CatalogProduct = setProductPublication(productId, "deactivate", merchantId, expectedRevision)
+
+    private suspend fun setProductPublication(
+        productId: String,
+        action: String,
+        merchantId: String?,
+        expectedRevision: Long?,
+    ): CatalogProduct = httpClient.post(NetworkConfig.apiUrl("merchant/catalog/products/$productId/$action", baseUrl)) {
+        parameter("merchantId", merchantId)
+        parameter("expectedRevision", expectedRevision)
+    }.body<CatalogProductDto>().toDomain()
+}
+
+private fun CatalogProductGallery.requireProduct(productId: String): CatalogProductGallery = apply {
+    check(this.productId == productId) { "Gallery response is for a different product." }
 }
 
 @Serializable
-private data class GenericPhotoRequest(val merchantId: String, val source: String, val catalogImageId: String)
+private data class CatalogGalleryRequest(val expectedRevision: Long, val imageIds: List<String>, val coverId: String?)
 
 @Serializable
-private data class GenericPhotoResponse(val publicUrl: String)
+private data class GenericPhotoRequest(
+    val merchantId: String,
+    val catalogImageId: String,
+    val expectedRevision: Long,
+    val source: String,
+)

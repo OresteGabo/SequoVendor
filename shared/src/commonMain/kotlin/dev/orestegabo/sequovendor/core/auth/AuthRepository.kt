@@ -1,7 +1,13 @@
 package dev.orestegabo.sequovendor.core.auth
 
+import dev.orestegabo.sequovendor.core.network.SequoVendorApiException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+internal data class VerifiedVendorSession(val user: CurrentUser, val accessToken: String)
 
 class AuthRepository(
     private val authApiClient: AuthApiClient,
@@ -30,6 +36,12 @@ class AuthRepository(
         response.session
     }
 
+    suspend fun appleSignInChallenge(): AppleSignInChallenge = authApiClient.appleSignInChallenge()
+
+    suspend fun loginWithApple(idToken: String, challengeId: String): AuthSession = sessionMutex.withLock {
+        authApiClient.loginWithApple(idToken, challengeId).session.also { saveSession(it) }
+    }
+
     suspend fun signUpWithEmail(email: String, password: String, name: String?): AuthSession = sessionMutex.withLock {
         val response = authApiClient.signUpWithEmail(email = email, password = password, name = name)
         saveSession(response.session)
@@ -55,33 +67,81 @@ class AuthRepository(
     suspend fun loginWithDevelopmentAccount(accountKey: String): CurrentUser = sessionMutex.withLock {
         val response = authApiClient.developmentSession(accountKey)
         val verified = authApiClient.currentUser(response.accessToken)
-        if (verified.id != response.user.id || verified.authorizedMerchantIds().isEmpty())
+        val isApplicant = verified.roles == setOf("CUSTOMER") && verified.merchantScopeIds.isEmpty() &&
+            verified.merchantMemberships.isNullOrEmpty()
+        if (verified.id != response.user.id || !verified.isActiveAccount() ||
+            (verified.authorizedMerchantIds().isEmpty() && !isApplicant)
+        ) {
             throw AuthApiException(403, AuthUserMessage.MerchantRoleRequired)
+        }
         val session = AuthSession(response.accessToken, response.refreshToken, response.expiresIn)
         saveSession(session)
         sessionStore.saveRememberedUser(verified)
         verified
     }
 
-    suspend fun currentUser(): CurrentUser? {
-        val session = sessionStore.get() ?: return null
-        return authApiClient.currentUser(session.accessToken)
-    }
+    suspend fun currentUser(): CurrentUser? = restoreSavedSession()
 
     suspend fun restoreSavedSession(): CurrentUser? = sessionMutex.withLock {
-        val session = sessionStore.get() ?: return@withLock null
+        restoreStoredSession()?.user
+    }
 
-        runCatching {
-            authApiClient.currentUser(session.accessToken)
-        }.getOrElse { firstError ->
-            if ((firstError as? AuthApiException)?.statusCode != 401) throw firstError
+    internal suspend fun restoreWorkspaceSession(expectedUserId: String): VerifiedVendorSession? = sessionMutex.withLock {
+        restoreStoredSession(expectedUserId)
+    }
 
-            val refreshedSession = authApiClient.refreshSession(session.refreshToken)
-            saveSession(refreshedSession)
-            authApiClient.currentUser(refreshedSession.accessToken)
-        }.also { user ->
-            sessionStore.saveRememberedUser(user)
+    internal suspend fun vendorApplication(expectedUserId: String): VendorApplicationStatus? =
+        withApplicantSession(expectedUserId, authApiClient::vendorApplication)
+
+    internal suspend fun submitVendorApplication(
+        expectedUserId: String,
+        draft: VendorApplicationDraft,
+    ): VendorApplicationStatus? = withApplicantSession(expectedUserId) { accessToken ->
+        authApiClient.submitVendorApplication(accessToken, draft)
+    }
+
+    private suspend fun withApplicantSession(
+        expectedUserId: String,
+        request: suspend (String) -> VendorApplicationStatus,
+    ): VendorApplicationStatus? = sessionMutex.withLock {
+        if (sessionStore.getRememberedUser()?.id != expectedUserId) return@withLock null
+        val saved = sessionStore.get() ?: return@withLock null
+        try {
+            request(saved.accessToken)
+        } catch (failure: SequoVendorApiException) {
+            if (failure.statusCode != 401) throw failure
+            val verified = restoreStoredSession(expectedUserId) ?: return@withLock null
+            request(verified.accessToken)
         }
+    }
+
+    private suspend fun restoreStoredSession(expectedUserId: String? = null): VerifiedVendorSession? {
+        var session = sessionStore.get() ?: return null
+        val rememberedUserId = sessionStore.getRememberedUser()?.id
+        if (expectedUserId != null && rememberedUserId != expectedUserId) return null
+
+        val user = try {
+            try {
+                authApiClient.currentUser(session.accessToken)
+            } catch (failure: AuthApiException) {
+                if (failure.statusCode != 401) throw failure
+
+                session = authApiClient.refreshSession(session.refreshToken)
+                saveSession(session)
+                authApiClient.currentUser(session.accessToken)
+            }
+        } catch (failure: AuthApiException) {
+            if (failure.statusCode !in setOf(401, 403, 404)) throw failure
+            clearStoredCredentials()
+            return null
+        }
+
+        if (!user.isActiveAccount() || (rememberedUserId != null && user.id != rememberedUserId)) {
+            clearStoredCredentials()
+            return null
+        }
+        sessionStore.saveRememberedUser(user)
+        return VerifiedVendorSession(user, session.accessToken)
     }
 
     suspend fun getRememberedUser(): CurrentUser? =
@@ -105,21 +165,44 @@ class AuthRepository(
     suspend fun unlockCachedSession(promptConfig: BiometricPromptConfig = BiometricPromptConfig()): SecureSessionUnlockResult =
         secureSessionCache.unlockCachedSession(promptConfig)
 
-    suspend fun logout() = sessionMutex.withLock {
-        sessionStore.get()?.let { session ->
-            runCatching { authApiClient.logout(session.refreshToken) }
+    suspend fun clearLocalSession(): AuthSession? = sessionMutex.withLock {
+        try {
+            sessionStore.get()
+        } finally {
+            clearStoredCredentials()
         }
-        sessionStore.clear()
-        secureSessionCache.clearSession()
+    }
+
+    suspend fun revokeSession(session: AuthSession) {
+        try {
+            authApiClient.logout(session.refreshToken)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The local session has already been cleared.
+        }
+    }
+
+    suspend fun logout() {
+        clearLocalSession()?.let { revokeSession(it) }
     }
 
     fun close() {
         authApiClient.close()
     }
 
-    private suspend fun saveSession(session: AuthSession) {
+    // A successful rotation has already consumed the previous refresh token.
+    private suspend fun saveSession(session: AuthSession) = withContext(NonCancellable) {
         sessionStore.save(session)
         secureSessionCache.cache(session)
+    }
+
+    private suspend fun clearStoredCredentials() = withContext(NonCancellable) {
+        try {
+            sessionStore.clear()
+        } finally {
+            secureSessionCache.clearSession()
+        }
     }
 }
 
