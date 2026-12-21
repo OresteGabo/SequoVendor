@@ -1,0 +1,8 @@
+<resources>
+    <string name="vendor_welcome_shop_title">Ouvrez votre boutique</string>
+    <string name="vendor_welcome_shop_detail">Présentez votre boutique et indiquez où retirer les commandes. Enregistrez votre candidature et reprenez-la quand vous voulez.</string>
+    <string name="vendor_welcome_catalog_title">Créez votre catalogue</string>
+    <string name="vendor_welcome_catalog_detail">Après la validation de votre boutique, ajoutez vos produits, leurs photos et leurs prix, ainsi que les tailles ou coloris disponibles.</string>
+    <string name="vendor_welcome_orders_title">Préparez vos commandes</string>
+    <string name="vendor_welcome_orders_detail">Consultez les nouvelles commandes, emballez les articles et indiquez quand la commande est prête à être retirée.</string>
+</resources>

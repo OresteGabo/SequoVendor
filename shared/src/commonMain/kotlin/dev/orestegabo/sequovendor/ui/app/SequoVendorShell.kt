@@ -25,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -79,7 +80,10 @@ import dev.orestegabo.sequovendor.ui.store.StorefrontEditorState
 import dev.orestegabo.sequovendor.ui.store.StorefrontProfileDialog
 import dev.orestegabo.sequovendor.core.auth.AuthUserMessage
 import dev.orestegabo.sequovendor.core.auth.CurrentUser
+import dev.orestegabo.sequovendor.core.auth.VendorAccessRestore
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationCorrection
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraft
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraftStore
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationState
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationStatus
 import dev.orestegabo.sequovendor.core.auth.GoogleSignInFailureReason
@@ -260,7 +264,7 @@ import sequovendor.shared.generated.resources.auth_merchant_required
 import sequovendor.shared.generated.resources.auth_account_inactive
 import sequovendor.shared.generated.resources.error_session_detail
 import sequovendor.shared.generated.resources.vendor_demo_notice
-import sequovendor.shared.generated.resources.auth_not_ready
+import sequovendor.shared.generated.resources.vendor_application_changed
 import sequovendor.shared.generated.resources.onboarding_contact_required
 import sequovendor.shared.generated.resources.onboarding_invalid_application
 import sequovendor.shared.generated.resources.onboarding_request_failed
@@ -297,10 +301,8 @@ internal fun SequoVendorShell(
     }
     DisposableEffect(authRepository) { onDispose { authRepository.close() } }
     val authScope = rememberCoroutineScope()
-    val notReadyMessage = appText(Res.string.auth_not_ready)
     val unavailableMessage = appText(Res.string.auth_error_unavailable)
     val sessionExpiredMessage by rememberUpdatedState(appText(Res.string.error_session_detail))
-    val onboardingSessionMessage by rememberUpdatedState(appText(Res.string.onboarding_session_changed))
     val inactiveAccountMessage = appText(Res.string.auth_account_inactive)
     val merchantRequiredMessage = appText(Res.string.auth_merchant_required)
     val authError = { error: Throwable -> userFacingAuthError(error, unavailableMessage, language) }
@@ -317,7 +319,9 @@ internal fun SequoVendorShell(
     var accessCheckFailure by remember { mutableStateOf<String?>(null) }
     var application by remember { mutableStateOf<VendorApplicationStatus?>(null) }
     var applicationFailure by remember { mutableStateOf<StringResource?>(null) }
+    var rejectedCorrectionKey by remember { mutableStateOf<String?>(null) }
     var submittingApplication by remember { mutableStateOf(false) }
+    var applicantReconnect by rememberSaveable { mutableStateOf<ApplicantReconnect?>(null) }
     var authNotice by remember { mutableStateOf<String?>(null) }
     var authActionInProgress by remember { mutableStateOf(false) }
     var googleSignInInProgress by remember { mutableStateOf(false) }
@@ -345,6 +349,13 @@ internal fun SequoVendorShell(
         accessCheckFailure = null
         application = null
         applicationFailure = null
+        rejectedCorrectionKey = null
+    }
+
+    fun showApplicantReconnect(approvalConfirmed: Boolean) {
+        hideAccess()
+        authNotice = null
+        applicantReconnect = if (approvalConfirmed) ApplicantReconnect.ApprovedShop else ApplicantReconnect.Application
     }
 
     fun rememberVerifiedUser(user: CurrentUser?) {
@@ -386,6 +397,7 @@ internal fun SequoVendorShell(
         }
         launchAuthAction {
             checkingAccess = true
+            applicantReconnect = null
             hideAccess()
             showLocalTestAccounts = false
             try {
@@ -435,44 +447,73 @@ internal fun SequoVendorShell(
             workspaceGeneration = ++workspaceGeneration,
         )
         VendorPushBridge.setSessionEligible(true)
+        authScope.launch {
+            try {
+                VendorApplicationDraftStore(catalogDraftStore, user.id, NetworkConfig.BaseUrl).clearAfterSubmission()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Storage cleanup must not prevent a verified shop from opening.
+            }
+        }
     }
 
-    suspend fun updateApplication(user: CurrentUser, draft: VendorApplicationDraft? = null) {
+    suspend fun updateApplication(
+        user: CurrentUser,
+        draft: VendorApplicationDraft? = null,
+        correction: VendorApplicationCorrection? = null,
+    ) {
         applicationFailure = null
+        if (correction != null) rejectedCorrectionKey = null
         try {
-            val status = if (draft == null) authRepository.vendorApplication(user.id)
-            else authRepository.submitVendorApplication(user.id, draft)
+            val status = when {
+                draft == null -> authRepository.vendorApplication(user.id)
+                correction == null -> authRepository.submitVendorApplication(user.id, draft)
+                else -> authRepository.resubmitVendorApplication(user.id, draft, correction)
+            }
             if (accessUser?.id != user.id) return
             if (status == null) {
-                hideAccess()
-                authNotice = onboardingSessionMessage
+                showApplicantReconnect(approvalConfirmed = application?.state == VendorApplicationState.APPROVED)
             } else {
                 application = status
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            if (accessUser?.id == user.id) applicationFailure = vendorApplicationFailure(failure)
+            if (accessUser?.id == user.id) {
+                applicationFailure = vendorApplicationFailure(failure)
+                if (correction != null && failure.toApiFailure().statusCode == 400) {
+                    rejectedCorrectionKey = correction.idempotencyKey
+                }
+            }
         }
     }
 
     suspend fun verifySavedAccess(selection: String? = null) {
         val wasOnboarding = accessUser?.authorizedMerchantIds()?.isEmpty() == true
+        val approvalConfirmed = application?.state == VendorApplicationState.APPROVED
         checkingAccess = true
         try {
-            val hadSession = authRepository.getSavedSession() != null
-            val user = authRepository.restoreSavedSession()
+            val restored = authRepository.restoreVendorAccess()
             accessCheckFailure = null
-            if (user != null) {
-                openMerchantWorkspace(user, selection)
-                if (accessUser?.id == user.id && user.authorizedMerchantIds().isEmpty()) updateApplication(user)
-            } else {
-                VendorPushBridge.setSessionEligible(false)
-                rememberVerifiedUser(authRepository.getRememberedUser())
-                accessUser = null
-                application = null
-                applicationFailure = null
-                if (hadSession) authNotice = if (wasOnboarding) onboardingSessionMessage else sessionExpiredMessage
+            when (restored) {
+                VendorAccessRestore.NoSession -> {
+                    if (wasOnboarding) showApplicantReconnect(approvalConfirmed) else hideAccess()
+                }
+                is VendorAccessRestore.ReauthenticationRequired -> {
+                    if (restored.wasApplicant || wasOnboarding) {
+                        showApplicantReconnect(approvalConfirmed)
+                    } else {
+                        hideAccess()
+                        authNotice = sessionExpiredMessage
+                    }
+                }
+                is VendorAccessRestore.Verified -> {
+                    applicantReconnect = null
+                    val (user, token) = restored.session
+                    openMerchantWorkspace(user, selection, token)
+                    if (accessUser?.id == user.id && user.authorizedMerchantIds().isEmpty()) updateApplication(user)
+                }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -488,6 +529,22 @@ internal fun SequoVendorShell(
     if (session == null) {
         val applicant = accessUser?.takeIf { it.authorizedMerchantIds().isEmpty() }
         if (applicant != null) {
+            val lifecycleOwner = LocalLifecycleOwner.current
+            val refreshApplicantOnResume by rememberUpdatedState {
+                if (!checkingAccess && !submittingApplication) launchAuthAction { verifySavedAccess() }
+            }
+            DisposableEffect(lifecycleOwner, applicant.id) {
+                var readyToRefresh = !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_PAUSE) readyToRefresh = true
+                    if (event == Lifecycle.Event.ON_RESUME && readyToRefresh) {
+                        readyToRefresh = false
+                        refreshApplicantOnResume()
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
             VendorOnboardingContent(
                 user = applicant,
                 application = application,
@@ -495,17 +552,27 @@ internal fun SequoVendorShell(
                 isSubmitting = submittingApplication,
                 failure = accessCheckFailure ?: applicationFailure?.let { appText(it, language) },
                 onRefresh = { launchAuthAction { verifySavedAccess() } },
-                onSubmit = { draft ->
+                onSubmit = { draft, correction ->
                     launchAuthAction {
                         submittingApplication = true
                         try {
-                            updateApplication(applicant, draft)
+                            updateApplication(applicant, draft, correction)
                         } finally {
                             submittingApplication = false
                         }
                     }
                 },
                 onAccountChange = ::signOutCurrentWorkspace,
+                onSignInAgain = {
+                    launchAuthAction {
+                        try {
+                            clearStoredAccount()
+                        } finally {
+                            showApplicantReconnect(approvalConfirmed = true)
+                        }
+                    }
+                },
+                rejectedCorrectionKey = rejectedCorrectionKey,
             )
             return
         }
@@ -521,47 +588,14 @@ internal fun SequoVendorShell(
             )
             return
         }
-        val unavailableProvider = { if (!authActionInProgress) authNotice = notReadyMessage }
         AuthScreen(
             language = language,
             onLanguageChange = {
                 authNotice = null
                 onLanguageChange(it)
             },
-            testAccountsAvailable = authRepository::testAccountsAvailable,
-            onTestAccountLogin = { username, password ->
-                check(!authActionInProgress)
-                authActionInProgress = true
-                try {
-                    clearStoredAccount()
-                    hideAccess()
-                    authRepository.loginWithTestAccount(username, password)
-                    verifySavedAccess()
-                } finally {
-                    authActionInProgress = false
-                }
-            },
-            emailAuthInProgress = authActionInProgress && !googleSignInInProgress && !appleSignInInProgress,
-            googleSignInInProgress = googleSignInInProgress,
-            appleSignInInProgress = appleSignInInProgress,
-            rememberedUser = rememberedUser,
-            onContinueRememberedUser = { launchAuthAction { verifySavedAccess() } },
-            onEmailLogin = { email, password ->
-                launchAuthAction {
-                    clearStoredAccount()
-                    hideAccess()
-                    authRepository.loginWithEmail(email, password)
-                    verifySavedAccess()
-                }
-            },
-            onEmailSignUp = { email, password, name ->
-                launchAuthAction {
-                    clearStoredAccount()
-                    hideAccess()
-                    authRepository.signUpWithEmail(email, password, name)
-                    verifySavedAccess()
-                }
-            },
+            busy = authActionInProgress,
+            signingIn = googleSignInInProgress || appleSignInInProgress,
             onGoogleLogin = {
                 launchAuthAction {
                     googleSignInInProgress = true
@@ -604,24 +638,15 @@ internal fun SequoVendorShell(
                     }
                 }
             },
-            onFacebookLogin = unavailableProvider,
-            onWhatsAppLogin = unavailableProvider,
-            onPasskeyLogin = unavailableProvider,
-            onSequoLogin = unavailableProvider,
-            onSkipAuth = {
-                if (!authActionInProgress) {
-                    VendorPushBridge.setSessionEligible(false)
-                    session = DemoVendorData.session().copy(workspaceGeneration = ++workspaceGeneration)
-                }
-            },
             onLocalTestAccountsClick = if (localTestAccounts.isEmpty()) null else ({
                 if (!authActionInProgress) {
                     authNotice = null
                     showLocalTestAccounts = true
                 }
             }),
-            localTestBusy = authActionInProgress,
             authenticationNotice = authNotice.takeUnless { showLocalTestAccounts },
+            applicantSignInRequired = applicantReconnect != null,
+            approvedApplication = applicantReconnect == ApplicantReconnect.ApprovedShop,
             modifier = Modifier.fillMaxSize(),
         )
         if (showLocalTestAccounts && localTestAccounts.isNotEmpty()) AlertDialog(
@@ -2968,6 +2993,8 @@ private fun userFacingAuthError(error: Throwable, fallback: String, language: Ap
         else -> fallback
     }
 
+private enum class ApplicantReconnect { Application, ApprovedShop }
+
 private data class UnconfirmedMerchantResponse(val attempt: VendorOrderResponseAttempt, val failure: ApiFailure)
 
 private fun GoogleSignInFailureReason.stringResource(): org.jetbrains.compose.resources.StringResource =
@@ -2986,7 +3013,11 @@ private fun vendorApplicationFailure(failure: Exception): StringResource {
         val code = runCatching {
             defaultNetworkJson.parseToJsonElement(failure.responseBody.orEmpty()).jsonObject["code"]?.jsonPrimitive?.content
         }.getOrNull()
-        if (code == "partner_applicant_contact_required") return Res.string.onboarding_contact_required
+        when (code) {
+            "partner_applicant_contact_required" -> return Res.string.onboarding_contact_required
+            "partner_application_changed", "partner_retry_conflict", "partner_applicant_already_provisioned" ->
+                return Res.string.vendor_application_changed
+        }
     }
     if (api.statusCode == 401) return Res.string.onboarding_session_changed
     return if (api.statusCode == null || api.statusCode == 429 || api.statusCode in 500..599) {

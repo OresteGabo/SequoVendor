@@ -1,0 +1,8 @@
+<resources>
+    <string name="vendor_welcome_shop_title">Open your shop</string>
+    <string name="vendor_welcome_shop_detail">Tell us about your shop and where orders can be picked up. Save your application and finish it when you’re ready.</string>
+    <string name="vendor_welcome_catalog_title">Build your catalog</string>
+    <string name="vendor_welcome_catalog_detail">Once your shop is approved, add products with clear photos, prices, and any sizes or colors you sell.</string>
+    <string name="vendor_welcome_orders_title">Get orders ready</string>
+    <string name="vendor_welcome_orders_detail">Review incoming orders, pack each item, then mark the order ready for pickup.</string>
+</resources>

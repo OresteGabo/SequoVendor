@@ -1,6 +1,8 @@
 package dev.orestegabo.sequovendor.core.auth
 
+import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.core.network.SequoVendorApiException
+import dev.orestegabo.sequovendor.core.network.toApiFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -8,6 +10,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal data class VerifiedVendorSession(val user: CurrentUser, val accessToken: String)
+
+internal sealed interface VendorAccessRestore {
+    data object NoSession : VendorAccessRestore
+    data class ReauthenticationRequired(val wasApplicant: Boolean) : VendorAccessRestore
+    data class Verified(val session: VerifiedVendorSession) : VendorAccessRestore
+}
 
 class AuthRepository(
     private val authApiClient: AuthApiClient,
@@ -86,6 +94,17 @@ class AuthRepository(
         restoreStoredSession()?.user
     }
 
+    internal suspend fun restoreVendorAccess(): VendorAccessRestore = sessionMutex.withLock {
+        val saved = sessionStore.get() ?: return@withLock VendorAccessRestore.NoSession
+        val previous = sessionStore.getRememberedUser()
+        val verified = verifyStoredSession(saved, previous?.id)
+        if (verified != null) return@withLock VendorAccessRestore.Verified(verified)
+        // The rejected session has already been cleared. The prior account state only selects sign-in guidance.
+        VendorAccessRestore.ReauthenticationRequired(
+            wasApplicant = previous?.let { it.isActiveAccount() && it.authorizedMerchantIds().isEmpty() } == true,
+        )
+    }
+
     internal suspend fun restoreWorkspaceSession(expectedUserId: String): VerifiedVendorSession? = sessionMutex.withLock {
         restoreStoredSession(expectedUserId)
     }
@@ -97,7 +116,45 @@ class AuthRepository(
         expectedUserId: String,
         draft: VendorApplicationDraft,
     ): VendorApplicationStatus? = withApplicantSession(expectedUserId) { accessToken ->
-        authApiClient.submitVendorApplication(accessToken, draft)
+        recoverVendorApplicationWrite(accessToken, { it.state != VendorApplicationState.NEW }) {
+            authApiClient.submitVendorApplication(accessToken, draft)
+        }
+    }
+
+    internal suspend fun resubmitVendorApplication(
+        expectedUserId: String,
+        draft: VendorApplicationDraft,
+        correction: VendorApplicationCorrection,
+    ): VendorApplicationStatus? = withApplicantSession(expectedUserId) { accessToken ->
+        recoverVendorApplicationWrite(accessToken, correction::wasResolvedBy, recoverConflict = true) {
+            authApiClient.resubmitVendorApplication(accessToken, draft, correction)
+        }
+    }
+
+    private suspend fun recoverVendorApplicationWrite(
+        accessToken: String,
+        acceptsReadback: (VendorApplicationStatus) -> Boolean,
+        recoverConflict: Boolean = false,
+        write: suspend () -> VendorApplicationStatus,
+    ): VendorApplicationStatus = try {
+        write()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        val api = failure.toApiFailure()
+        if (api.kind != ApiFailureKind.NetworkUnavailable && api.kind != ApiFailureKind.ServerUnavailable &&
+            !(recoverConflict && api.statusCode == 409)
+        ) throw failure
+
+        // A dropped response or a racing revision may leave a newer application status on the server.
+        val recovered = try {
+            authApiClient.vendorApplication(accessToken)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        recovered?.takeIf(acceptsReadback) ?: throw failure
     }
 
     private suspend fun withApplicantSession(
@@ -111,15 +168,26 @@ class AuthRepository(
         } catch (failure: SequoVendorApiException) {
             if (failure.statusCode != 401) throw failure
             val verified = restoreStoredSession(expectedUserId) ?: return@withLock null
-            request(verified.accessToken)
+            try {
+                request(verified.accessToken)
+            } catch (rejected: SequoVendorApiException) {
+                if (rejected.statusCode != 401) throw rejected
+                // Approval can revoke the session between the profile check and this read.
+                clearStoredCredentials()
+                null
+            }
         }
     }
 
     private suspend fun restoreStoredSession(expectedUserId: String? = null): VerifiedVendorSession? {
-        var session = sessionStore.get() ?: return null
+        val session = sessionStore.get() ?: return null
         val rememberedUserId = sessionStore.getRememberedUser()?.id
         if (expectedUserId != null && rememberedUserId != expectedUserId) return null
+        return verifyStoredSession(session, rememberedUserId)
+    }
 
+    private suspend fun verifyStoredSession(saved: AuthSession, rememberedUserId: String?): VerifiedVendorSession? {
+        var session = saved
         val user = try {
             try {
                 authApiClient.currentUser(session.accessToken)

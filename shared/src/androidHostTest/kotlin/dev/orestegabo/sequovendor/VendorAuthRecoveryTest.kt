@@ -13,9 +13,19 @@ import dev.orestegabo.sequovendor.core.auth.BiometricPromptConfig
 import dev.orestegabo.sequovendor.core.auth.CurrentUser
 import dev.orestegabo.sequovendor.core.auth.SecureSessionCache
 import dev.orestegabo.sequovendor.core.auth.SecureTokenStorage
+import dev.orestegabo.sequovendor.core.auth.VendorAccessRestore
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationCorrection
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraft
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationHistoryEvent
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraftStore
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationProgress
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationState
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationStep
+import dev.orestegabo.sequovendor.core.auth.VendorShopMembership
+import dev.orestegabo.sequovendor.core.auth.correctionProgress
 import dev.orestegabo.sequovendor.core.auth.authorizedMerchantIds
+import dev.orestegabo.sequovendor.core.catalog.InMemoryVendorCatalogDraftStore
+import dev.orestegabo.sequovendor.core.network.SequoVendorApiException
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -33,6 +43,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -44,11 +55,12 @@ class VendorAuthRecoveryTest {
         val draft = VendorApplicationDraft("Fixture Applicant", "Fixture Shop", "Lomé", "Bè", acknowledged = true)
         val repository = repository(store, Tokens(rotatedSession.refreshToken), MockEngine { request ->
             assertEquals("/api/partner-applications/vendor/me", request.url.encodedPath)
-            assertTrue(request.url.parameters.isEmpty())
+            assertEquals("2", request.url.parameters["reviewVersion"])
             assertEquals("Bearer ${rotatedSession.accessToken}", request.headers[HttpHeaders.Authorization])
             if (request.method == HttpMethod.Post) {
                 val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
-                assertEquals(setOf("displayName", "businessName", "city", "neighborhood", "acknowledged"), body.keys)
+                assertEquals(setOf("displayName", "businessName", "city", "neighborhood", "acknowledged", "applicationVersion"), body.keys)
+                assertEquals("2", body.getValue("applicationVersion").jsonPrimitive.content)
                 assertEquals(draft.businessName, body.getValue("businessName").jsonPrimitive.content)
             }
             respond("""{"state":"PENDING","applicationId":"fixture-application","contactAvailable":true}""", headers = jsonHeaders)
@@ -66,41 +78,277 @@ class VendorAuthRecoveryTest {
     }
 
     @Test
-    fun approvalRevocationClearsAnApplicantsSessionAndFreshSignInGetsTheShop() = runBlocking {
-        val store = Store(expiredSession, merchant)
+    fun applicationRetryAfterALostResponseUsesTheSameBodyAndRecoversOneApplication() = runBlocking {
+        val applicant = merchant.copy(roles = setOf("CUSTOMER"), merchantScopeIds = emptySet())
+        val authStore = Store(rotatedSession, applicant)
+        val localStorage = InMemoryVendorCatalogDraftStore()
+        val draft = VendorApplicationDraft(
+            "Fixture Applicant", "Fixture Shop", "Lomé", "Bè", "Next to the market",
+            acknowledged = true, shopRole = "OWNER", categories = listOf("FASHION"),
+            latitude = 6.14, longitude = 1.21,
+        )
+        var savedApplication: String? = null
+        var acceptedBody: String? = null
+        var posts = 0
+        var disconnected = false
+        val repository = repository(authStore, Tokens(rotatedSession.refreshToken), MockEngine { request ->
+            assertEquals("/api/partner-applications/vendor/me", request.url.encodedPath)
+            assertEquals("Bearer ${rotatedSession.accessToken}", request.headers[HttpHeaders.Authorization])
+            if (request.method == HttpMethod.Post) {
+                posts++
+                val body = (request.body as TextContent).text
+                if (savedApplication == null) {
+                    acceptedBody = body
+                    savedApplication = "fixture-application"
+                    disconnected = true
+                    throw IOException("Synthetic connection failure after saving the application")
+                }
+                assertEquals(acceptedBody, body)
+                val fields = Json.parseToJsonElement(body).jsonObject
+                assertEquals("2", fields.getValue("applicationVersion").jsonPrimitive.content)
+                assertEquals("OWNER", fields.getValue("shopRole").jsonPrimitive.content)
+                assertEquals(Json.parseToJsonElement("""["FASHION"]"""), fields.getValue("categories"))
+                assertEquals("6.14", fields.getValue("latitude").jsonPrimitive.content)
+                assertEquals("1.21", fields.getValue("longitude").jsonPrimitive.content)
+            }
+            if (disconnected) throw IOException("Synthetic connection still unavailable")
+            respond(
+                """{"state":"PENDING","applicationId":"$savedApplication","contactAvailable":true,"accountEmail":"applicant@example.test"}""",
+                headers = jsonHeaders,
+            )
+        })
+
+        try {
+            VendorApplicationDraftStore(localStorage, applicant.id, baseUrl).save(VendorApplicationProgress(draft))
+            assertFailsWith<IOException> { repository.submitVendorApplication(applicant.id, draft) }
+            disconnected = false
+            val reopened = VendorApplicationDraftStore(localStorage, applicant.id, baseUrl)
+            val receipt = assertNotNull(repository.submitVendorApplication(applicant.id, assertNotNull(reopened.load()).draft))
+            assertEquals(2, posts)
+            assertEquals("fixture-application", receipt.applicationId)
+            assertEquals("applicant@example.test", receipt.accountEmail)
+            assertEquals(receipt, repository.vendorApplication(applicant.id))
+            reopened.clearAfterSubmission()
+            assertNull(VendorApplicationDraftStore(localStorage, applicant.id, baseUrl).load())
+        } finally {
+            repository.close()
+        }
+    }
+
+    @Test
+    fun applicationChecksForItsReceiptWhenTheSubmissionResponseIsLost() = runBlocking {
+        val applicant = merchant.copy(roles = setOf("CUSTOMER"), merchantScopeIds = emptySet())
+        val requests = mutableListOf<HttpMethod>()
+        val repository = repository(Store(rotatedSession, applicant), Tokens(rotatedSession.refreshToken), MockEngine { request ->
+            requests += request.method
+            if (request.method == HttpMethod.Post) throw IOException("Synthetic lost response")
+            respond("""{"state":"PENDING","applicationId":"fixture-application","contactAvailable":true}""", headers = jsonHeaders)
+        })
+
+        try {
+            val draft = VendorApplicationDraft("Fixture Applicant", "Shop", "Lomé", "Bè", acknowledged = true)
+            val recovered = assertNotNull(repository.submitVendorApplication(applicant.id, draft))
+            assertEquals("fixture-application", recovered.applicationId)
+            assertEquals(listOf(HttpMethod.Post, HttpMethod.Get), requests)
+        } finally {
+            repository.close()
+        }
+    }
+
+    @Test
+    fun actionNeededUsesPublicHistoryAndAnOlderDraftCanBeCorrected() = runBlocking {
+        val repository = repository(Store(rotatedSession, merchant), Tokens(rotatedSession.refreshToken), MockEngine { request ->
+            assertEquals("/api/partner-applications/vendor/me", request.url.encodedPath)
+            assertEquals("2", request.url.parameters["reviewVersion"])
+            respond(
+                """{
+                  "state":"ACTION_NEEDED","applicationId":"fixture-application","contactAvailable":true,
+                  "updatedAt":"2026-12-18T10:00:00Z","requestedSections":["PICKUP"],"applicantMessage":"Please add directions.",
+                  "draft":{"displayName":"Fixture Applicant","businessName":"Fixture Shop","categories":null},
+                  "history":[{"type":"CHANGES_REQUESTED","occurredAt":"2026-12-18T10:00:00Z","message":"Please add directions.",
+                              "sections":["PICKUP"],"internalReason":"Private note"}]
+                }""",
+                headers = jsonHeaders,
+            )
+        })
+        try {
+            val current = assertNotNull(repository.vendorApplication(merchant.id))
+            assertEquals(VendorApplicationState.ACTION_NEEDED, current.state)
+            assertEquals("Please add directions.", current.applicantMessage)
+            assertEquals(VendorApplicationHistoryEvent.CHANGES_REQUESTED, current.history.single().type)
+            assertEquals(listOf(VendorApplicationStep.PICKUP), current.history.single().sections)
+            val progress = assertNotNull(current.correctionProgress())
+            assertEquals(VendorApplicationStep.PICKUP, progress.step)
+            assertTrue(progress.paused)
+            assertTrue(progress.draft.categories.isEmpty())
+            assertEquals(VendorApplicationCorrection("fixture-application", "2026-12-18T10:00:00Z"), progress.correction)
+        } finally {
+            repository.close()
+        }
+    }
+
+    @Test
+    fun resubmitPreservesTheConfirmedPayloadAndKeyForRetryAndChecksForACommittedRevision() = runBlocking {
+        val applicant = merchant.copy(roles = setOf("CUSTOMER"), merchantScopeIds = emptySet())
+        val correction = VendorApplicationCorrection("fixture-application", "2026-12-18T10:00:00Z", "fixture-correction")
+        val draft = VendorApplicationDraft(city = "Lomé", neighborhood = "Bè", acknowledged = true)
+        val local = InMemoryVendorCatalogDraftStore()
+        val accepted = mutableListOf<String>()
+        val repository = repository(Store(rotatedSession, applicant), Tokens(rotatedSession.refreshToken), MockEngine { request ->
+            when (request.method) {
+                HttpMethod.Post -> {
+                    assertEquals("/api/partner-applications/vendor/me/resubmit", request.url.encodedPath)
+                    val raw = (request.body as TextContent).text
+                    val fields = Json.parseToJsonElement(raw).jsonObject
+                    assertEquals("Lomé", fields.getValue("city").jsonPrimitive.content)
+                    assertEquals("Bè", fields.getValue("neighborhood").jsonPrimitive.content)
+                    assertEquals("true", fields.getValue("acknowledged").jsonPrimitive.content)
+                    assertEquals(correction.idempotencyKey, fields.getValue("idempotencyKey").jsonPrimitive.content)
+                    assertEquals(correction.expectedUpdatedAt, fields.getValue("expectedApplicationUpdatedAt").jsonPrimitive.content)
+                    assertTrue("draft" !in fields)
+                    accepted += raw
+                    throw IOException("Synthetic dropped response")
+                }
+                HttpMethod.Get -> {
+                    assertEquals("/api/partner-applications/vendor/me", request.url.encodedPath)
+                    if (accepted.size == 1) respond(
+                        """{"state":"ACTION_NEEDED","applicationId":"fixture-application","contactAvailable":true,
+                              "updatedAt":"2026-12-18T10:00:00Z"}""", headers = jsonHeaders,
+                    ) else respond(
+                        """{"state":"PENDING","applicationId":"fixture-application","contactAvailable":true,
+                              "updatedAt":"2026-12-18T10:30:00Z"}""", headers = jsonHeaders,
+                    )
+                }
+                else -> error("Unexpected request")
+            }
+        })
+        try {
+            VendorApplicationDraftStore(local, applicant.id, baseUrl).save(VendorApplicationProgress(
+                draft, step = VendorApplicationStep.REVIEW, correction = correction,
+            ))
+            assertNull(repository.resubmitVendorApplication("another-account", draft, correction))
+            assertFailsWith<IOException> { repository.resubmitVendorApplication(applicant.id, draft, correction) }
+            val restored = assertNotNull(VendorApplicationDraftStore(local, applicant.id, baseUrl).load())
+            val current = assertNotNull(repository.resubmitVendorApplication(applicant.id, restored.draft, assertNotNull(restored.correction)))
+            assertEquals(VendorApplicationState.PENDING, current.state)
+            assertEquals(2, accepted.size)
+            assertEquals(accepted.first(), accepted.last())
+        } finally {
+            repository.close()
+        }
+    }
+
+    @Test
+    fun coldApprovalResumeRetainsApplicantContextBeforeSameAccountReauthentication() = runBlocking {
+        val applicant = merchant.copy(roles = setOf("CUSTOMER"), merchantScopeIds = emptySet(), merchantMemberships = emptyList())
+        val approvedMerchant = merchant.copy(
+            roles = setOf("CUSTOMER", "MERCHANT_OWNER"),
+            merchantMemberships = listOf(VendorShopMembership("shop", "Fixture Shop", setOf("MERCHANT_OWNER"))),
+        )
+        val store = Store(expiredSession, applicant)
         val tokens = Tokens(expiredSession.refreshToken)
-        var refreshAttempts = 0
+        val requests = mutableListOf<String>()
         val repository = repository(store, tokens, MockEngine { request ->
-            when (request.url.encodedPath) {
-                "/api/auth/refresh" -> {
-                    refreshAttempts++
+            val path = request.url.encodedPath
+            val authorization = request.headers[HttpHeaders.Authorization]
+            requests += path
+            when (path) {
+                "/api/auth/refresh" -> respond("{}", HttpStatusCode.Unauthorized, jsonHeaders)
+                "/api/auth/social/GOOGLE" -> respond(rotatedJson, headers = jsonHeaders)
+                "/api/auth/me" -> if (authorization == "Bearer ${rotatedSession.accessToken}") {
+                    respond(Json.encodeToString(approvedMerchant), headers = jsonHeaders)
+                } else {
+                    assertEquals("Bearer ${expiredSession.accessToken}", authorization)
                     respond("{}", HttpStatusCode.Unauthorized, jsonHeaders)
                 }
-                "/api/auth/social/GOOGLE" -> respond(rotatedJson, headers = jsonHeaders)
-                "/api/auth/me" -> if (request.headers[HttpHeaders.Authorization] == "Bearer ${rotatedSession.accessToken}") {
-                    respond(Json.encodeToString(merchant), headers = jsonHeaders)
-                } else respond("{}", HttpStatusCode.Unauthorized, jsonHeaders)
-                "/api/partner-applications/vendor/me" -> if (request.headers[HttpHeaders.Authorization] == "Bearer ${rotatedSession.accessToken}") {
+                "/api/partner-applications/vendor/me" -> {
+                    assertEquals("Bearer ${rotatedSession.accessToken}", authorization)
                     respond("""{"state":"APPROVED","contactAvailable":true,"approvedMerchantId":"shop","businessName":"Fixture Shop","area":"Lomé · Bè"}""", headers = jsonHeaders)
-                } else respond("{}", HttpStatusCode.Unauthorized, jsonHeaders)
-                else -> error("Unexpected route")
+                }
+                else -> error("Unexpected route $path")
             }
         })
 
         try {
-            assertNull(repository.vendorApplication(merchant.id))
-            assertEquals(1, refreshAttempts)
+            val reconnect = assertIs<VendorAccessRestore.ReauthenticationRequired>(repository.restoreVendorAccess())
+            assertTrue(reconnect.wasApplicant)
             assertNull(store.saved)
             assertNull(store.remembered)
             assertNull(tokens.saved)
+            assertEquals(VendorAccessRestore.NoSession, repository.restoreVendorAccess())
+            assertEquals(listOf("/api/auth/me", "/api/auth/refresh"), requests)
 
             repository.loginWithGoogle("fixture-google-credential")
-            assertEquals(setOf("shop"), assertNotNull(repository.restoreSavedSession()).authorizedMerchantIds())
-            val application = assertNotNull(repository.vendorApplication(merchant.id))
+            val verified = assertIs<VendorAccessRestore.Verified>(repository.restoreVendorAccess()).session
+            assertEquals(applicant.id, verified.user.id)
+            assertEquals(setOf("shop"), verified.user.authorizedMerchantIds())
+            assertEquals(rotatedSession.accessToken, verified.accessToken)
+            assertEquals(rotatedSession, store.saved)
+            assertEquals(rotatedSession.refreshToken, tokens.saved)
+            val application = assertNotNull(repository.vendorApplication(applicant.id))
             assertEquals(VendorApplicationState.APPROVED, application.state)
             assertEquals("shop", application.approvedMerchantId)
             assertEquals("Fixture Shop", application.businessName)
             assertEquals("Lomé · Bè", application.area)
+        } finally {
+            repository.close()
+        }
+    }
+
+    @Test
+    fun repeatedUnauthorizedApplicationReadClearsStoresAfterAValidProfileRead() = runBlocking {
+        val applicant = merchant.copy(roles = setOf("CUSTOMER"), merchantScopeIds = emptySet())
+        val store = Store(rotatedSession, applicant)
+        val tokens = Tokens(rotatedSession.refreshToken)
+        val requests = mutableListOf<String>()
+        val repository = repository(store, tokens, MockEngine { request ->
+            val path = request.url.encodedPath
+            requests += path
+            assertEquals("Bearer ${rotatedSession.accessToken}", request.headers[HttpHeaders.Authorization])
+            when (path) {
+                "/api/auth/me" -> respond(Json.encodeToString(applicant), headers = jsonHeaders)
+                "/api/partner-applications/vendor/me" -> respond("{}", HttpStatusCode.Unauthorized, jsonHeaders)
+                else -> error("Unexpected route $path")
+            }
+        })
+
+        try {
+            assertNull(repository.vendorApplication(applicant.id))
+            assertNull(store.saved)
+            assertNull(store.remembered)
+            assertNull(tokens.saved)
+            assertEquals(listOf("/api/partner-applications/vendor/me", "/api/auth/me", "/api/partner-applications/vendor/me"), requests)
+        } finally {
+            repository.close()
+        }
+    }
+
+    @Test
+    fun temporaryApplicationFailureAfterAValidProfileReadPreservesTheSessionForRetry() = runBlocking {
+        val applicant = merchant.copy(roles = setOf("CUSTOMER"), merchantScopeIds = emptySet())
+        val store = Store(rotatedSession, applicant)
+        val tokens = Tokens(rotatedSession.refreshToken)
+        var applicationRequests = 0
+        val repository = repository(store, tokens, MockEngine { request ->
+            when (val path = request.url.encodedPath) {
+                "/api/auth/me" -> respond(Json.encodeToString(applicant), headers = jsonHeaders)
+                "/api/partner-applications/vendor/me" -> when (++applicationRequests) {
+                    1 -> respond("{}", HttpStatusCode.Unauthorized, jsonHeaders)
+                    2 -> respond("{}", HttpStatusCode.ServiceUnavailable, jsonHeaders)
+                    else -> respond("""{"state":"PENDING","applicationId":"fixture-application","contactAvailable":true}""", headers = jsonHeaders)
+                }
+                else -> error("Unexpected route $path")
+            }
+        })
+
+        try {
+            val failure = assertFailsWith<SequoVendorApiException> { repository.vendorApplication(applicant.id) }
+            assertEquals(503, failure.statusCode)
+            assertEquals(rotatedSession, store.saved)
+            assertEquals(applicant, store.remembered)
+            assertEquals(rotatedSession.refreshToken, tokens.saved)
+            assertEquals(VendorApplicationState.PENDING, repository.vendorApplication(applicant.id)?.state)
+            assertEquals(3, applicationRequests)
         } finally {
             repository.close()
         }

@@ -44,10 +44,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoActionButton
 import dev.orestegabo.sequo.design.SequoDesign
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationHistoryEntry
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationHistoryEvent
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationState
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationStatus
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationStep
+import dev.orestegabo.sequovendor.core.auth.correctionSteps
 import dev.orestegabo.sequovendor.core.platform.plainTextClipEntry
 import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.feature.settings.readableVendorTime
 import dev.orestegabo.sequovendor.ui.components.VendorCard
 import dev.orestegabo.sequovendor.ui.components.VendorInlineError
 import dev.orestegabo.sequovendor.ui.components.VendorStatusBadge
@@ -64,10 +69,15 @@ internal fun VendorApplicationReview(
     failure: String?,
     onRefresh: () -> Unit,
     onAccountChange: () -> Unit,
+    onCorrect: (() -> Unit)? = null,
+    correctionStarted: Boolean = false,
 ) {
     val (status, detail, tone) = when (application.state) {
         VendorApplicationState.PENDING -> Triple(
             Res.string.vendor_application_pending, Res.string.vendor_application_pending_detail, VendorStatusTone.Attention,
+        )
+        VendorApplicationState.ACTION_NEEDED -> Triple(
+            Res.string.vendor_application_action_needed, Res.string.vendor_application_action_detail, VendorStatusTone.Attention,
         )
         VendorApplicationState.APPROVED -> Triple(
             Res.string.vendor_application_approved, Res.string.vendor_application_approved_detail, VendorStatusTone.Active,
@@ -84,13 +94,40 @@ internal fun VendorApplicationReview(
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.semantics { heading() },
         )
+        application.businessName?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+        application.area?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         VendorStatusBadge(appText(status), tone, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
 
-    VendorApplicationIllustration()
-
+    if (application.state != VendorApplicationState.ACTION_NEEDED) VendorApplicationIllustration()
     Text(appText(detail), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val message = application.applicantMessage?.takeIf(String::isNotBlank)
+    if (message != null || application.state == VendorApplicationState.ACTION_NEEDED) {
+        VendorCard(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.padding(SequoDesign.CardPadding),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(appText(Res.string.vendor_application_message_from_sequo), style = MaterialTheme.typography.titleSmall)
+                message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                val sections = application.correctionSteps()
+                if (sections.isNotEmpty()) {
+                    val labels = sections.map { appText(it.appearance().title) }.joinToString(", ")
+                    Text(labels, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                onCorrect?.let { open ->
+                    SequoActionButton(onClick = open, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text(appText(if (correctionStarted) Res.string.vendor_application_resume_correction
+                            else Res.string.vendor_application_start_correction))
+                    }
+                }
+            }
+        }
+    }
     ApplicationTimeline(application.state)
+    if (application.history.isNotEmpty()) ApplicationHistory(application.history, message)
     application.applicationId?.takeIf(String::isNotBlank)?.let { ApplicationReference(it) }
     failure?.let { OnboardingError(it) }
 
@@ -120,7 +157,12 @@ internal fun VendorApplicationReview(
             modifier = Modifier.fillMaxWidth().heightIn(min = SequoDesign.ControlHeight),
         ) {
             Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(appText(Res.string.auth_use_another_account), Modifier.padding(start = 8.dp), textAlign = TextAlign.Center)
+            Text(
+                appText(if (application.state == VendorApplicationState.APPROVED) Res.string.vendor_application_sign_in_again
+                    else Res.string.auth_use_another_account),
+                Modifier.padding(start = 8.dp),
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -128,6 +170,7 @@ internal fun VendorApplicationReview(
 private enum class StepStatus(val label: StringResource) {
     Completed(Res.string.vendor_application_step_done),
     UnderReview(Res.string.vendor_application_step_current),
+    NeedsAction(Res.string.vendor_application_action_needed),
     Upcoming(Res.string.vendor_application_step_upcoming),
     CheckAccess(Res.string.vendor_application_step_check_access),
     Rejected(Res.string.vendor_application_rejected),
@@ -144,6 +187,7 @@ private fun ApplicationTimeline(state: VendorApplicationState) {
             when {
                 approved -> StepStatus.Completed
                 rejected -> StepStatus.Rejected
+                state == VendorApplicationState.ACTION_NEEDED -> StepStatus.NeedsAction
                 else -> StepStatus.UnderReview
             },
             last = rejected,
@@ -168,7 +212,8 @@ private fun ApplicationStep(
     val colors = MaterialTheme.colorScheme
     val (container, tint, icon) = when (status) {
         StepStatus.Completed -> Triple(colors.primary, colors.onPrimary, Icons.Filled.Check)
-        StepStatus.UnderReview -> Triple(colors.tertiaryContainer, colors.onTertiaryContainer, Icons.Filled.Schedule)
+        StepStatus.UnderReview, StepStatus.NeedsAction ->
+            Triple(colors.tertiaryContainer, colors.onTertiaryContainer, Icons.Filled.Schedule)
         StepStatus.Upcoming -> Triple(colors.surfaceContainerHigh, colors.onSurfaceVariant, Icons.Outlined.Storefront)
         StepStatus.CheckAccess -> Triple(colors.primaryContainer, colors.onPrimaryContainer, Icons.Outlined.Storefront)
         StepStatus.Rejected -> Triple(colors.errorContainer, colors.onErrorContainer, Icons.Filled.Close)
@@ -192,12 +237,50 @@ private fun ApplicationStep(
             style = MaterialTheme.typography.labelMedium,
             color = when (status) {
                 StepStatus.Completed, StepStatus.CheckAccess -> colors.primary
-                StepStatus.UnderReview -> colors.tertiary
+                StepStatus.UnderReview, StepStatus.NeedsAction -> colors.tertiary
                 StepStatus.Rejected -> colors.error
                 StepStatus.Upcoming -> colors.onSurfaceVariant
             },
             textAlign = TextAlign.End,
         )
+    }
+}
+
+@Composable
+private fun ApplicationHistory(entries: List<VendorApplicationHistoryEntry>, currentMessage: String?) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            appText(Res.string.vendor_application_history),
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        entries.asReversed().forEachIndexed { index, event ->
+            val title = when (event.type) {
+                VendorApplicationHistoryEvent.SUBMITTED -> Res.string.vendor_application_step_submitted
+                VendorApplicationHistoryEvent.CHANGES_REQUESTED -> Res.string.vendor_application_history_changes_requested
+                VendorApplicationHistoryEvent.RESUBMITTED -> Res.string.vendor_application_history_resubmitted
+                VendorApplicationHistoryEvent.APPROVED -> Res.string.vendor_application_approved
+                VendorApplicationHistoryEvent.REJECTED -> Res.string.vendor_application_rejected
+            }
+            VendorCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(appText(title), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        readableVendorTime(event.occurredAt, "Africa/Lome"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val sections = event.sections.orEmpty().filter { it != VendorApplicationStep.REVIEW }
+                    if (sections.isNotEmpty()) {
+                        val labels = sections.map { appText(it.appearance().title) }.joinToString(", ")
+                        Text(labels, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    event.message?.takeIf(String::isNotBlank)?.takeUnless { index == 0 && it == currentMessage }?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_application_landing_intro">A few short steps to tell us about your shop. You can finish later on this device.</string>
+    <string name="vendor_application_landing_start">Start application</string>
+    <string name="vendor_application_landing_prepare_title">What to prepare</string>
+    <string name="vendor_application_landing_prepare_detail">Your role, the shop name, what you sell, and where orders can be picked up.</string>
+    <string name="vendor_application_landing_review_title">After you submit</string>
+    <string name="vendor_application_landing_review_detail">Track the review here. Sequo may ask for more details. Once approved, you can set up your shop.</string>
+</resources>

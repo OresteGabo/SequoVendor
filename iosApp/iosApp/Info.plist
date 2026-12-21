@@ -12,6 +12,8 @@
 	<string>$(SEQUO_VENDOR_IOS_PUSH_ENABLED)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take current photos of products for your SEQUO catalog.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Set an optional pickup pin for your Sequo shop application.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleURLTypes</key>

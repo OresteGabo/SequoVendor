@@ -18,6 +18,11 @@ import io.ktor.http.HttpHeaders
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 
 class AuthApiClient(
     private val baseUrl: String = NetworkConfig.BaseUrl,
@@ -155,17 +160,33 @@ class AuthApiClient(
 
     internal suspend fun vendorApplication(accessToken: String): VendorApplicationStatus =
         httpClient.get(NetworkConfig.apiUrl("partner-applications/vendor/me", baseUrl)) {
+            parameter("reviewVersion", 2)
             bearerAuth(accessToken)
-        }.body()
+        }.vendorApplicationStatus()
 
     internal suspend fun submitVendorApplication(
         accessToken: String,
         draft: VendorApplicationDraft,
     ): VendorApplicationStatus = httpClient.post(NetworkConfig.apiUrl("partner-applications/vendor/me", baseUrl)) {
+        parameter("reviewVersion", 2)
         bearerAuth(accessToken)
         headers.append(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-        setBody(draft)
-    }.body()
+        setBody(draft.copy(applicationVersion = 2))
+    }.vendorApplicationStatus()
+
+    internal suspend fun resubmitVendorApplication(
+        accessToken: String,
+        draft: VendorApplicationDraft,
+        correction: VendorApplicationCorrection,
+    ): VendorApplicationStatus = httpClient.post(NetworkConfig.apiUrl("partner-applications/vendor/me/resubmit", baseUrl)) {
+        bearerAuth(accessToken)
+        headers.append(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+        val answers = defaultNetworkJson.encodeToJsonElement(draft.copy(applicationVersion = 2)).jsonObject
+        setBody(JsonObject(answers + mapOf(
+            "expectedApplicationUpdatedAt" to JsonPrimitive(correction.expectedUpdatedAt),
+            "idempotencyKey" to JsonPrimitive(requireNotNull(correction.idempotencyKey)),
+        )))
+    }.vendorApplicationStatus()
 
     suspend fun refreshSession(refreshToken: String): AuthSession {
         return try {
@@ -448,3 +469,8 @@ private enum class AppSource {
 @Serializable private data class TestCapability(val enabled: Boolean = false)
 @Serializable private data class TestLoginRequest(val username:String,val password:String,val appFamily:String,val device:TestLoginDevice)
 @Serializable private data class TestLoginDevice(val deviceId:String,val appSource:String)
+
+private val vendorStatusJson = Json(defaultNetworkJson) { coerceInputValues = true }
+
+private suspend fun HttpResponse.vendorApplicationStatus(): VendorApplicationStatus =
+    vendorStatusJson.decodeFromString(bodyAsText())

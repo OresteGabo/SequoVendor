@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_application_landing_intro">Présentez votre boutique en quelques étapes. Vous pouvez terminer plus tard sur cet appareil.</string>
+    <string name="vendor_application_landing_start">Commencer ma candidature</string>
+    <string name="vendor_application_landing_prepare_title">À préparer</string>
+    <string name="vendor_application_landing_prepare_detail">Votre rôle, le nom de la boutique, les produits que vous vendez et le lieu de retrait des commandes.</string>
+    <string name="vendor_application_landing_review_title">Après l’envoi</string>
+    <string name="vendor_application_landing_review_detail">Suivez votre candidature ici. Sequo peut demander des précisions. Après approbation, vous pourrez configurer votre boutique.</string>
+</resources>
