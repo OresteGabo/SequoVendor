@@ -149,6 +149,7 @@ data class MerchantSubOrder(
     val fulfillmentMode: String? = null,
     val orderUnderReview: Boolean? = null,
     val testOrder: Boolean? = null,
+    val cancellationReviewPending: Boolean = false,
 ) {
     val displayReference: String
         get() = publicReference?.takeIf(String::isNotBlank) ?: subOrderCode
@@ -263,6 +264,26 @@ data class CatalogProduct(
     val pendingCreate: Boolean = false,
     val outOfStock: Boolean = false,
     val bargainFloorCleared: Boolean = false,
+    val packQuantity: Int? = null,
+    val packQuantityCleared: Boolean = false,
+    val taxonomyReviewed: Boolean = false,
+    val thumbnailUrl: String? = null,
+    val variantMatrix: CatalogVariantMatrix? = null,
+)
+
+@Serializable
+data class CatalogVariantMatrix(
+    val combinations: List<CatalogVariantCombination> = emptyList(),
+    val defaultColorOptionId: String? = null,
+    val enforceCombinations: Boolean = false,
+)
+
+@Serializable
+data class CatalogVariantCombination(
+    val sizeOptionId: String,
+    val colorOptionId: String,
+    val available: Boolean = true,
+    val priceDeltaCfa: Int = 0,
 )
 
 @Serializable
@@ -285,6 +306,9 @@ data class CatalogFoodOption(
     val priceDeltaCfa: Int = 0,
     val available: Boolean = true,
     val measureAmount: String? = null,
+    val catalogImageId: String? = null,
+    val imageUrl: String? = null,
+    val clearPhoto: Boolean = false,
 )
 
 @Serializable
@@ -312,9 +336,25 @@ enum class CatalogProductSyncState {
 data class CatalogCategory(
     val key: String,
     val title: String,
-    val supportLabel: String,
-    val accentHex: String,
-)
+    val titleFr: String = title,
+    val aliases: List<String> = emptyList(),
+    val subcategories: List<CatalogSubcategory> = emptyList(),
+    val allowedKinds: List<CatalogProductKind> = CatalogProductKind.entries,
+    val allowsFoodOptions: Boolean = key.equals("food", ignoreCase = true),
+    val allowsMeasurement: Boolean = !allowsFoodOptions,
+    val allowsPreparationNote: Boolean = allowsFoodOptions,
+    val allowsSizeColor: Boolean = !allowsFoodOptions,
+    val allowsPacks: Boolean = !allowsFoodOptions,
+) {
+    fun displayTitle(french: Boolean) = if (french) titleFr else title
+}
+
+@Serializable
+data class CatalogSubcategory(val key: String, val title: String, val titleFr: String = title, val aliases: List<String> = emptyList()) {
+    fun matches(value: String?) = key.equals(value, ignoreCase = true) || title.equals(value, ignoreCase = true) ||
+        titleFr.equals(value, ignoreCase = true) || aliases.any { it.equals(value, ignoreCase = true) }
+    fun displayTitle(french: Boolean) = if (french) titleFr else title
+}
 
 @Serializable
 data class VendorNegotiationThread(

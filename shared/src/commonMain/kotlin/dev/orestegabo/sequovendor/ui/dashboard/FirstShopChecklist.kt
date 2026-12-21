@@ -1,13 +1,16 @@
 package dev.orestegabo.sequovendor.ui.dashboard
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeContentPadding
 import androidx.compose.foundation.layout.size
@@ -15,11 +18,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,6 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
@@ -43,6 +58,7 @@ import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequo.design.SequoActionButton
 import dev.orestegabo.sequo.design.SequoPageHeader
 import dev.orestegabo.sequovendor.core.catalog.CatalogProductDto
+import dev.orestegabo.sequovendor.core.catalog.FirstShopFulfillmentOption
 import dev.orestegabo.sequovendor.core.catalog.FirstShopPublicStorefront
 import dev.orestegabo.sequovendor.core.catalog.FirstShopReadiness
 import dev.orestegabo.sequovendor.core.catalog.FirstShopReadinessProduct
@@ -58,6 +74,7 @@ import dev.orestegabo.sequovendor.ui.components.VendorInlineError
 import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
 import dev.orestegabo.sequovendor.ui.components.VendorStatusBadge
 import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
+import dev.orestegabo.sequovendor.ui.components.VendorTitleStatusRow
 import org.jetbrains.compose.resources.StringResource
 import sequovendor.shared.generated.resources.*
 
@@ -80,7 +97,8 @@ internal fun FirstShopReadiness.dashboardNextStep(localDraftId: String?): FirstS
         return FirstShopNextStep.ReviewHours(storeStatus, canAcceptOrders)
     }
     if (publishedProduct != null) {
-        return if (!canAcceptOrders || products.any { it.published && it.orderable }) FirstShopNextStep.PreviewStorefront
+        val isOpen = storeStatus == "OPEN" || canAcceptOrders
+        return if (!isOpen || products.any { it.published && it.orderable }) FirstShopNextStep.PreviewStorefront
         else FirstShopNextStep.FinishProduct(publishedProduct)
     }
     val product = products.firstOrNull { it.status != "ARCHIVED" }
@@ -101,57 +119,155 @@ internal fun FirstShopChecklist(
     onPreview: () -> Unit,
 ) {
     val step = readiness?.dashboardNextStep(localDraft?.id)
-    if (!loading && failure == null && step == FirstShopNextStep.PreviewStorefront) {
-        TextButton(onClick = onPreview) { Text(appText(Res.string.first_shop_preview)) }
-        return
-    }
-
-    VendorCard {
-        Column(
-            Modifier.fillMaxWidth().padding(SequoDesign.CardPadding),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            when {
-                failure != null -> {
-                    Text(appText(Res.string.first_shop_title), style = MaterialTheme.typography.titleMedium)
-                    VendorInlineError(appText(failure.userMessage))
-                    TextButton(onClick = onRefresh, enabled = !loading) { Text(appText(Res.string.catalog_refresh)) }
-                }
-                loading || step == null -> VendorLoadingIndicator(appText(Res.string.first_shop_loading))
-                else -> when (step) {
-                    FirstShopNextStep.AwaitApproval -> FirstShopStep(
-                        Res.string.first_shop_approval,
-                        Res.string.first_shop_approval_pending,
-                    )
-                    FirstShopNextStep.ReviewVisibility -> FirstShopStep(
-                        Res.string.first_shop_public_status,
-                        Res.string.first_shop_visibility_review,
-                    )
-                    is FirstShopNextStep.SetPublicProfile -> FirstShopStep(
-                        Res.string.first_shop_profile,
-                        if (step.canEdit) Res.string.first_shop_profile_missing else Res.string.first_shop_profile_owner,
-                        action = Res.string.storefront_edit.takeIf { step.canEdit },
-                        onAction = onProfile,
-                    )
-                    is FirstShopNextStep.ReviewHours -> FirstShopStep(
-                        Res.string.first_shop_availability,
-                        if (step.acceptingOrders) Res.string.first_shop_review_hours else shopStatus(step.status, false),
-                        action = Res.string.first_shop_review_settings,
-                        onAction = onStore,
-                    )
-                    is FirstShopNextStep.StartProduct -> FirstShopStep(
-                        Res.string.first_shop_title,
-                        if (step.draftId == null) Res.string.first_shop_product_needed else Res.string.catalog_local_draft_badge,
-                        action = if (step.draftId == null) Res.string.catalog_add else Res.string.catalog_resume_draft,
-                        onAction = { if (step.draftId == null) onAddProduct() else onEditProduct(step.draftId) },
-                    )
-                    is FirstShopNextStep.FinishProduct -> FirstProductStep(step.product, onEditProduct)
-                    FirstShopNextStep.PreviewStorefront -> Unit
-                }
+    DashboardCard {
+        DashboardCardTitle(appText(Res.string.shop_readiness_title)) {
+            if (step != null) {
+                val complete = step == FirstShopNextStep.PreviewStorefront
+                DashboardStatusPill(appText(if (complete) Res.string.dashboard_readiness_complete else Res.string.dashboard_readiness_in_progress),
+                    if (complete) VendorStatusTone.Active else VendorStatusTone.Neutral, check = complete)
+            }
+        }
+        if (readiness != null) DashboardReadinessRows(readiness)
+        if (failure != null) {
+            VendorInlineError(appText(failure.userMessage))
+            TextButton(onClick = onRefresh, enabled = !loading) { Text(appText(Res.string.catalog_refresh)) }
+        } else if (step == null) {
+            VendorLoadingIndicator(appText(Res.string.first_shop_loading))
+        } else if (step != FirstShopNextStep.PreviewStorefront) {
+            HorizontalDivider()
+            Text(appText(Res.string.shop_next_step), style = MaterialTheme.typography.labelLarge)
+            when (step) {
+                FirstShopNextStep.AwaitApproval -> FirstShopStep(
+                    Res.string.first_shop_approval,
+                    Res.string.first_shop_approval_pending,
+                )
+                FirstShopNextStep.ReviewVisibility -> FirstShopStep(
+                    Res.string.first_shop_public_status,
+                    Res.string.first_shop_visibility_review,
+                )
+                is FirstShopNextStep.SetPublicProfile -> FirstShopStep(
+                    Res.string.first_shop_profile,
+                    if (step.canEdit) Res.string.first_shop_profile_missing else Res.string.first_shop_profile_owner,
+                    action = Res.string.storefront_edit.takeIf { step.canEdit },
+                    onAction = onProfile,
+                )
+                is FirstShopNextStep.ReviewHours -> FirstShopStep(
+                    Res.string.first_shop_availability,
+                    Res.string.shop_review_hours_setup,
+                    action = Res.string.first_shop_review_settings,
+                    onAction = onStore,
+                )
+                is FirstShopNextStep.StartProduct -> FirstShopStep(
+                    Res.string.first_shop_first_product,
+                    if (step.draftId == null) Res.string.first_shop_product_needed else Res.string.catalog_local_draft_badge,
+                    action = if (step.draftId == null) Res.string.catalog_add else Res.string.catalog_resume_draft,
+                    onAction = { if (step.draftId == null) onAddProduct() else onEditProduct(step.draftId) },
+                )
+                is FirstShopNextStep.FinishProduct -> FirstProductStep(step.product, onEditProduct)
+                FirstShopNextStep.PreviewStorefront -> Unit
+            }
+        }
+        if (readiness?.approvalStatus == "APPROVED") {
+            OutlinedButton(
+                onClick = onPreview,
+                enabled = failure == null,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.primary),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Icon(Icons.Outlined.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(appText(Res.string.first_shop_preview), modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
             }
         }
     }
 }
+
+@Composable
+private fun DashboardReadinessRows(readiness: FirstShopReadiness) {
+    val approved = readiness.approvalStatus == "APPROVED"
+    val visible = readiness.storefrontVisible
+    val ordering = readiness.shopOrderingStatus()
+    DashboardReadinessRow(Icons.Outlined.VerifiedUser, appText(Res.string.first_shop_approval),
+        appText(if (approved) Res.string.shop_state_approved else Res.string.shop_state_unapproved),
+        if (approved) VendorStatusTone.Active else VendorStatusTone.Attention)
+    DashboardReadinessRow(Icons.Outlined.Storefront, appText(Res.string.first_shop_public_status),
+        appText(if (visible) Res.string.shop_state_visible else Res.string.shop_state_hidden),
+        if (visible) VendorStatusTone.Active else VendorStatusTone.Neutral)
+    DashboardReadinessRow(Icons.Outlined.ShoppingCart, appText(Res.string.shop_ordering_title), appText(ordering.label), ordering.tone)
+}
+
+@Composable
+private fun DashboardReadinessRow(icon: ImageVector, label: String, status: String, tone: VendorStatusTone) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 280.dp || LocalDensity.current.fontScale > 1.2f) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, Modifier.size(19.dp))
+                    Text(label, style = MaterialTheme.typography.bodyMedium)
+                }
+                DashboardStatusPill(status, tone, Modifier.padding(start = 28.dp), check = tone == VendorStatusTone.Active)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.size(19.dp))
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                DashboardStatusPill(status, tone, check = tone == VendorStatusTone.Active)
+            }
+        }
+    }
+}
+
+internal enum class ShopOrderingStatus { Hidden, NotAccepting, Accepting, ScheduledOnly }
+
+internal fun FirstShopReadiness.shopOrderingStatus(): ShopOrderingStatus = when {
+    !storefrontVisible -> ShopOrderingStatus.Hidden
+    orderingStatus == "SCHEDULED_ONLY" -> ShopOrderingStatus.ScheduledOnly
+    orderingStatus == "ACCEPTING_ORDERS" -> ShopOrderingStatus.Accepting
+    orderingStatus == "NOT_ACCEPTING" -> ShopOrderingStatus.NotAccepting
+    storeStatus == "OUTSIDE_HOURS" && storefront?.canAcceptOrders == true -> ShopOrderingStatus.ScheduledOnly
+    storefront?.canAcceptOrders == true || (canAcceptOrders && products.any { it.orderable }) -> ShopOrderingStatus.Accepting
+    else -> ShopOrderingStatus.NotAccepting
+}
+
+@Composable
+internal fun ShopReadinessSummary(readiness: FirstShopReadiness) {
+    val approved = readiness.approvalStatus == "APPROVED"
+    val ordering = readiness.shopOrderingStatus()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        VendorTitleStatusRow(
+            title = appText(Res.string.first_shop_approval),
+            status = appText(if (approved) Res.string.shop_state_approved else Res.string.shop_state_unapproved),
+            tone = if (approved) VendorStatusTone.Active else VendorStatusTone.Attention,
+        )
+        VendorTitleStatusRow(
+            title = appText(Res.string.first_shop_public_status),
+            status = appText(if (readiness.storefrontVisible) Res.string.shop_state_visible else Res.string.shop_state_hidden),
+            tone = if (readiness.storefrontVisible) VendorStatusTone.Active else VendorStatusTone.Neutral,
+        )
+        VendorTitleStatusRow(
+            title = appText(Res.string.shop_ordering_title),
+            status = appText(ordering.label),
+            tone = ordering.tone,
+        )
+    }
+}
+
+private val ShopOrderingStatus.label: StringResource
+    get() = when (this) {
+        ShopOrderingStatus.Hidden -> Res.string.shop_orders_hidden
+        ShopOrderingStatus.NotAccepting -> Res.string.shop_orders_unavailable
+        ShopOrderingStatus.Accepting -> Res.string.shop_orders_accepting
+        ShopOrderingStatus.ScheduledOnly -> Res.string.shop_orders_scheduled
+    }
+
+private val ShopOrderingStatus.tone: VendorStatusTone
+    get() = when (this) {
+        ShopOrderingStatus.Hidden -> VendorStatusTone.Neutral
+        ShopOrderingStatus.NotAccepting, ShopOrderingStatus.ScheduledOnly -> VendorStatusTone.Attention
+        ShopOrderingStatus.Accepting -> VendorStatusTone.Active
+    }
 
 @Composable
 private fun FirstShopStep(
@@ -225,18 +341,27 @@ internal fun PublicStorefrontPreview(
                     }
                     when {
                         storefront == null && !loading && failure == null -> item(key = "not-published") {
-                            Text(appText(Res.string.first_shop_unpublished))
+                            VendorCard {
+                                Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(appText(Res.string.shop_state_hidden), style = MaterialTheme.typography.titleMedium)
+                                    Text(appText(when {
+                                        readiness?.approvalStatus != "APPROVED" -> Res.string.first_shop_approval_pending
+                                        "STOREFRONT_HIDDEN" in readiness.requirements -> Res.string.first_shop_visibility_review
+                                        else -> Res.string.first_shop_unpublished
+                                    }), style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
                         }
                         storefront != null && productId == null -> {
-                            item(key = "storefront") { PublicStoreHeader(storefront, readiness.storeStatus, loadImage) }
+                            item(key = "storefront") { PublicStoreHeader(storefront, readiness.shopOrderingStatus(), loadImage) }
                             items(storefront.products, key = { "public-product-${it.id}" }) { product ->
                                 val revision = readiness.products.firstOrNull { it.productId == product.id }?.revision
                                 PublicProductRow(product, revision, loadImage) { productId = product.id }
                             }
                         }
                         selected != null -> item(key = "product-detail-${selected.id}") {
-                            val revision = readiness.products.firstOrNull { it.productId == selected.id }?.revision
-                            PublicProductDetails(selected, storefront, revision, loadImage)
+                            val publication = readiness.products.firstOrNull { it.productId == selected.id }
+                            PublicProductDetails(selected, storefront, publication, loadImage)
                         }
                         productId != null && !loading && failure == null -> item(key = "product-not-public") {
                             Text(appText(Res.string.first_shop_product_not_public))
@@ -250,7 +375,7 @@ internal fun PublicStorefrontPreview(
 }
 
 @Composable
-private fun PublicStoreHeader(storefront: FirstShopPublicStorefront, storeStatus: String?, loadImage: suspend (String) -> ByteArray?) {
+private fun PublicStoreHeader(storefront: FirstShopPublicStorefront, ordering: ShopOrderingStatus, loadImage: suspend (String) -> ByteArray?) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         storefront.coverUrl?.let { url ->
             PublicImage(url, Res.string.storefront_cover, Modifier.fillMaxWidth().height(132.dp), loadImage)
@@ -265,8 +390,9 @@ private fun PublicStoreHeader(storefront: FirstShopPublicStorefront, storeStatus
         storefront.description?.let { Text(it) }
         storefront.contactEmail?.let { KeyValueRow(appText(Res.string.storefront_email), it) }
         storefront.contactPhone?.let { KeyValueRow(appText(Res.string.storefront_phone), it) }
-        VendorStatusBadge(appText(shopStatus(storeStatus, storefront.canAcceptOrders == true)),
-            if (storefront.canAcceptOrders == true) VendorStatusTone.Active else VendorStatusTone.Attention)
+        VendorStatusBadge(appText(ordering.label), ordering.tone)
+        Text(appText(Res.string.shop_preview_saved_snapshot), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         ReferenceRow(Res.string.first_shop_shop_reference, storefront.publicReference)
     }
 }
@@ -292,10 +418,11 @@ private fun PublicProductRow(product: CatalogProductDto, revision: Long?, loadIm
 private fun PublicProductDetails(
     product: CatalogProductDto,
     storefront: FirstShopPublicStorefront,
-    revision: Long?,
+    publication: FirstShopReadinessProduct?,
     loadImage: suspend (String) -> ByteArray?,
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val revision = publication?.revision
         val images = (listOfNotNull(product.imageUrl) + product.imageUrls).filter(String::isNotBlank).distinct()
         val current = images.firstOrNull()
         if (images.size <= 1) {
@@ -326,6 +453,17 @@ private fun PublicProductDetails(
             else -> Res.string.first_shop_product_unorderable
         }
         VendorStatusBadge(appText(orderStatus), if (orderable) VendorStatusTone.Active else VendorStatusTone.Attention)
+        val fulfillment = publication?.fulfillmentOptions.orEmpty()
+        if (fulfillment.isNotEmpty()) {
+            HorizontalDivider()
+            Text(appText(Res.string.shop_fulfillment_title), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() })
+            fulfillment.forEach { option ->
+                option.modeLabel()?.let { KeyValueRow(appText(it), appText(option.availabilityLabel())) }
+            }
+            Text(appText(Res.string.shop_fulfillment_checkout_tip), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         HorizontalDivider()
         Text(storefront.name, style = MaterialTheme.typography.titleSmall)
         ReferenceRow(Res.string.first_shop_shop_reference, storefront.publicReference)
@@ -358,16 +496,28 @@ private fun PublicImage(
     }
 }
 
-private fun shopStatus(status: String?, canAcceptOrders: Boolean): StringResource = when (status) {
-    "PAUSED" -> Res.string.store_state_paused
-    "NOT_ACCEPTING_ORDERS" -> Res.string.store_state_orders_paused
-    "TEMPORARILY_CLOSED" -> Res.string.store_state_temporary
-    "CLOSED_BY_EXCEPTION" -> Res.string.store_state_exception
-    "OUTSIDE_HOURS" -> Res.string.store_state_outside
-    "MERCHANT_INACTIVE" -> Res.string.store_state_inactive
-    "NOT_CONFIGURED" -> if (canAcceptOrders) Res.string.store_state_open else Res.string.store_state_setup
-    else -> if (canAcceptOrders) Res.string.store_state_open else Res.string.store_state_unavailable
+private fun FirstShopFulfillmentOption.modeLabel(): StringResource? = when (mode) {
+    "EXPRESS" -> Res.string.shop_fulfillment_express
+    "SCHEDULED" -> Res.string.shop_fulfillment_scheduled
+    "SHOP_PICKUP" -> Res.string.shop_fulfillment_pickup
+    "RELAY_POINT" -> Res.string.shop_fulfillment_relay
+    else -> null
 }
+
+private fun FirstShopFulfillmentOption.availabilityLabel(): StringResource = when (reason) {
+    null -> Res.string.shop_fulfillment_eligible
+    "NOT_PUBLISHED" -> Res.string.first_shop_product_not_public
+    "PRODUCT_UNAVAILABLE" -> Res.string.first_shop_product_unorderable
+    "STORE_PAUSED" -> Res.string.shop_orders_paused_all
+    "SHOP_CLOSED" -> Res.string.shop_fulfillment_closed
+    "EXPRESS_ONLY" -> Res.string.shop_fulfillment_express_only
+    "MODE_NOT_CONFIGURED" -> Res.string.shop_fulfillment_not_configured
+    "MISSING_WEIGHT" -> Res.string.shop_fulfillment_missing_weight
+    "SHOP_PICKUP_NOT_SUPPORTED" -> Res.string.shop_fulfillment_pickup_unavailable
+    "RELAY_CATEGORY_RESTRICTED" -> Res.string.shop_fulfillment_relay_category
+    else -> Res.string.first_shop_product_unorderable
+}
+
 
 @Composable
 private fun categoryLabel(category: String): String = when (category) {

@@ -122,6 +122,31 @@ class VendorActivityClientTest {
     }
 
     @Test
+    fun transfersAndLedgerAmountsDecodeAndConflictingTransferEvidenceFailsClosed() = runBlocking<Unit> {
+        val transfer = """{"id":"transfer-fixture","status":"CONFIRMED","amountCfa":3000,"publicReference":"BANK-REF",
+            "initiatedAt":"2026-11-08T11:00:00Z","confirmedAt":"2026-11-08T12:00:00Z"}"""
+        val first = payout("Paid").replace("\"ledgerEntries\":[]", """"grossSalesCfa":2000,"ledgerCommissionCfa":250,
+            "ledgerNetCfa":1850,"transferContributionCfa":1700,"payoutTransfer":$transfer""")
+        var payload = "[$first]"
+        val client = MerchantActivityApiClient(baseUrl, createSequoVendorHttpClient(baseUrl, engine = MockEngine { request ->
+            respond(if (request.url.encodedPath.endsWith("merchant-payouts")) payload else "[$order]", HttpStatusCode.OK, headers)
+        }))
+        try {
+            val row = assertIs<ApiResult.Success<MerchantActivitySnapshot>>(client.load("merchant-A", includeReturns = false)).value.payouts.single()
+            assertEquals(2_000L, row.grossSalesCfa)
+            assertEquals(250L, row.ledgerCommissionCfa)
+            assertEquals(1_850L, row.ledgerNetCfa)
+            assertEquals(1_700L, row.transferContributionCfa)
+            assertEquals("2026-11-08T12:00:00Z", row.payoutTransfer?.confirmedAt)
+            assertEquals(Res.string.finance_payout_confirmed, payoutStageLabel(row))
+            val conflicting = first.replace("payout-Paid", "payout-Paid-2").replace("3000", "3001")
+            payload = "[$first,$conflicting]"
+            assertEquals(ApiFailureKind.Unexpected,
+                assertIs<ApiResult.Failure>(client.load("merchant-A", includeReturns = false)).error.kind)
+        } finally { client.close() }
+    }
+
+    @Test
     fun activityMoneyUsesWholeCfaAndKeepsTheSignOnAdjustments() {
         assertEquals("3 000 000 000 CFA", 3_000_000_000L.formatCfa())
         assertEquals("-100 CFA", (-100L).formatCfa())

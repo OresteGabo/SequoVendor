@@ -18,6 +18,8 @@ internal data class FirstShopReadiness(
     val storeConfigured: Boolean = false,
     val storeStatus: String? = null,
     val canAcceptOrders: Boolean = false,
+    val orderingStatus: String? = null,
+    val canManageStore: Boolean? = null,
     val requirements: List<String> = emptyList(),
     val storefront: FirstShopPublicStorefront? = null,
     val products: List<FirstShopReadinessProduct> = emptyList(),
@@ -35,8 +37,12 @@ internal data class FirstShopReadinessProduct(
     val canActivate: Boolean = false,
     val published: Boolean = false,
     val orderable: Boolean = false,
+    val fulfillmentOptions: List<FirstShopFulfillmentOption> = emptyList(),
     val requirements: List<String> = emptyList(),
 )
+
+@Serializable
+internal data class FirstShopFulfillmentOption(val mode: String, val reason: String? = null)
 
 @Serializable
 internal data class FirstShopPublicStorefront(

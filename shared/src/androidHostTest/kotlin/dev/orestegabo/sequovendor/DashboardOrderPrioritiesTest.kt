@@ -11,6 +11,8 @@ import dev.orestegabo.sequovendor.model.MerchantSubOrderStatus.PREPARING
 import dev.orestegabo.sequovendor.model.MerchantSubOrderStatus.REJECTED
 import dev.orestegabo.sequovendor.ui.dashboard.DashboardOrderPriorities
 import dev.orestegabo.sequovendor.ui.dashboard.DashboardOrderTask
+import dev.orestegabo.sequovendor.ui.dashboard.DashboardOrderTotals
+import dev.orestegabo.sequovendor.ui.dashboard.dashboardOrderTotals
 import dev.orestegabo.sequovendor.ui.dashboard.dashboardOrderPriorities
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -105,6 +107,34 @@ class DashboardOrderPrioritiesTest {
         assertNull(review.deadlineAt)
         assertFalse(review.pastDeadlineAtSnapshot)
         assertEquals(at(9), priorities.incoming.single().deadlineAt)
+    }
+
+    @Test
+    fun dashboardTotalsUseTheShopDateAndCountACompletedHandoffOnce() {
+        val current = "2026-01-02T00:15:00Z"
+        val previousUtcDay = "2026-01-01T23:30:00Z"
+        val received = order("today").copy(createdAt = previousUtcDay)
+        val handoff = order("finished", HANDED_TO_COURIER).copy(
+            createdAt = "2026-01-01T12:00:00Z", handedToCourierAt = previousUtcDay,
+        )
+        val unpaid = order("unpaid").copy(createdAt = current, orderPaymentStatus = "Pending")
+        val cancelled = order("cancelled", CANCELLED).copy(createdAt = current, deliveredAt = current)
+        val history = listOf(received, handoff, unpaid, cancelled)
+
+        val paris = dashboardOrderTotals(listOf(received), history, merchant, "Europe/Paris", current)
+        assertEquals(DashboardOrderTotals(2, 1, 1), paris)
+        val lome = dashboardOrderTotals(listOf(received), history, merchant, "Africa/Lome", current)
+        assertEquals(DashboardOrderTotals(1, 0, 0), lome)
+    }
+
+    @Test
+    fun dashboardDoesNotDisplayPartialOrCrossShopHistoryAsTotals() {
+        val received = order("today").copy(createdAt = at(0))
+        val partial = dashboardOrderTotals(listOf(received), null, merchant, "Africa/Lome", at(1))
+        val foreign = dashboardOrderTotals(listOf(received), listOf(received.copy(merchantId = "other-shop")),
+            merchant, "Africa/Lome", at(1))
+        assertEquals(DashboardOrderTotals(null, 1, null), partial)
+        assertEquals(partial, foreign)
     }
 
     private fun priorities(orders: List<MerchantSubOrder>): DashboardOrderPriorities =

@@ -67,6 +67,7 @@ import dev.orestegabo.sequovendor.core.fulfillment.VendorOrderResponseFeedback
 import dev.orestegabo.sequovendor.core.fulfillment.VendorOrderResponseNotice
 import dev.orestegabo.sequovendor.core.fulfillment.canRespondToMerchantOrder
 import dev.orestegabo.sequovendor.core.fulfillment.hasClosedCustomerOrder
+import dev.orestegabo.sequovendor.core.fulfillment.hasExpiredMerchantResponse
 import dev.orestegabo.sequovendor.core.fulfillment.parsePackingPackageCount
 import dev.orestegabo.sequovendor.core.fulfillment.primaryVendorAction
 import dev.orestegabo.sequovendor.core.fulfillment.showsHandoff
@@ -135,7 +136,12 @@ internal fun OrdersContent(
     val tabs = VendorOrdersTab.entries
     val allOrders = remember(orders, historyOrders) { (orders + historyOrders).distinctBy(MerchantSubOrder::id) }
     val matchedOrders = remember(allOrders, query) { allOrders.filterByReference(query) }
-    val byStage = remember(matchedOrders) { matchedOrders.groupBy(MerchantSubOrder::queueStage) }
+    val byStage = remember(matchedOrders) {
+        matchedOrders.groupBy(MerchantSubOrder::queueStage).mapValues { (stage, rows) ->
+            if (stage == VendorOrdersTab.New) rows.sortedWith(compareBy(nullsLast<Instant>()) { it.pendingResponseDueAt() })
+            else rows
+        }
+    }
     val sections = if (selectedTab == VendorOrdersTab.All) tabs.drop(1) else listOf(selectedTab)
     val hasMatchingOrder = sections.any { byStage[it].orEmpty().isNotEmpty() }
     val showActive = selectedTab !in setOf(VendorOrdersTab.HandedOff, VendorOrdersTab.Closed)
@@ -349,11 +355,12 @@ private fun OrderCard(
         Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             VendorTitleStatusRow(order.displayReference, order.responseStatusLabel(), order.responseStatusTone())
             cancellation?.operation?.let { Text(appText(it.outcomeLabel()), style = MaterialTheme.typography.labelLarge) }
-            order.displayOrderReference?.let { KeyValueRow(appText(Res.string.order_id), it) }
-            OrderAmount(Res.string.order_item_subtotal, order.itemSubtotalCfa)
             order.fulfillmentLabel()?.let { KeyValueRow(appText(Res.string.order_fulfillment_mode), appText(it)) }
             OrderCurrentDeadline(order, sla = null, timezone = timezone)
-            if (order.packageCount > 0) KeyValueRow(appText(Res.string.order_packages), order.packageCount.toString())
+            OrderAmount(Res.string.order_item_subtotal, order.itemSubtotalCfa)
+            if (order.showsHandoff() && order.packageCount > 0) {
+                KeyValueRow(appText(Res.string.order_packages), order.packageCount.toString())
+            }
             OrderResponseDisposition(order)
             OrderResponseFeedbackContent(
                 notice = responseNotice,
@@ -363,17 +370,25 @@ private fun OrderCard(
                 onRetryResponse = onRetryResponse,
             )
 
-            if (action == VendorOrderAction.MarkPacked) {
-                Button(onClick = { onOpenDetail(order) }, modifier = Modifier.fillMaxWidth()) {
-                    OrderActionLabel(appText(Res.string.order_open_packing), order.displayReference)
+            when {
+                action == VendorOrderAction.MarkPacked || order.status == MerchantSubOrderStatus.PACKED_READY && order.showsHandoff() -> {
+                    Button(onClick = { onOpenDetail(order) }, modifier = Modifier.fillMaxWidth()) {
+                        val destination = if (action == VendorOrderAction.MarkPacked) Res.string.order_open_packing
+                            else Res.string.order_open_handoff
+                        OrderActionLabel(appText(destination), order.displayReference)
+                    }
                 }
-            } else {
-                if (action != null) Button(
-                    onClick = { onOrderAction(order, action, null) },
-                    enabled = !actionInProgress && (action != VendorOrderAction.Accept || !responseLocked),
-                    modifier = Modifier.fillMaxWidth(),
-                ) { OrderActionLabel(action.label(), order.displayReference) }
-                OutlinedButton(onClick = { onOpenDetail(order) }, modifier = Modifier.fillMaxWidth()) {
+                action != null -> {
+                    Button(
+                        onClick = { onOrderAction(order, action, null) },
+                        enabled = !actionInProgress && (action != VendorOrderAction.Accept || !responseLocked),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { OrderActionLabel(action.label(), order.displayReference) }
+                    TextButton(onClick = { onOpenDetail(order) }, modifier = Modifier.fillMaxWidth()) {
+                        OrderActionLabel(appText(Res.string.order_view_detail), order.displayReference)
+                    }
+                }
+                else -> OutlinedButton(onClick = { onOpenDetail(order) }, modifier = Modifier.fillMaxWidth()) {
                     OrderActionLabel(appText(Res.string.order_view_detail), order.displayReference)
                 }
             }
@@ -481,6 +496,9 @@ private fun OrderDetailContent(
                         SelectionContainer { KeyValueRow(appText(Res.string.order_id), reference) }
                     }
                     order.fulfillmentLabel()?.let { KeyValueRow(appText(Res.string.order_fulfillment_mode), appText(it)) }
+                    order.orderPaymentStatus?.let {
+                        KeyValueRow(appText(Res.string.finance_customer_payment), customerPaymentState(it))
+                    }
                     if (order.packageCount > 0 && !order.showsHandoff()) {
                         KeyValueRow(appText(Res.string.order_packages), order.packageCount.toString())
                     }
@@ -489,7 +507,12 @@ private fun OrderDetailContent(
                         KeyValueRow(appText(Res.string.finance_order_state), appText(state))
                     }
                     OrderCurrentDeadline(order, sla, timezone)
-                    if (customerOrderState != Res.string.incoming_order_review) OrderResponseDisposition(order)
+                    if (!order.cancellationReviewPending && customerOrderState != Res.string.incoming_order_review) {
+                        OrderResponseDisposition(order)
+                    }
+                    if (order.cancellationReviewPending && cancellation?.holdsFulfillment != true) {
+                        Text(appText(Res.string.order_next_step_review_hold), style = MaterialTheme.typography.bodyMedium)
+                    }
                     OrderResponseFeedbackContent(
                         notice = responseNotice,
                         enabled = !actionInProgress,
@@ -501,6 +524,26 @@ private fun OrderDetailContent(
                         Text(appText(Res.string.order_rejection_reason), style = MaterialTheme.typography.labelMedium)
                         Text(order.rejectionReason)
                     }
+                    if (action != null) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(appText(Res.string.order_next_step), modifier = Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(appText(action.instruction()), style = MaterialTheme.typography.bodyMedium)
+                        if (action != VendorOrderAction.MarkPacked) {
+                            OrderDetailActions(
+                                order = order,
+                                action = action,
+                                actionInProgress = !actionsEnabled ||
+                                    (action == VendorOrderAction.Accept && responseNotice.locksPendingResponse()),
+                                responseDrafts = responseDrafts,
+                                onOrderAction = onOrderAction,
+                            )
+                        }
+                    } else if (order.hasExpiredMerchantResponse() && order.status == MerchantSubOrderStatus.MERCHANT_PENDING) {
+                        OutlinedButton(onClick = onRefresh, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
+                            Text(appText(Res.string.orders_refresh))
+                        }
+                    }
                 }
             }
         }
@@ -511,21 +554,6 @@ private fun OrderDetailContent(
 
         if (order.showsHandoff()) item(key = "detail-handoff") {
             OrderHandoffPanel(order, handoff, isOffline, !responseInProgress && !isLoading, timezone, onRefresh)
-        }
-
-        if (action != null && action != VendorOrderAction.MarkPacked) item(key = "detail-actions") {
-            VendorCard {
-                Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OrderDetailActions(
-                        order = order,
-                        action = action,
-                        actionInProgress = actionInProgress || isOffline || isLoading ||
-                            (action == VendorOrderAction.Accept && responseNotice.locksPendingResponse()),
-                        responseDrafts = responseDrafts,
-                        onOrderAction = onOrderAction,
-                    )
-                }
-            }
         }
 
         item(key = "packing-heading") {
@@ -574,9 +602,6 @@ private fun OrderDetailContent(
                 Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(appText(Res.string.order_financial_summary), modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    order.orderPaymentStatus?.let {
-                        KeyValueRow(appText(Res.string.finance_customer_payment), customerPaymentState(it))
-                    }
                     OrderAmount(Res.string.order_item_subtotal, order.itemSubtotalCfa)
                     OrderAmount(Res.string.order_commission, order.commissionCfa)
                     OrderAmount(Res.string.order_net, order.merchantNetCfa)
@@ -930,7 +955,7 @@ private fun VendorOrdersTab.label(): StringResource = when (this) {
 }
 
 internal fun MerchantSubOrder.queueStage(): VendorOrdersTab {
-    if (hasClosedCustomerOrder()) return VendorOrdersTab.Closed
+    if (hasClosedCustomerOrder() || hasExpiredMerchantResponse()) return VendorOrdersTab.Closed
     return when (status) {
         MerchantSubOrderStatus.MERCHANT_PENDING -> VendorOrdersTab.New
         MerchantSubOrderStatus.ACCEPTED, MerchantSubOrderStatus.PREPARING -> VendorOrdersTab.InProgress
@@ -939,6 +964,9 @@ internal fun MerchantSubOrder.queueStage(): VendorOrdersTab {
         MerchantSubOrderStatus.REJECTED, MerchantSubOrderStatus.CANCELLED -> VendorOrdersTab.Closed
     }
 }
+
+private fun MerchantSubOrder.pendingResponseDueAt(): Instant? =
+    (responseDeadlineAt ?: sellerResponseDueAt)?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
 internal fun List<MerchantSubOrder>.filterByReference(query: String): List<MerchantSubOrder> {
     if (query.isBlank()) return this
@@ -971,12 +999,18 @@ internal fun MerchantSubOrder.currentVendorAction(): VendorOrderAction? {
     if (status == MerchantSubOrderStatus.MERCHANT_PENDING) {
         return VendorOrderAction.Accept.takeIf { canRespondToMerchantOrder() }
     }
-    if (orderPaymentStatus?.equals("Validated", ignoreCase = true) == false ||
+    if (cancellationReviewPending || orderPaymentStatus?.equals("Validated", ignoreCase = true) == false ||
         orderStatus?.let { it !in setOf("ACCEPTED_FOR_FULFILLMENT", "AcceptedForFulfillment") } == true ||
         !deliveredAt.isNullOrBlank() ||
         responseState == "EXPIRED" || !responseExpiredAt.isNullOrBlank()
     ) return null
     return status.primaryVendorAction()
+}
+
+private fun VendorOrderAction.instruction(): StringResource = when (this) {
+    VendorOrderAction.Accept, VendorOrderAction.Reject -> Res.string.order_next_step_respond
+    VendorOrderAction.StartPreparation -> Res.string.order_next_step_prepare
+    VendorOrderAction.MarkPacked -> Res.string.order_next_step_pack
 }
 
 private fun MerchantSubOrder.serverHasPassed(deadline: String): Boolean {
@@ -987,7 +1021,7 @@ private fun MerchantSubOrder.serverHasPassed(deadline: String): Boolean {
 
 @Composable
 private fun MerchantSubOrder.responseStatusLabel(): String {
-    if (responseState == "EXPIRED" || !responseExpiredAt.isNullOrBlank()) {
+    if (hasExpiredMerchantResponse()) {
         return appText(Res.string.incoming_order_timeout)
     }
     if (status != MerchantSubOrderStatus.REJECTED && status != MerchantSubOrderStatus.CANCELLED) {
@@ -1001,13 +1035,14 @@ private fun MerchantSubOrder.responseStatusLabel(): String {
 }
 
 private fun MerchantSubOrder.responseStatusTone() = when {
-    responseState == "EXPIRED" || !responseExpiredAt.isNullOrBlank() -> VendorStatusTone.Critical
+    hasExpiredMerchantResponse() -> VendorStatusTone.Critical
     else -> status.statusTone()
 }
 
 @Composable
 private fun OrderResponseDisposition(order: MerchantSubOrder) {
     val label = when {
+        order.cancellationReviewPending -> Res.string.order_next_step_review_hold
         order.customerOrderUnderReview() -> Res.string.incoming_order_review
         order.merchantResponseDisposition == "ORDER_CANCELLED" -> Res.string.order_response_parent_cancelled
         else -> return

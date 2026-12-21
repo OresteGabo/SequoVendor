@@ -50,6 +50,10 @@ import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequo.design.SequoOutlineButton
 import dev.orestegabo.sequo.design.SequoPageHeader
 import dev.orestegabo.sequovendor.core.network.toApiFailure
+import dev.orestegabo.sequovendor.core.catalog.MediaUploadProgress
+import dev.orestegabo.sequovendor.core.catalog.PendingPhotoDraft
+import dev.orestegabo.sequovendor.core.catalog.VendorPhotoDrafts
+import dev.orestegabo.sequovendor.ui.catalog.PhotoUploadProgress
 import dev.orestegabo.sequovendor.core.store.MerchantStorefrontProfile
 import dev.orestegabo.sequovendor.core.store.MerchantStorefrontProfileClient
 import dev.orestegabo.sequovendor.core.store.StorefrontFields
@@ -77,6 +81,8 @@ internal class StorefrontEditorState {
     var draft by mutableStateOf<StorefrontFields?>(null)
     var change by mutableStateOf<StorefrontImageChange?>(null)
     var busy by mutableStateOf(false)
+    var uploading by mutableStateOf(false)
+    var uploadProgress by mutableStateOf<MediaUploadProgress?>(null)
     var preview by mutableStateOf(false)
     var issue by mutableStateOf<StringResource?>(null)
     var notice by mutableStateOf<StringResource?>(null)
@@ -96,6 +102,7 @@ internal fun StorefrontProfileDialog(
     state: StorefrontEditorState,
     ownerAccess: Boolean,
     pickPhoto: (suspend () -> StorefrontPhotoSelection)?,
+    photoDrafts: VendorPhotoDrafts? = null,
     onConfirmed: (MerchantStorefrontProfile) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -111,10 +118,25 @@ internal fun StorefrontProfileDialog(
         onConfirmed(next)
     }
 
+    suspend fun rememberImage(change: StorefrontImageChange?) {
+        photoDrafts?.write("storefront", change?.let {
+            PendingPhotoDraft(it.jpeg, it.revision, "${it.kind.name}:${it.key}")
+        })
+        state.change = change
+    }
+
     suspend fun refresh(rebaseImage: Boolean) {
         val next = client.get()
         applyProfile(next, keepEdits = true)
-        if (rebaseImage) state.change = state.change?.let { StorefrontImageChange(it.kind, it.jpeg, next.revision) }
+        if (next.canEdit && ownerAccess && state.change == null) {
+            photoDrafts?.read("storefront")?.let { photo ->
+                state.change = StorefrontImageChange(
+                    StorefrontImageKind.valueOf(photo.intent.substringBefore(':')),
+                    photo.jpeg, checkNotNull(photo.revision), photo.intent.substringAfter(':'),
+                )
+            }
+        }
+        if (rebaseImage) state.change?.let { rememberImage(StorefrontImageChange(it.kind, it.jpeg, next.revision)) }
     }
 
     suspend fun execute(operation: suspend () -> Unit) {
@@ -130,6 +152,8 @@ internal fun StorefrontProfileDialog(
                 else -> api.userMessage
             }
         } finally {
+            state.uploading = false
+            state.uploadProgress = null
             state.busy = false
         }
     }
@@ -168,7 +192,8 @@ internal fun StorefrontProfileDialog(
                     Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(SequoDesign.ScreenGutter),
                     verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
                 ) {
-                    if (state.busy) VendorLoadingIndicator(appText(Res.string.storefront_working))
+                    if (state.uploading) PhotoUploadProgress(state.uploadProgress)
+                    else if (state.busy) VendorLoadingIndicator(appText(Res.string.storefront_working))
                     state.issue?.let { VendorInlineError(appText(it)) }
                     state.notice?.let { VendorConfirmedMessage(appText(it)) }
                     val profile = state.confirmed
@@ -183,12 +208,14 @@ internal fun StorefrontProfileDialog(
                     if (profile != null && draft != null) {
                         val canEdit = profile.canEdit && ownerAccess
                         val editable = canEdit && !state.busy && !stale
+                        Text(appText(if (canEdit) Res.string.shop_profile_visibility_note else Res.string.first_shop_profile_owner),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (canEdit) {
                             TextButton(
                                 onClick = { state.preview = !state.preview },
                                 enabled = !state.busy,
                                 modifier = Modifier.align(Alignment.End),
-                            ) { Text(appText(if (state.preview) Res.string.storefront_edit else Res.string.storefront_preview)) }
+                            ) { Text(appText(if (state.preview) Res.string.storefront_edit else Res.string.shop_profile_preview)) }
                         }
                         if (!canEdit || state.preview) {
                             val fields = if (canEdit) draft else profile.fields
@@ -212,28 +239,43 @@ internal fun StorefrontProfileDialog(
                                     canChoose = editable && state.change == null && pickPhoto != null,
                                     canRemove = editable && state.change == null,
                                     canPublish = editable,
+                                    retry = state.issue != null,
                                     choose = {
                                         runOperation {
                                             when (val result = pickPhoto?.invoke()) {
                                                 is StorefrontPhotoSelection.Selected -> {
-                                                    state.change = StorefrontImageChange(kind, result.jpeg, profile.revision)
+                                                    val selected = StorefrontImageChange(kind, result.jpeg, profile.revision)
+                                                    state.change = selected
+                                                    rememberImage(selected)
                                                 }
                                                 StorefrontPhotoSelection.Failed -> state.issue = Res.string.storefront_photo_failed
                                                 StorefrontPhotoSelection.Cancelled, null -> Unit
                                             }
                                         }
                                     },
-                                    remove = { state.change = StorefrontImageChange(kind, null, profile.revision) },
+                                    remove = { runOperation { rememberImage(StorefrontImageChange(kind, null, profile.revision)) } },
                                     publish = { change ->
                                         runOperation {
                                             val saved = if (change.jpeg == null) client.removeImage(kind, change.revision, change.key)
-                                            else client.replaceImage(kind, change.revision, change.key, change.jpeg)
+                                            else {
+                                                state.uploading = true
+                                                client.replaceImage(kind, change.revision, change.key, change.jpeg) {
+                                                    state.uploadProgress = it
+                                                }
+                                            }
                                             applyProfile(saved, keepEdits = true)
                                             state.change = null
+                                            try {
+                                                photoDrafts?.write("storefront", null)
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Exception) {
+                                                state.issue = Res.string.catalog_photo_draft_issue
+                                            }
                                             state.notice = Res.string.storefront_saved
                                         }
                                     },
-                                    discard = { state.change = null },
+                                    discard = { runOperation { rememberImage(null) } },
                                 )
                             }
                         }
@@ -332,6 +374,7 @@ private fun StorefrontMediaCard(
     canChoose: Boolean,
     canRemove: Boolean,
     canPublish: Boolean,
+    retry: Boolean,
     choose: () -> Unit,
     remove: () -> Unit,
     publish: (StorefrontImageChange) -> Unit,
@@ -341,8 +384,18 @@ private fun StorefrontMediaCard(
     VendorCard {
         Column(Modifier.padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(appText(kind.label()), modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            StorefrontImage(client, kind, url, pending,
-                if (kind == StorefrontImageKind.Logo) Modifier.size(80.dp) else Modifier.fillMaxWidth().aspectRatio(StorefrontCoverAspectRatio))
+            val imageSize = if (kind == StorefrontImageKind.Logo) Modifier.size(80.dp)
+                else Modifier.fillMaxWidth().aspectRatio(StorefrontCoverAspectRatio)
+            if (pending != null && url != null) {
+                Text(appText(Res.string.catalog_photo_current), style = MaterialTheme.typography.labelLarge)
+            }
+            if (pending == null || url != null) {
+                StorefrontImage(client, kind, profile.thumbnailUrl(kind) ?: url, null, imageSize)
+            }
+            if (pending?.jpeg != null) {
+                Text(appText(Res.string.catalog_photo_pending_preview), style = MaterialTheme.typography.labelLarge)
+                StorefrontImage(client, kind, null, pending, imageSize)
+            }
             if (pending == null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SequoOutlineButton(onClick = choose, enabled = canChoose) {
@@ -354,7 +407,11 @@ private fun StorefrontMediaCard(
                 }
             } else {
                 SequoActionButton(onClick = { publish(pending) }, enabled = canPublish, modifier = Modifier.fillMaxWidth()) {
-                    Text(appText(if (pending.jpeg != null) Res.string.storefront_publish_photo else Res.string.storefront_confirm_remove))
+                    Text(appText(when {
+                        pending.jpeg == null -> Res.string.storefront_confirm_remove
+                        retry -> Res.string.catalog_photo_retry_upload
+                        else -> Res.string.storefront_publish_photo
+                    }))
                 }
                 TextButton(onClick = discard, enabled = canPublish, modifier = Modifier.fillMaxWidth()) {
                     Text(appText(Res.string.storefront_discard_photo))

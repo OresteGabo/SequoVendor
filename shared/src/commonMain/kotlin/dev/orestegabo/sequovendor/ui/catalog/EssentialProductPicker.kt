@@ -28,14 +28,17 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequovendor.core.catalog.CatalogProductReference
 import dev.orestegabo.sequovendor.core.catalog.filterEssentials
+import dev.orestegabo.sequovendor.feature.settings.AppLanguage
+import dev.orestegabo.sequovendor.feature.settings.LocalAppLanguage
 import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.model.CatalogCategory
 import kotlinx.coroutines.CancellationException
 import dev.orestegabo.sequovendor.ui.components.VendorTextField
 import sequovendor.shared.generated.resources.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun EssentialProductPicker(load: suspend () -> List<CatalogProductReference>, onDismiss: () -> Unit,
+internal fun EssentialProductPicker(load: suspend () -> List<CatalogProductReference>, taxonomy: List<CatalogCategory>, onDismiss: () -> Unit,
     onSelected: (CatalogProductReference) -> Unit) {
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf<String?>(null) }
@@ -52,6 +55,9 @@ internal fun EssentialProductPicker(load: suspend () -> List<CatalogProductRefer
         catch (_: Exception) { failed = true }
         finally { loading = false }
     }
+    val french = LocalAppLanguage.current == AppLanguage.French
+    fun categoryName(key: String) = taxonomy.categoryFor(key)?.displayTitle(french) ?: key
+    val referenceCategories = products.map(CatalogProductReference::category).distinct().sortedBy(::categoryName)
     val matches = remember(products, query, category) { products.filterEssentials(query, category) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -84,8 +90,8 @@ internal fun EssentialProductPicker(load: suspend () -> List<CatalogProductRefer
                 if (!loading && !failed) item {
                     LazyRow(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item { VendorChip(appText(Res.string.catalog_essentials_all), category == null, { category = null }) }
-                        items(listOf("grocery", "home", "beauty", "baby").filter { key -> products.any { it.category == key } }) { key ->
-                            VendorChip(appText(essentialCategoryLabel(key)), category == key, { category = key })
+                        items(referenceCategories, key = { it }) { key ->
+                            VendorChip(categoryName(key), category == key, { category = key })
                         }
                     }
                 }
@@ -109,7 +115,7 @@ internal fun EssentialProductPicker(load: suspend () -> List<CatalogProductRefer
                     else -> items(matches, key = { it.id }) { reference ->
                         ListItem(
                             headlineContent = { Text(reference.name) },
-                            supportingContent = { Text(appText(essentialCategoryLabel(reference.category))) },
+                            supportingContent = { Text(categoryName(reference.category)) },
                             modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) {
                                 focusManager.clearFocus()
                                 onSelected(reference)
@@ -124,12 +130,4 @@ internal fun EssentialProductPicker(load: suspend () -> List<CatalogProductRefer
             }
         }
     }
-}
-
-private fun essentialCategoryLabel(key: String) = when (key) {
-    "grocery" -> Res.string.catalog_essentials_grocery
-    "home" -> Res.string.catalog_essentials_home
-    "beauty" -> Res.string.catalog_essentials_care
-    "baby" -> Res.string.catalog_essentials_baby
-    else -> Res.string.catalog_essentials_all
 }

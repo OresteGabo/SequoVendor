@@ -5,13 +5,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import dev.orestegabo.sequovendor.core.media.compressVendorPhotoImage
 import kotlin.coroutines.resume
-import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readBytes
-import kotlinx.cinterop.useContents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -25,16 +24,10 @@ import platform.AVFoundation.AVCaptureDevice
 import platform.AVFoundation.AVMediaTypeVideo
 import platform.AVFoundation.authorizationStatusForMediaType
 import platform.AVFoundation.requestAccessForMediaType
-import platform.CoreGraphics.CGRectMake
-import platform.CoreGraphics.CGSizeMake
 import platform.Foundation.NSURL
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationOpenSettingsURLString
-import platform.UIKit.UIGraphicsImageRenderer
-import platform.UIKit.UIGraphicsImageRendererFormat
-import platform.UIKit.UIGraphicsImageRendererFormatRangeStandard
 import platform.UIKit.UIImage
-import platform.UIKit.UIImageJPEGRepresentation
 import platform.UIKit.UIImagePickerController
 import platform.UIKit.UIImagePickerControllerDelegateProtocol
 import platform.UIKit.UIImagePickerControllerOriginalImage
@@ -183,27 +176,7 @@ private fun catalogCameraPresenter(): UIViewController? {
 
 @OptIn(ExperimentalForeignApi::class)
 private fun encodeCatalogCapture(image: UIImage, capturedAt: Instant): CatalogCameraResult {
-    val (width, height) = image.size.useContents { width * image.scale to height * image.scale }
-    if (width <= 0 || height <= 0 || !width.isFinite() || !height.isFinite()) return CatalogCameraResult.ReadFailed
-    val ratio = minOf(1.0, CatalogCameraMaxEdge / maxOf(width, height))
-    val scaledWidth = (width * ratio).roundToInt().coerceAtLeast(1).toDouble()
-    val scaledHeight = (height * ratio).roundToInt().coerceAtLeast(1).toDouble()
-    val format = UIGraphicsImageRendererFormat().apply {
-        scale = 1.0
-        opaque = true
-        preferredRange = UIGraphicsImageRendererFormatRangeStandard
-    }
-    val renderer = UIGraphicsImageRenderer(size = CGSizeMake(scaledWidth, scaledHeight), format = format)
-    // Drawing the UIImage applies its orientation and discards the original capture metadata.
-    val upright = renderer.imageWithActions {
-        image.drawInRect(CGRectMake(0.0, 0.0, scaledWidth, scaledHeight))
-    }
-    for (quality in doubleArrayOf(0.90, 0.77, 0.62)) {
-        val data = UIImageJPEGRepresentation(upright, quality) ?: return CatalogCameraResult.ReadFailed
-        if (data.length in 1uL..CatalogCameraMaxJpegBytes.toULong()) {
-            return data.bytes?.readBytes(data.length.toInt())?.let { CatalogCameraResult.Captured(it, capturedAt) }
-                ?: CatalogCameraResult.ReadFailed
-        }
-    }
-    return CatalogCameraResult.TooLarge
+    val data = compressVendorPhotoImage(image) ?: return CatalogCameraResult.ReadFailed
+    return data.bytes?.readBytes(data.length.toInt())?.let { CatalogCameraResult.Captured(it, capturedAt) }
+        ?: CatalogCameraResult.ReadFailed
 }

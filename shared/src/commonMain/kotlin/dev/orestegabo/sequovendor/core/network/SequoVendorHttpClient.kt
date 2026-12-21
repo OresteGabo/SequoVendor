@@ -204,6 +204,7 @@ val defaultNetworkJson = Json {
 }
 
 private val apiErrorLabels = setOf("code", "reason", "error")
+private val catalogPolicyCodes = setOf("catalog_classification_invalid", "catalog_publication_blocked")
 private val apiErrorLabelPattern = Regex("[A-Za-z][A-Za-z0-9_-]{0,95}")
 
 private suspend fun HttpResponse.protocolErrorFields(): String? {
@@ -219,7 +220,13 @@ private suspend fun HttpResponse.protocolErrorFields(): String? {
     val knownFields = fields.filter { (name, value) ->
         name in apiErrorLabels && value is JsonPrimitive && value.isString && apiErrorLabelPattern.matches(value.content)
     }
-    return knownFields.takeIf { it.isNotEmpty() }?.let { JsonObject(it).toString() }
+    val code = (knownFields["code"] as? JsonPrimitive)?.content
+    val catalogReason = if (code in catalogPolicyCodes) {
+        ((fields["details"] as? JsonObject)?.get("reason") as? JsonPrimitive)
+            ?.takeIf { it.isString && apiErrorLabelPattern.matches(it.content) }
+    } else null
+    val safeFields = if (catalogReason == null) knownFields else knownFields + ("reason" to catalogReason)
+    return safeFields.takeIf { it.isNotEmpty() }?.let { JsonObject(it).toString() }
 }
 
 internal fun workspaceMonotonicMillis(): () -> Long {
@@ -257,6 +264,7 @@ data class ApiFailure(
     val statusCode: Int? = null,
     val retryAfterMillis: Long? = null,
     val code: String? = null,
+    val reason: String? = null,
 ) {
     val userMessage: StringResource
         get() = kind.userMessage
@@ -290,7 +298,14 @@ fun <T> ApiResult<T>.toUiState(isEmpty: (T) -> Boolean = { false }): UiState<T> 
 
 fun Throwable.toApiFailure(): ApiFailure =
     when (this) {
-        is SequoVendorApiException -> statusCode.toApiFailure(retryAfterMillis)
+        is SequoVendorApiException -> {
+            val fields = responseBody?.let { runCatching { defaultNetworkJson.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+            val code = (fields?.get("code") as? JsonPrimitive)?.content?.takeIf { it in catalogPolicyCodes }
+            statusCode.toApiFailure(retryAfterMillis).copy(
+                code = code,
+                reason = (fields?.get("reason") as? JsonPrimitive)?.content?.takeIf { code != null },
+            )
+        }
         is AuthApiException -> statusCode.toApiFailure((cause as? SequoVendorApiException)?.retryAfterMillis)
         is SequoVendorNetworkException,
         is HttpRequestTimeoutException,

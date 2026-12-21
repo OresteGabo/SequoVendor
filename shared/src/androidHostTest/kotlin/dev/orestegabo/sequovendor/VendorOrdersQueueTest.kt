@@ -74,7 +74,9 @@ class VendorOrdersQueueTest {
         )
 
         assertEquals(VendorOrderAction.Accept, timed.currentVendorAction())
-        assertNull(timed.copy(serverNow = "2026-11-07T10:15:00Z").currentVendorAction())
+        val expiredBeforeWriteback = timed.copy(serverNow = "2026-11-07T10:15:00Z")
+        assertNull(expiredBeforeWriteback.currentVendorAction())
+        assertEquals(VendorOrdersTab.Closed, expiredBeforeWriteback.queueStage())
         assertNull(pending.copy(orderPaymentStatus = "Pending").currentVendorAction())
         assertNull(pending.copy(orderStatus = "CANCELLED").currentVendorAction())
         assertEquals(VendorOrderAction.StartPreparation, pending.copy(status = MerchantSubOrderStatus.ACCEPTED).currentVendorAction())
@@ -93,6 +95,11 @@ class VendorOrdersQueueTest {
 
         assertEquals(VendorOrdersTab.InProgress, refreshed.queueStage())
         assertEquals(VendorOrderAction.StartPreparation, refreshed.currentVendorAction())
+        assertNull(refreshed.copy(cancellationReviewPending = true).currentVendorAction())
+        assertEquals(VendorOrderAction.MarkPacked,
+            refreshed.copy(status = MerchantSubOrderStatus.PREPARING).currentVendorAction())
+        assertNull(refreshed.copy(status = MerchantSubOrderStatus.PREPARING,
+            cancellationReviewPending = true).currentVendorAction())
         assertEquals(Res.string.incoming_order_review, refreshed.customerOrderStateResource())
         assertEquals(Res.string.finance_order_accepted, refreshed.copy(orderUnderReview = false,
             responseDisposition = "OPERATIONS_REVIEW_REQUIRED").customerOrderStateResource())

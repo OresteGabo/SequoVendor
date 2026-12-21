@@ -3,10 +3,14 @@ package dev.orestegabo.sequovendor
 import dev.orestegabo.sequovendor.core.catalog.CatalogApiClient
 import dev.orestegabo.sequovendor.core.catalog.CatalogDraftState
 import dev.orestegabo.sequovendor.core.catalog.NetworkVendorCatalogRepository
+import dev.orestegabo.sequovendor.core.catalog.toManageCatalogProductRequest
+import dev.orestegabo.sequovendor.core.catalog.toPatchCatalogProductRequest
 import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.core.network.ApiResult
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
+import dev.orestegabo.sequovendor.core.network.safeApiCall
 import dev.orestegabo.sequovendor.model.CatalogProduct
+import dev.orestegabo.sequovendor.model.CatalogProductKind
 import dev.orestegabo.sequovendor.model.CatalogFoodOption
 import dev.orestegabo.sequovendor.model.CatalogFoodOptionGroup
 import dev.orestegabo.sequovendor.model.CatalogProductStatus
@@ -39,6 +43,62 @@ class VendorCatalogPublishingTest {
     private val baseUrl = "https://catalog.sequoservice.test"
     private val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
     private val active = """{"id":"server-product","merchantId":"merchant-1","name":"Mango","priceCfa":750,"detail":"Fresh mango"}"""
+
+    @Test
+    fun sharedTaxonomyProvidesLocalizedChoicesAndProductPolicies() = runBlocking {
+        val engine = MockEngine { request ->
+            assertEquals("/api/catalog/taxonomy", request.url.encodedPath)
+            respond("""{"version":1,"categories":[{"key":"food","title":"Food","titleFr":"Restauration",
+                "allowedKinds":["SellerSpecific"],"allowsFoodOptions":true,"allowsMeasurement":false,"allowsPacks":false,
+                "subcategories":[{"key":"hot-meals","title":"Hot meals","titleFr":"Plats chauds"}]}]}""",
+                HttpStatusCode.OK, jsonHeaders)
+        }
+        createSequoVendorHttpClient(baseUrl, engine = engine).use { http ->
+            val food = CatalogApiClient(baseUrl, http).categories().single()
+            assertEquals("Restauration", food.displayTitle(french = true))
+            assertEquals("Plats chauds", food.subcategories.single().displayTitle(french = true))
+            assertEquals(listOf(CatalogProductKind.SellerSpecific), food.allowedKinds)
+            assertTrue(food.allowsFoodOptions)
+            assertFalse(food.allowsMeasurement)
+            assertFalse(food.allowsPacks)
+        }
+    }
+
+    @Test
+    fun explicitClassificationAndPackDoNotRewriteLegacyDrafts() {
+        val legacy = Json.decodeFromString<CatalogProduct>(
+            """{"id":"legacy","name":"Old sandals","category":"Fashion","subcategory":"Shoes","revision":4}""",
+        )
+        val unchanged = legacy.toPatchCatalogProductRequest()
+        assertEquals("Fashion", unchanged.category)
+        assertEquals("Shoes", unchanged.subcategory)
+        assertNull(unchanged.taxonomyVersion)
+        assertTrue("packQuantity" !in unchanged.clearFields)
+
+        val reviewed = legacy.copy(category = "footwear", subcategory = "sandals", taxonomyReviewed = true, packQuantity = 6)
+        assertEquals(1, reviewed.toManageCatalogProductRequest("shop").taxonomyVersion)
+        val changed = reviewed.toPatchCatalogProductRequest()
+        assertEquals("sandals", changed.subcategory)
+        assertEquals(1, changed.taxonomyVersion)
+        assertEquals(6, changed.packQuantity)
+        assertTrue("packQuantity" in reviewed.copy(packQuantity = null, packQuantityCleared = true)
+            .toPatchCatalogProductRequest().clearFields)
+    }
+
+    @Test
+    fun publishErrorsRetainOnlyKnownCatalogCodesAndReasons() = runBlocking {
+        val engine = MockEngine {
+            respond("""{"code":"catalog_publication_blocked","message":"internal diagnostic",
+                "details":{"reason":"OPTIONS","record":"private-id"}}""", HttpStatusCode.BadRequest, jsonHeaders)
+        }
+        createSequoVendorHttpClient(baseUrl, engine = engine).use { http ->
+            val failure = assertIs<ApiResult.Failure>(safeApiCall { CatalogApiClient(baseUrl, http).categories() }).error
+            assertEquals("catalog_publication_blocked", failure.code)
+            assertEquals("OPTIONS", failure.reason)
+            assertFalse(failure.toString().contains("internal diagnostic"))
+            assertFalse(failure.toString().contains("private-id"))
+        }
+    }
 
     @Test
     fun merchantPolicyPreservesTheFloorOnToggleAndClearsItOnlyOnRequest(): Unit = runBlocking {

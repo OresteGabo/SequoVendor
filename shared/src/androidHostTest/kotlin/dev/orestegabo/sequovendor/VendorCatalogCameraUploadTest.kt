@@ -17,6 +17,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -150,6 +151,8 @@ class VendorCatalogCameraUploadTest {
     fun nativeSizedMultipartSurvivesWorkspaceAccessRefresh(): Unit = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val uploadedLength = AtomicInteger()
+        val transferred = AtomicLong()
+        val reportedTotal = AtomicLong()
         val requests = AtomicInteger()
         val upload = ByteArray(384 * 1024) { (it % 256).toByte() }
         server.createContext("/api/merchant/catalog/products/product-a/photos/camera") { request ->
@@ -175,10 +178,16 @@ class VendorCatalogCameraUploadTest {
             ).use { http ->
                 val result = CatalogApiClient(localUrl, http).uploadCameraPhoto(
                     "shop-a", original, upload, "device-a", capturedAt,
+                    onProgress = { progress ->
+                        transferred.set(progress.sentBytes)
+                        reportedTotal.set(progress.totalBytes ?: 0)
+                    },
                 )
                 assertEquals(8L, result.revision)
                 assertEquals(2, requests.get())
                 assertTrue(uploadedLength.get() > upload.size)
+                assertEquals(uploadedLength.get().toLong(), transferred.get())
+                assertEquals(uploadedLength.get().toLong(), reportedTotal.get())
             }
         } finally {
             server.stop(0)

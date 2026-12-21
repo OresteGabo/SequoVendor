@@ -16,9 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import dev.orestegabo.sequovendor.model.MerchantSubOrderStatus
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -53,6 +56,7 @@ internal fun VendorChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     role: Role = Role.Tab,
+    shape: Shape = SequoDesign.ControlShape,
 ) {
     val colors = MaterialTheme.colorScheme
     val background = if (selected) colors.primary else colors.surface.copy(alpha = 0.78f)
@@ -61,9 +65,9 @@ internal fun VendorChip(
         modifier = modifier
             .widthIn(min = 48.dp, max = 260.dp)
             .heightIn(min = maxOf(48.dp, SequoDesign.ControlHeight))
-            .clip(SequoDesign.ControlShape)
+            .clip(shape)
             .background(background)
-            .border(1.dp, border, SequoDesign.ControlShape)
+            .border(1.dp, border, shape)
             .selectable(selected = selected, onClick = onClick, role = role)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
@@ -187,7 +191,12 @@ internal fun MerchantSubOrderStatus.statusTone() = when (this) {
 }
 
 @Composable
-internal fun VendorStatusBadge(label: String, tone: VendorStatusTone, modifier: Modifier = Modifier) {
+internal fun VendorStatusBadge(
+    label: String,
+    tone: VendorStatusTone,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
     val colors = MaterialTheme.colorScheme
     val (container, text) = when (tone) {
         VendorStatusTone.Neutral -> colors.surfaceContainerHigh to colors.onSurface
@@ -197,7 +206,13 @@ internal fun VendorStatusBadge(label: String, tone: VendorStatusTone, modifier: 
     }
     Surface(modifier = modifier, shape = SequoDesign.ControlShape,
         color = container, contentColor = text) {
-        Text(label, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            style = MaterialTheme.typography.labelMedium)
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            icon?.let { Icon(it, contentDescription = null, modifier = Modifier.size(14.dp)) }
+            Text(label, style = MaterialTheme.typography.labelMedium)
+        }
     }
 }

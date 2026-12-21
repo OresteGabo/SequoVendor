@@ -58,6 +58,7 @@ import dev.orestegabo.sequo.design.SequoOutlineButton
 import dev.orestegabo.sequovendor.core.catalog.CatalogApprovedReference
 import dev.orestegabo.sequovendor.core.catalog.CatalogGalleryImage
 import dev.orestegabo.sequovendor.core.catalog.CatalogProductGallery
+import dev.orestegabo.sequovendor.core.catalog.MediaUploadProgress
 import dev.orestegabo.sequovendor.core.network.ApiFailure
 import dev.orestegabo.sequovendor.core.network.ApiResult
 import dev.orestegabo.sequovendor.feature.settings.appText
@@ -76,6 +77,7 @@ internal data class CatalogGalleryActions(
     val save: suspend (CatalogProduct, Long, List<String>, String?) -> ApiResult<CatalogProductGallery>,
     val selectReference: suspend (CatalogProduct, Long, String) -> ApiResult<CatalogProductGallery>,
     val loadImage: suspend (CatalogProduct, String, String) -> ByteArray?,
+    val appendCameraPhoto: (suspend (CatalogProduct, PendingCameraPhoto, (MediaUploadProgress) -> Unit) -> ApiResult<CatalogProductGallery>)? = null,
 )
 
 internal enum class CatalogGalleryMode { Gallery, ApprovedReferences }
@@ -311,9 +313,9 @@ private fun GalleryImageRow(
     VendorCard {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GalleryThumbnail(listOf(product.id, image.id, image.publicUrl, version)) {
+                GalleryThumbnail(listOf(product.id, image.id, image.thumbnailUrl ?: image.publicUrl, version)) {
                     if (image.moderationStatus.equals("Approved", ignoreCase = true)) {
-                        image.publicUrl?.let { source -> loadImage(product, image.id, source) }
+                        (image.thumbnailUrl ?: image.publicUrl)?.let { source -> loadImage(product, image.id, source) }
                     } else null
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -388,7 +390,7 @@ private fun GalleryReferenceId(id: String) {
 }
 
 @Composable
-private fun GalleryThumbnail(requestKey: Any, load: suspend () -> ByteArray?) {
+internal fun GalleryThumbnail(requestKey: Any, load: suspend () -> ByteArray?) {
     val preview = rememberPhotoPreview(requestKey, load)
     Surface(
         modifier = Modifier.size(72.dp),

@@ -79,7 +79,9 @@ import dev.orestegabo.sequovendor.ui.store.StorefrontEditorState
 import dev.orestegabo.sequovendor.ui.store.StorefrontProfileDialog
 import dev.orestegabo.sequovendor.core.auth.AuthUserMessage
 import dev.orestegabo.sequovendor.core.auth.CurrentUser
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationCorrection
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraft
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraftStore
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationState
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationStatus
 import dev.orestegabo.sequovendor.core.auth.GoogleSignInFailureReason
@@ -175,6 +177,7 @@ import dev.orestegabo.sequovendor.feature.settings.AppLanguage
 import dev.orestegabo.sequovendor.feature.settings.AppThemePreference
 import dev.orestegabo.sequovendor.feature.settings.appText
 import dev.orestegabo.sequovendor.model.CatalogProduct
+import dev.orestegabo.sequovendor.model.CatalogProductStatus
 import dev.orestegabo.sequovendor.model.CatalogProductSyncState
 import dev.orestegabo.sequovendor.model.CatalogFoodOptionGroup
 import dev.orestegabo.sequovendor.model.DemoVendorData
@@ -195,9 +198,13 @@ import dev.orestegabo.sequovendor.ui.account.NegotiationReply
 import dev.orestegabo.sequovendor.ui.account.NegotiationsDialog
 import dev.orestegabo.sequovendor.ui.navigation.VendorBackHandler
 import dev.orestegabo.sequovendor.ui.catalog.CatalogContent
+import dev.orestegabo.sequovendor.ui.catalog.CatalogEditorTarget
 import dev.orestegabo.sequovendor.ui.catalog.CatalogEntryRequest
 import dev.orestegabo.sequovendor.ui.catalog.CatalogCameraResult
 import dev.orestegabo.sequovendor.ui.catalog.CatalogPhotoUpload
+import dev.orestegabo.sequovendor.ui.catalog.PendingCameraPhoto
+import dev.orestegabo.sequovendor.core.catalog.VendorPhotoDrafts
+import dev.orestegabo.sequovendor.core.catalog.CatalogVariantMatrixRequest
 import dev.orestegabo.sequovendor.ui.catalog.CatalogGalleryActions
 import dev.orestegabo.sequovendor.ui.components.VendorCard
 import dev.orestegabo.sequovendor.ui.components.VendorInlineError
@@ -223,6 +230,9 @@ import dev.orestegabo.sequovendor.ui.store.StoreContent
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import sequovendor.shared.generated.resources.Res
+import sequovendor.shared.generated.resources.catalog_add
+import sequovendor.shared.generated.resources.catalog_edit
+import sequovendor.shared.generated.resources.catalog_back_to_products
 import sequovendor.shared.generated.resources.store_sync_loading
 import sequovendor.shared.generated.resources.store_sync_conflict
 import sequovendor.shared.generated.resources.store_sync_invalid
@@ -258,9 +268,11 @@ import sequovendor.shared.generated.resources.auth_error_too_many_attempts
 import sequovendor.shared.generated.resources.auth_error_unavailable
 import sequovendor.shared.generated.resources.auth_merchant_required
 import sequovendor.shared.generated.resources.auth_account_inactive
+import sequovendor.shared.generated.resources.shop_access_revoked
+import sequovendor.shared.generated.resources.shop_access_choose_another
 import sequovendor.shared.generated.resources.error_session_detail
+import sequovendor.shared.generated.resources.vendor_application_changed
 import sequovendor.shared.generated.resources.vendor_demo_notice
-import sequovendor.shared.generated.resources.auth_not_ready
 import sequovendor.shared.generated.resources.onboarding_contact_required
 import sequovendor.shared.generated.resources.onboarding_invalid_application
 import sequovendor.shared.generated.resources.onboarding_request_failed
@@ -297,7 +309,6 @@ internal fun SequoVendorShell(
     }
     DisposableEffect(authRepository) { onDispose { authRepository.close() } }
     val authScope = rememberCoroutineScope()
-    val notReadyMessage = appText(Res.string.auth_not_ready)
     val unavailableMessage = appText(Res.string.auth_error_unavailable)
     val sessionExpiredMessage by rememberUpdatedState(appText(Res.string.error_session_detail))
     val onboardingSessionMessage by rememberUpdatedState(appText(Res.string.onboarding_session_changed))
@@ -315,8 +326,10 @@ internal fun SequoVendorShell(
     var accessUser by remember { mutableStateOf<CurrentUser?>(null) }
     var checkingAccess by remember { mutableStateOf(true) }
     var accessCheckFailure by remember { mutableStateOf<String?>(null) }
+    var removedShopAccess by remember { mutableStateOf(false) }
     var application by remember { mutableStateOf<VendorApplicationStatus?>(null) }
     var applicationFailure by remember { mutableStateOf<StringResource?>(null) }
+    var rejectedCorrectionKey by remember { mutableStateOf<String?>(null) }
     var submittingApplication by remember { mutableStateOf(false) }
     var authNotice by remember { mutableStateOf<String?>(null) }
     var authActionInProgress by remember { mutableStateOf(false) }
@@ -343,8 +356,10 @@ internal fun SequoVendorShell(
         shopPickerOpen = false
         shopPickerFailure = null
         accessCheckFailure = null
+        removedShopAccess = false
         application = null
         applicationFailure = null
+        rejectedCorrectionKey = null
     }
 
     fun rememberVerifiedUser(user: CurrentUser?) {
@@ -421,6 +436,7 @@ internal fun SequoVendorShell(
         accessUser = null
         shopPickerOpen = false
         shopPickerFailure = null
+        removedShopAccess = false
         application = null
         applicationFailure = null
         session = VendorSession(
@@ -435,13 +451,30 @@ internal fun SequoVendorShell(
             workspaceGeneration = ++workspaceGeneration,
         )
         VendorPushBridge.setSessionEligible(true)
+        authScope.launch {
+            try {
+                VendorApplicationDraftStore(catalogDraftStore, user.id, NetworkConfig.BaseUrl).clearAfterSubmission()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Storage cleanup must not prevent a verified shop from opening.
+            }
+        }
     }
 
-    suspend fun updateApplication(user: CurrentUser, draft: VendorApplicationDraft? = null) {
+    suspend fun updateApplication(
+        user: CurrentUser,
+        draft: VendorApplicationDraft? = null,
+        correction: VendorApplicationCorrection? = null,
+    ) {
         applicationFailure = null
+        if (correction != null) rejectedCorrectionKey = null
         try {
-            val status = if (draft == null) authRepository.vendorApplication(user.id)
-            else authRepository.submitVendorApplication(user.id, draft)
+            val status = when {
+                draft == null -> authRepository.vendorApplication(user.id)
+                correction == null -> authRepository.submitVendorApplication(user.id, draft)
+                else -> authRepository.resubmitVendorApplication(user.id, draft, correction)
+            }
             if (accessUser?.id != user.id) return
             if (status == null) {
                 hideAccess()
@@ -452,7 +485,12 @@ internal fun SequoVendorShell(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            if (accessUser?.id == user.id) applicationFailure = vendorApplicationFailure(failure)
+            if (accessUser?.id == user.id) {
+                applicationFailure = vendorApplicationFailure(failure)
+                if (correction != null && failure.toApiFailure().statusCode == 400) {
+                    rejectedCorrectionKey = correction.idempotencyKey
+                }
+            }
         }
     }
 
@@ -486,26 +524,46 @@ internal fun SequoVendorShell(
     LaunchedEffect(authRepository) { verifySavedAccess() }
 
     if (session == null) {
+        val removedAccessNotice = if (removedShopAccess) {
+            appText(if (!accessUser?.authorizedMerchantIds().isNullOrEmpty()) Res.string.shop_access_choose_another else Res.string.shop_access_revoked)
+        } else null
         val applicant = accessUser?.takeIf { it.authorizedMerchantIds().isEmpty() }
         if (applicant != null) {
+            val lifecycleOwner = LocalLifecycleOwner.current
+            val refreshApplicantOnResume by rememberUpdatedState {
+                if (!checkingAccess && !submittingApplication) launchAuthAction { verifySavedAccess() }
+            }
+            DisposableEffect(lifecycleOwner, applicant.id) {
+                var readyToRefresh = !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_PAUSE) readyToRefresh = true
+                    if (event == Lifecycle.Event.ON_RESUME && readyToRefresh) {
+                        readyToRefresh = false
+                        refreshApplicantOnResume()
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
             VendorOnboardingContent(
                 user = applicant,
                 application = application,
                 isChecking = checkingAccess,
                 isSubmitting = submittingApplication,
-                failure = accessCheckFailure ?: applicationFailure?.let { appText(it, language) },
+                failure = accessCheckFailure ?: applicationFailure?.let { appText(it, language) } ?: removedAccessNotice,
                 onRefresh = { launchAuthAction { verifySavedAccess() } },
-                onSubmit = { draft ->
+                onSubmit = { draft, correction ->
                     launchAuthAction {
                         submittingApplication = true
                         try {
-                            updateApplication(applicant, draft)
+                            updateApplication(applicant, draft, correction)
                         } finally {
                             submittingApplication = false
                         }
                     }
                 },
                 onAccountChange = ::signOutCurrentWorkspace,
+                rejectedCorrectionKey = rejectedCorrectionKey,
             )
             return
         }
@@ -514,54 +572,21 @@ internal fun SequoVendorShell(
                 user = accessUser,
                 shops = accessUser?.authorizedShops().orEmpty(),
                 isChecking = checkingAccess,
-                failure = accessCheckFailure,
+                failure = accessCheckFailure ?: removedAccessNotice,
                 onRefresh = { launchAuthAction { verifySavedAccess() } },
                 onShopSelected = { merchantId -> launchAuthAction { verifySavedAccess(merchantId) } },
                 onAccountChange = ::signOutCurrentWorkspace,
             )
             return
         }
-        val unavailableProvider = { if (!authActionInProgress) authNotice = notReadyMessage }
         AuthScreen(
             language = language,
             onLanguageChange = {
                 authNotice = null
                 onLanguageChange(it)
             },
-            testAccountsAvailable = authRepository::testAccountsAvailable,
-            onTestAccountLogin = { username, password ->
-                check(!authActionInProgress)
-                authActionInProgress = true
-                try {
-                    clearStoredAccount()
-                    hideAccess()
-                    authRepository.loginWithTestAccount(username, password)
-                    verifySavedAccess()
-                } finally {
-                    authActionInProgress = false
-                }
-            },
-            emailAuthInProgress = authActionInProgress && !googleSignInInProgress && !appleSignInInProgress,
-            googleSignInInProgress = googleSignInInProgress,
-            appleSignInInProgress = appleSignInInProgress,
-            rememberedUser = rememberedUser,
-            onContinueRememberedUser = { launchAuthAction { verifySavedAccess() } },
-            onEmailLogin = { email, password ->
-                launchAuthAction {
-                    clearStoredAccount()
-                    hideAccess()
-                    authRepository.loginWithEmail(email, password)
-                    verifySavedAccess()
-                }
-            },
-            onEmailSignUp = { email, password, name ->
-                launchAuthAction {
-                    clearStoredAccount()
-                    hideAccess()
-                    authRepository.signUpWithEmail(email, password, name)
-                    verifySavedAccess()
-                }
-            },
+            busy = authActionInProgress,
+            signingIn = googleSignInInProgress || appleSignInInProgress,
             onGoogleLogin = {
                 launchAuthAction {
                     googleSignInInProgress = true
@@ -604,23 +629,12 @@ internal fun SequoVendorShell(
                     }
                 }
             },
-            onFacebookLogin = unavailableProvider,
-            onWhatsAppLogin = unavailableProvider,
-            onPasskeyLogin = unavailableProvider,
-            onSequoLogin = unavailableProvider,
-            onSkipAuth = {
-                if (!authActionInProgress) {
-                    VendorPushBridge.setSessionEligible(false)
-                    session = DemoVendorData.session().copy(workspaceGeneration = ++workspaceGeneration)
-                }
-            },
             onLocalTestAccountsClick = if (localTestAccounts.isEmpty()) null else ({
                 if (!authActionInProgress) {
                     authNotice = null
                     showLocalTestAccounts = true
                 }
             }),
-            localTestBusy = authActionInProgress,
             authenticationNotice = authNotice.takeUnless { showLocalTestAccounts },
             modifier = Modifier.fillMaxSize(),
         )
@@ -662,6 +676,8 @@ internal fun SequoVendorShell(
     var notifications by remember(workspaceKey) { mutableStateOf(emptyList<VendorNotification>()) }
     val notificationReads = remember(workspaceKey) { Mutex() }
     var negotiations by remember(workspaceKey) { mutableStateOf(emptyList<VendorNegotiationThread>()) }
+    var dashboardNegotiationCount by remember(workspaceKey) { mutableStateOf<Int?>(null) }
+    var dashboardNegotiationRefresh by remember(workspaceKey) { mutableStateOf(0) }
     var notificationPreference by remember(workspaceKey) {
         mutableStateOf<VendorNotificationPreference?>(if (activeSession.localMode) VendorNotificationPreference() else null)
     }
@@ -691,8 +707,6 @@ internal fun SequoVendorShell(
     var storeFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
     var storePendingRetry by remember(workspaceKey) { mutableStateOf(false) }
     var storeMayDiscardPending by remember(workspaceKey) { mutableStateOf(false) }
-    val storeChangesEnabled = !storeBusy && !storePendingRetry && storeFailure == null &&
-        store.openStatus != "UNAVAILABLE" && store.openStatus != "MERCHANT_INACTIVE"
     var dashboardOrders by remember(workspaceKey) {
         mutableStateOf(if (activeSession.localMode) DemoVendorData.orders().filterNot { it.isMerchantHistory() } else emptyList<MerchantSubOrder>())
     }
@@ -732,6 +746,7 @@ internal fun SequoVendorShell(
         detailLoading = false
         detailOffline = false
     }
+    var catalogEditorTarget by remember(workspaceKey, draftGeneration) { mutableStateOf<CatalogEditorTarget?>(null) }
     var catalogLoading by remember(workspaceKey, draftGeneration) { mutableStateOf(true) }
     var catalogDraftReadFailure by remember(workspaceKey, draftGeneration) { mutableStateOf<ApiFailure?>(null) }
     var catalogSaveInProgress by remember(workspaceKey) { mutableStateOf(false) }
@@ -739,8 +754,12 @@ internal fun SequoVendorShell(
     var photoUpload by remember(workspaceKey) { mutableStateOf<CatalogPhotoUpload?>(null) }
     var optionsWriteResult by remember(workspaceKey) { mutableStateOf<CatalogOptionsWriteResult?>(null) }
     var availabilityWriteResult by remember(workspaceKey) { mutableStateOf<CatalogAvailabilityWriteResult?>(null) }
-    var photoExpectedRevision by remember(workspaceKey) { mutableStateOf<Long?>(null) }
     var lastCatalogSaveState by remember(workspaceKey) { mutableStateOf<CatalogDraftState?>(null) }
+    fun clearCatalogSaveResult() {
+        catalogSaveError = null
+        lastCatalogSaveState = null
+        availabilityWriteResult = null
+    }
     var notificationsLoading by remember(workspaceKey) { mutableStateOf(!activeSession.localMode) }
     var notificationsOffline by remember(workspaceKey) { mutableStateOf(false) }
     var notificationActionFailed by remember(workspaceKey) { mutableStateOf(false) }
@@ -773,6 +792,7 @@ internal fun SequoVendorShell(
     var activityLoading by remember(workspaceKey) { mutableStateOf(false) }
     var activityFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
     var activityRefresh by remember(workspaceKey) { mutableStateOf(0) }
+    var returnDetailId by remember(workspaceKey, draftGeneration) { mutableStateOf<String?>(null) }
     var merchantReturns by remember(workspaceKey) { mutableStateOf<List<MerchantReturnSnapshot>?>(null) }
     var returnsCheckedAt by remember(workspaceKey) { mutableStateOf<String?>(null) }
     var returnsLoading by remember(workspaceKey) { mutableStateOf(false) }
@@ -810,6 +830,7 @@ internal fun SequoVendorShell(
                 hideAccess()
                 rememberVerifiedUser(verified.user)
                 accessUser = verified.user
+                removedShopAccess = true
                 if (authorizedIds.isEmpty()) updateApplication(verified.user)
                 return
             }
@@ -891,6 +912,7 @@ internal fun SequoVendorShell(
                     hideAccess()
                     rememberVerifiedUser(user)
                     accessUser = user
+                    removedShopAccess = user != null
                     authNotice = if (user == null) sessionExpiredMessage else null
                     if (user != null && user.authorizedMerchantIds().isEmpty()) {
                         launchAuthAction { verifySavedAccess() }
@@ -917,6 +939,10 @@ internal fun SequoVendorShell(
     var firstShopFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
     var firstShopLoading by remember(workspaceKey) { mutableStateOf(firstShopClient != null) }
     var firstShopRefresh by remember(workspaceKey) { mutableStateOf(0) }
+    val canManageStore = firstShopReadiness?.canManageStore ?: (activeSession.localMode || activeShop != null)
+    val ownerProfileAccess = activeShop?.isOwner == true || (activeShop != null && rememberedUser?.merchantMemberships == null)
+    val storeChangesEnabled = canManageStore && !storeBusy && !storePendingRetry && storeFailure == null &&
+        store.openStatus != "UNAVAILABLE" && store.openStatus != "MERCHANT_INACTIVE"
     var readinessProfileRevision by remember(workspaceKey) { mutableStateOf<String?>(null) }
     var catalogEntryRequest by remember(workspaceKey) { mutableStateOf<CatalogEntryRequest?>(null) }
     var publicPreviewOpen by remember(workspaceKey) { mutableStateOf(false) }
@@ -932,6 +958,10 @@ internal fun SequoVendorShell(
         merchantId = activeSession.merchantId,
         purpose = purpose,
     )
+    val photoDrafts = remember(workspaceKey) {
+        if (activeSession.localMode) null
+        else VendorPhotoDrafts(catalogDraftStore, operationDraftScope("photo-drafts"))
+    }
     val storeRepository: VendorStoreRepository = remember(workspaceKey, draftGeneration) {
         createVendorStoreRepository(
             activeSession.localMode, store, draftStore = catalogDraftStore, draftScope = operationDraftScope("store-write"),
@@ -981,7 +1011,6 @@ internal fun SequoVendorShell(
             status.approvedMerchantId == activeSession.merchantId
         ) {
             approvedShopSetup = status
-            if (destinations == listOf(VendorSection.Dashboard)) openSection(VendorSection.Store)
         }
     }
 
@@ -1352,6 +1381,7 @@ internal fun SequoVendorShell(
                                 catalogSnapshot = catalogSnapshot.copy(products = updated)
                             }
                             lastCatalogSaveState = result.value.state
+                            catalogEditorTarget = null
                         }
                         is ApiResult.Failure -> catalogSaveError = result.error
                     }
@@ -1431,7 +1461,12 @@ internal fun SequoVendorShell(
         catalogRepository.setProductAvailability(merchantId, product, outOfStock)
     }
 
-    fun saveProductOptions(product: CatalogProduct, reviewedRevision: Long, groups: List<CatalogFoodOptionGroup>) {
+    fun saveProductOptions(
+        product: CatalogProduct,
+        reviewedRevision: Long,
+        groups: List<CatalogFoodOptionGroup>,
+        variantMatrix: CatalogVariantMatrixRequest?,
+    ) {
         val repository = catalogRepository as? NetworkVendorCatalogRepository ?: return
         if (catalogSaveInProgress || !sameMerchantSession()) return
         val merchantId = activeSession.merchantId
@@ -1442,7 +1477,7 @@ internal fun SequoVendorShell(
             try {
                 catalogRequests.withLock {
                     if (!sameMerchantSession()) return@launch
-                    val result = repository.saveOptions(merchantId, product, reviewedRevision, groups)
+                    val result = repository.saveOptions(merchantId, product, reviewedRevision, groups, variantMatrix)
                     if (!sameMerchantSession()) return@launch
                     if (result is ApiResult.Failure) {
                         optionsWriteResult = attempt.copy(error = result.error)
@@ -1452,7 +1487,7 @@ internal fun SequoVendorShell(
                     val saved = (result as ApiResult.Success).value
                     val current = catalogSnapshot.products.singleOrNull { it.id == product.id }
                     val confirmedRevision = saved.revision?.takeIf { it >= reviewedRevision && it - reviewedRevision <= 1 }
-                    if (current?.revision == reviewedRevision && confirmedRevision != null) {
+                    if (variantMatrix == null && current?.revision == reviewedRevision && confirmedRevision != null) {
                         val confirmed = current.copy(foodOptionGroups = saved.groups, revision = confirmedRevision)
                         catalogSnapshot = catalogSnapshot.copy(products = catalogSnapshot.products.map {
                             if (it.id == confirmed.id) confirmed else it
@@ -1468,7 +1503,8 @@ internal fun SequoVendorShell(
                         is ApiResult.Failure -> attempt.copy(error = readback.error)
                         is ApiResult.Success -> {
                             val confirmed = readback.value.singleOrNull { it.id == product.id }?.takeIf {
-                                it.foodOptionGroups == saved.groups && (saved.revision == null || it.revision == saved.revision)
+                                it.foodOptionGroups == saved.groups && (saved.revision == null || it.revision == saved.revision) &&
+                                    (variantMatrix == null || variantMatrix.matches(it))
                             }
                             val revision = confirmed?.revision
                             if (revision != null) attempt.copy(confirmedRevision = revision) else {
@@ -1481,10 +1517,10 @@ internal fun SequoVendorShell(
         }
     }
 
-    suspend fun loadConfirmedProductPhoto(product: CatalogProduct): ByteArray? {
+    suspend fun loadConfirmedProductPhoto(product: CatalogProduct, thumbnail: Boolean = false): ByteArray? {
         val repository = catalogRepository as? NetworkVendorCatalogRepository ?: return null
         if (!sameMerchantSession()) return null
-        val result = repository.confirmedPhoto(activeSession.merchantId, product)
+        val result = repository.confirmedPhoto(activeSession.merchantId, product, thumbnail)
         return (result as? ApiResult.Success)?.value?.takeIf { sameMerchantSession() }
     }
 
@@ -1496,7 +1532,20 @@ internal fun SequoVendorShell(
 
     suspend fun loadGalleryImage(product: CatalogProduct, source: String): ByteArray? {
         if (!sameMerchantSession() || product.merchantId != activeSession.merchantId) return null
-        if (source == "/api/catalog/products/${product.id}/image") return loadConfirmedProductPhoto(product)
+        val cameraPath = "/api/catalog/products/${product.id}/image"
+        if (source == cameraPath || source == "$cameraPath?variant=thumbnail") {
+            return loadConfirmedProductPhoto(product, thumbnail = source != cameraPath)
+        }
+        val galleryBase = "/api/catalog/products/${product.id}/gallery/"
+        if (source.startsWith(galleryBase)) {
+            val imageId = source.removePrefix(galleryBase).substringBefore('/')
+            val original = "$galleryBase$imageId/image"
+            if (imageId.matches(Regex("[0-9a-fA-F-]{36}")) && (source == original || source == "$original?variant=thumbnail")) {
+                val repository = catalogRepository as? NetworkVendorCatalogRepository ?: return null
+                val result = repository.galleryCameraImage(activeSession.merchantId, product, imageId, source != original)
+                return (result as? ApiResult.Success)?.value?.takeIf { sameMerchantSession() }
+            }
+        }
         val result = catalogMediaApiCall { galleryPreviewClient?.load(source) }
         return (result as? ApiResult.Success)?.value?.takeIf { sameMerchantSession() }
     }
@@ -1532,16 +1581,13 @@ internal fun SequoVendorShell(
         }
     }
 
-    fun attachProductPhoto(product: CatalogProduct, capture: CatalogCameraResult.Captured) {
+    fun attachProductPhoto(product: CatalogProduct, draft: PendingCameraPhoto) {
+        val capture = draft.capture
         val repository = catalogRepository as? NetworkVendorCatalogRepository ?: return
         if (catalogSaveInProgress || !sameMerchantSession()) return
         val merchantId = activeSession.merchantId
         val capturedAt = capture.capturedAt
-        val priorAttempt = photoUpload
-        if (priorAttempt?.productId != product.id || priorAttempt.attemptedCaptureAt != capturedAt) {
-            photoExpectedRevision = product.revision
-        }
-        val expectedRevision = photoExpectedRevision
+        val expectedRevision = draft.expectedRevision
         val uploading = CatalogPhotoUpload(product.id, uploading = true, attemptedCaptureAt = capturedAt)
         photoUpload = uploading
         catalogSaveInProgress = true
@@ -1550,9 +1596,11 @@ internal fun SequoVendorShell(
             try {
                 catalogRequests.withLock {
                     if (!sameMerchantSession()) return@launch
-                    val result = repository.attachCameraPhoto(merchantId, product, capture.jpeg, deviceId, capturedAt, expectedRevision) {
-                        if (sameMerchantSession()) photoUpload = uploading.copy(confirming = true)
-                    }
+                    val result = repository.attachCameraPhoto(
+                        merchantId, product, capture.jpeg, deviceId, capturedAt, expectedRevision,
+                        onProgress = { progress -> if (sameMerchantSession()) photoUpload = uploading.copy(progress = progress) },
+                        onReadback = { if (sameMerchantSession()) photoUpload = uploading.copy(confirming = true) },
+                    )
                     if (!sameMerchantSession()) return@launch
                     when (result) {
                         is ApiResult.Success -> {
@@ -1564,6 +1612,13 @@ internal fun SequoVendorShell(
                                 completedCaptureAt = capturedAt,
                                 confirmedRevision = result.value.revision,
                             )
+                            try {
+                                photoDrafts?.write(product.id, null)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                // The upload is confirmed. A remaining draft is reconciled on the next read.
+                            }
                         }
                         is ApiResult.Failure -> {
                             photoUpload = uploading.copy(
@@ -1800,6 +1855,7 @@ internal fun SequoVendorShell(
                 is ApiResult.Success -> {
                     if (fromNotification) {
                         focusedIncomingOrderId = orderResult.value.id
+                        silenceIncoming(orderResult.value.id)
                         openSection(VendorSection.Orders)
                     }
                     detailOrder = orderResult.value
@@ -1865,7 +1921,10 @@ internal fun SequoVendorShell(
             when (result) {
                 is ApiResult.Success -> {
                     val activeIds = result.value.mapTo(hashSetOf()) { it.id }
-                    if (dashboardOrders.any { it.id !in activeIds }) orderHistoryRefresh++
+                    if (dashboardOrders.any { it.id !in activeIds }) {
+                        orderHistoryRefresh++
+                        activityRefresh++
+                    }
                     dashboardOrders = result.value
                     lastConfirmedDashboardOrders = result.value
                     ordersCheckedAt = Clock.System.now().toString()
@@ -2178,7 +2237,6 @@ internal fun SequoVendorShell(
         val request = activityRefresh
         fun current() = sameMerchantSession() && workspaceResumed &&
             destinations.last() == VendorSection.Dashboard && activityRefresh == request
-        activitySnapshot = null
         activityFailure = null
         activityLoading = true
         try {
@@ -2186,7 +2244,10 @@ internal fun SequoVendorShell(
             if (!current()) return@LaunchedEffect
             when (result) {
                 is ApiResult.Success -> activitySnapshot = result.value
-                is ApiResult.Failure -> activityFailure = result.error
+                is ApiResult.Failure -> {
+                    activityFailure = result.error
+                    if (result.error.kind in setOf(ApiFailureKind.PermissionDenied, ApiFailureKind.SessionExpired)) activitySnapshot = null
+                }
             }
         } finally {
             if (sameMerchantSession() && activityRefresh == request) activityLoading = false
@@ -2458,6 +2519,12 @@ internal fun SequoVendorShell(
         if (!workspaceResumed) negotiationDetailCurrent = false
         else if (negotiationsOpen) refreshNegotiations()
     }
+    LaunchedEffect(negotiationRepository, activityVisible, negotiationsOpen, workspaceResumed, dashboardNegotiationRefresh) {
+        if (!activityVisible || negotiationsOpen || !workspaceResumed || !sameMerchantSession()) return@LaunchedEffect
+        val result = negotiationRepository.listThreads(activeSession.merchantId)
+        if (!sameMerchantSession() || destinations.last() != VendorSection.Dashboard) return@LaunchedEffect
+        dashboardNegotiationCount = (result as? ApiResult.Success)?.value?.count { it.merchantActionAllowed }
+    }
     LaunchedEffect(negotiationEvents, workspaceResumed, activeSession.accessToken) {
         val events = negotiationEvents ?: return@LaunchedEffect
         val token = activeSession.accessToken?.takeIf(String::isNotBlank) ?: return@LaunchedEffect
@@ -2465,6 +2532,7 @@ internal fun SequoVendorShell(
         events.listen(workspaceKey, token) { signal ->
             if (!sameMerchantSession() || !workspaceResumed) return@listen
             if (negotiationsOpen) refreshNegotiations(includeInbox = true)
+            else if (destinations.last() == VendorSection.Dashboard) dashboardNegotiationRefresh++
             refreshNotifications(showLoading = false, expectedMessageId = (signal as? VendorNegotiationSignal.Updated)?.messageId)
         }
     }
@@ -2479,18 +2547,27 @@ internal fun SequoVendorShell(
 
     LaunchedEffect(workspaceKey) { checkApiHealth() }
 
+    val catalogEditor = catalogEditorTarget.takeIf { currentSection == VendorSection.Catalog }
+    val showingReturnDetail = currentSection == VendorSection.Returns && returnDetailId != null
     fun navigateBack() {
-        if (currentSection == VendorSection.Orders && detailOrder != null) {
-            closeOrderDetail()
-        } else if (destinations.size > 1) {
-            destinations = destinations.dropLast(1)
+        when {
+            catalogEditor != null -> {
+                if (!catalogSaveInProgress) {
+                    catalogEditorTarget = null
+                    clearCatalogSaveResult()
+                }
+            }
+            showingReturnDetail -> returnDetailId = null
+            currentSection == VendorSection.Orders && detailOrder != null -> closeOrderDetail()
+            destinations.size > 1 -> destinations = destinations.dropLast(1)
         }
     }
-    // Child editors and Material dialogs handle Back before the workspace history.
-    VendorBackHandler(enabled = destinations.size > 1, onBack = ::navigateBack)
+    // Material dialogs handle Back before the workspace history.
+    VendorBackHandler(enabled = catalogEditor != null || showingReturnDetail || destinations.size > 1, onBack = ::navigateBack)
 
     val orderReference = detailOrder?.displayReference.takeIf { currentSection == VendorSection.Orders }
-    val showBack = orderReference != null || currentSection in setOf(VendorSection.Store, VendorSection.Notifications, VendorSection.Returns)
+    val showBack = catalogEditor != null || orderReference != null ||
+        currentSection in setOf(VendorSection.Store, VendorSection.Notifications, VendorSection.Returns)
     val showStoreStatus = currentSection == VendorSection.Store ||
         (currentSection == VendorSection.Account && (storeBusy || storeFailure != null || storePendingRetry))
 
@@ -2523,10 +2600,15 @@ internal fun SequoVendorShell(
                     section = currentSection,
                     modifier = Modifier.statusBarsPadding(),
                     orderReference = orderReference,
+                    editorTitle = catalogEditor?.let { appText(if (it.creating) Res.string.catalog_add else Res.string.catalog_edit) },
+                    backLabel = catalogEditor?.let { appText(Res.string.catalog_back_to_products) },
+                    backEnabled = catalogEditor == null || !catalogSaveInProgress,
                     onBack = if (showBack) ::navigateBack else null,
                     onMenuClick = { scope.launch { drawerState.open() } },
                     onNotificationsClick = { openSection(VendorSection.Notifications) },
                     unreadCount = notifications.count { it.unread && !it.archived },
+                    accountName = activeSession.displayName,
+                    onAccountClick = { openSection(VendorSection.Account) },
                 )
             },
             bottomBar = {
@@ -2542,7 +2624,7 @@ internal fun SequoVendorShell(
                 Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .padding(vertical = SequoDesign.SectionGap),
+                    .padding(vertical = if (currentSection == VendorSection.Dashboard) 8.dp else SequoDesign.SectionGap),
                 verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
             ) {
                 if (activeSession.localMode) {
@@ -2612,10 +2694,16 @@ internal fun SequoVendorShell(
                             onStoreClick = { openSection(VendorSection.Store) },
                             onStockClick = { openCatalogEntry(CatalogEntryRequest.Stock) },
                             onNegotiationsClick = { openNegotiations() },
+                            catalogCount = catalogSnapshot.products.count {
+                                it.merchantId == activeSession.merchantId && it.syncState == CatalogProductSyncState.SERVER_SYNCED &&
+                                    it.status != CatalogProductStatus.ARCHIVED && it.status != CatalogProductStatus.DRAFT
+                            }.takeIf { catalogSnapshot.lastLoadedAt != null && catalogSnapshot.readFailure == null },
+                            negotiationCount = dashboardNegotiationCount,
+                            demoHistory = if (activeSession.localMode) DemoVendorData.orders() else null,
                             activity = activitySnapshot,
                             activityLoading = activityLoading,
                             activityFailure = activityFailure,
-                            onRefreshActivity = { activitySnapshot = null; activityRefresh++ },
+                            onRefreshActivity = { activityRefresh++ },
                             onOpenReturns = { openSection(VendorSection.Returns) },
                             openFinancialRecords = financialRecordsRequested,
                             onFinancialRecordsOpened = { financialRecordsRequested = false },
@@ -2710,6 +2798,7 @@ internal fun SequoVendorShell(
                             onDiscardDraft = ::discardProductDraft,
                             onRetryCreate = ::retryProductCreate,
                             loadCategories = { catalogRepository.categories() },
+                            requiresClassification = !activeSession.localMode,
                             loadProductSuggestions = { query -> catalogRepository.productSuggestions(query) },
                             loadEssentialProducts = { catalogRepository.essentialProducts() },
                             onSaveOptions = if (activeSession.localMode) null else ::saveProductOptions,
@@ -2725,7 +2814,8 @@ internal fun SequoVendorShell(
                             onPreviewProduct = ::openPublicPreview,
                             onAttachPhoto = if (activeSession.localMode) null else ::attachProductPhoto,
                             photoUpload = photoUpload,
-                            loadConfirmedPhoto = if (activeSession.localMode) null else ::loadConfirmedProductPhoto,
+                            photoDrafts = photoDrafts,
+                            loadConfirmedPhoto = if (activeSession.localMode) null else { product -> loadConfirmedProductPhoto(product) },
                             galleryActions = if (activeSession.localMode) null else CatalogGalleryActions(
                                 load = ::loadProductGallery,
                                 save = { product, revision, imageIds, coverId ->
@@ -2739,15 +2829,21 @@ internal fun SequoVendorShell(
                                     }
                                 },
                                 loadImage = { product, _, source -> loadGalleryImage(product, source) },
+                                appendCameraPhoto = { product, draft, progress ->
+                                    writeProductGallery(product) { repository, merchantId ->
+                                        val revision = draft.expectedRevision
+                                        if (revision == null) ApiResult.Failure(ApiFailure(ApiFailureKind.Unexpected, 409))
+                                        else repository.appendCameraPhoto(merchantId, product, draft.capture.jpeg, deviceId,
+                                            draft.capture.capturedAt, revision, progress)
+                                    }
+                                },
                             ),
                             saveInProgress = catalogSaveInProgress,
                             lastSaveState = lastCatalogSaveState,
                             saveError = catalogSaveError,
-                            onClearSaveResult = {
-                                catalogSaveError = null
-                                lastCatalogSaveState = null
-                                availabilityWriteResult = null
-                            },
+                            onClearSaveResult = ::clearCatalogSaveResult,
+                            editorTarget = catalogEditor,
+                            onEditorTargetChange = { catalogEditorTarget = it },
                             modifier = Modifier.fillMaxSize(),
                         )
                         VendorSection.Store -> StoreContent(
@@ -2759,9 +2855,10 @@ internal fun SequoVendorShell(
                             setupShopName = approvedShopSetup?.businessName?.takeUnless { store.configured },
                             setupShopArea = approvedShopSetup?.area,
                             onPublicProfile = storefrontClient?.let { { storefrontOpen = true } },
-                            onPublicPreview = if (firstShopReadiness?.storefrontVisible == true) {
-                                { openPublicPreview() }
-                            } else null,
+                            onPublicPreview = firstShopClient?.let { { openPublicPreview() } },
+                            readiness = firstShopReadiness.takeIf { firstShopFailure == null },
+                            canManageStore = canManageStore,
+                            canEditProfile = firstShopReadiness?.canEditStorefrontProfile ?: ownerProfileAccess,
                         )
                         VendorSection.Notifications -> NotificationsContent(
                             workspace = workspaceKey,
@@ -2807,6 +2904,21 @@ internal fun SequoVendorShell(
                             localMode = activeSession.localMode,
                             timezone = store.editableStoreSettings().timezone,
                             onRefresh = { returnsRefresh++ },
+                            selectedReturnId = returnDetailId,
+                            onOpenReturn = { returnDetailId = it },
+                            onReportIssue = { returnId, note, retryKey ->
+                                val result = activityClient?.reportReturnIssue(activeSession.merchantId, returnId, note, retryKey)
+                                    ?: ApiResult.Failure(ApiFailure(ApiFailureKind.PermissionDenied))
+                                if (sameMerchantSession()) {
+                                    if (result is ApiResult.Success) {
+                                        merchantReturns = merchantReturns?.map {
+                                            if (it.id == returnId) it.copy(issueReport = result.value) else it
+                                        }
+                                    }
+                                    returnsRefresh++
+                                }
+                                result
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
                         VendorSection.Account -> AccountContent(
@@ -2912,8 +3024,9 @@ internal fun SequoVendorShell(
         StorefrontProfileDialog(
             client = storefrontClient,
             state = storefrontEditor,
-            ownerAccess = activeShop?.isOwner == true || (activeShop != null && rememberedUser?.merchantMemberships == null),
+            ownerAccess = ownerProfileAccess,
             pickPhoto = onStorefrontPhotoPick,
+            photoDrafts = photoDrafts,
             onConfirmed = { profile ->
                 if (sameMerchantSession()) {
                     rememberedUser = rememberedUser?.let { user ->
@@ -2986,7 +3099,11 @@ private fun vendorApplicationFailure(failure: Exception): StringResource {
         val code = runCatching {
             defaultNetworkJson.parseToJsonElement(failure.responseBody.orEmpty()).jsonObject["code"]?.jsonPrimitive?.content
         }.getOrNull()
-        if (code == "partner_applicant_contact_required") return Res.string.onboarding_contact_required
+        when (code) {
+            "partner_applicant_contact_required" -> return Res.string.onboarding_contact_required
+            "partner_application_changed", "partner_retry_conflict", "partner_applicant_already_provisioned" ->
+                return Res.string.vendor_application_changed
+        }
     }
     if (api.statusCode == 401) return Res.string.onboarding_session_changed
     return if (api.statusCode == null || api.statusCode == 429 || api.statusCode in 500..599) {

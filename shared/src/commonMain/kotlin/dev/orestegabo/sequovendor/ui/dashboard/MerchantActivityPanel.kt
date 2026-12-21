@@ -1,40 +1,67 @@
 package dev.orestegabo.sequovendor.ui.dashboard
 
-import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
-import dev.orestegabo.sequovendor.ui.components.VendorInlineError
-import dev.orestegabo.sequovendor.ui.components.VendorChip
-import androidx.compose.runtime.saveable.rememberSaveable
-import dev.orestegabo.sequo.design.SequoDesign
-
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.AssignmentReturn
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import dev.orestegabo.sequo.design.SequoOutlineButton as OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequovendor.core.activity.MerchantActivityAdjustment
 import dev.orestegabo.sequovendor.core.activity.MerchantActivityPeriod
 import dev.orestegabo.sequovendor.core.activity.MerchantActivitySummary
 import dev.orestegabo.sequovendor.core.activity.MerchantActivitySnapshot
 import dev.orestegabo.sequovendor.core.activity.MerchantPayoutDisplayStage
+import dev.orestegabo.sequovendor.core.activity.MerchantPayoutGroup
 import dev.orestegabo.sequovendor.core.activity.MerchantPayoutSnapshot
 import dev.orestegabo.sequovendor.core.activity.displayStage
+import dev.orestegabo.sequovendor.core.activity.merchantHoldStages
+import dev.orestegabo.sequovendor.core.activity.postedAdjustments
 import dev.orestegabo.sequovendor.core.activity.summarize
 import dev.orestegabo.sequovendor.core.network.ApiFailure
 import dev.orestegabo.sequovendor.feature.settings.LocalAppLanguage
@@ -45,6 +72,10 @@ import dev.orestegabo.sequovendor.model.MerchantSubOrder
 import dev.orestegabo.sequovendor.model.formatCfa
 import dev.orestegabo.sequovendor.ui.components.KeyValueRow
 import dev.orestegabo.sequovendor.ui.components.VendorCard
+import dev.orestegabo.sequovendor.ui.components.VendorInlineError
+import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
+import dev.orestegabo.sequovendor.ui.components.VendorStatusBadge
+import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
 import dev.orestegabo.sequovendor.ui.orders.orderTimeLabel
 import kotlin.time.Clock
 import org.jetbrains.compose.resources.StringResource
@@ -63,7 +94,7 @@ internal fun MerchantActivityPanel(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
 ) {
-    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var showPayouts by rememberSaveable { mutableStateOf(false) }
     var period by rememberSaveable { mutableStateOf(MerchantActivityPeriod.LAST_30_DAYS) }
     val actual = snapshot.takeUnless { loading || failure != null || localMode }
     val summary = remember(actual, period, timezone, expanded) {
@@ -71,40 +102,49 @@ internal fun MerchantActivityPanel(
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         VendorCard {
-            Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(appText(Res.string.finance_title), Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                when {
-                    localMode -> Text(appText(Res.string.finance_local))
-                    loading -> VendorLoadingIndicator(appText(Res.string.finance_loading))
-                    failure != null -> {
-                        VendorInlineError(appText(failure.userMessage) + "\n" + appText(Res.string.finance_hidden))
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!expanded || localMode || loading || failure != null) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = SequoDesign.CardPadding),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!expanded) Text(appText(Res.string.finance_title), Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        when {
+                            localMode -> Text(appText(Res.string.finance_local))
+                            loading -> VendorLoadingIndicator(appText(Res.string.finance_loading))
+                            failure != null -> {
+                                VendorInlineError(appText(failure.userMessage) + "\n" + appText(Res.string.finance_hidden))
+                            }
+                            actual != null && !expanded -> PayoutOverview(actual)
+                        }
                     }
-                    actual != null && !expanded -> PayoutOverview(actual)
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onOpenReturns) { Text(appText(Res.string.finance_returns)) }
-                    if (!localMode) {
-                        TextButton(onClick = { onExpandedChange(!expanded) }) {
-                            Text(appText(if (expanded) Res.string.dashboard_finance_hide else Res.string.dashboard_finance_open))
-                        }
-                    }
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                ) {
                     if (failure != null || expanded) {
-                        TextButton(onClick = onRefresh, enabled = !loading && !localMode) {
-                            Text(appText(Res.string.finance_refresh))
-                        }
+                        FinanceAction(Res.string.finance_refresh, Icons.Filled.Refresh, onRefresh,
+                            enabled = !loading && !localMode)
+                    }
+                    FinanceAction(Res.string.finance_returns, Icons.AutoMirrored.Outlined.AssignmentReturn, onOpenReturns)
+                    if (!localMode) {
+                        FinanceAction(
+                            if (expanded) Res.string.dashboard_finance_hide else Res.string.dashboard_finance_open,
+                            if (expanded) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            { onExpandedChange(!expanded) },
+                        )
                     }
                 }
             }
         }
         if (summary == null) return@Column
         FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            VendorChip(appText(Res.string.finance_sales), selectedTab != 2, { selectedTab = 0 })
-            VendorChip(appText(Res.string.finance_payouts), selectedTab == 2, { selectedTab = 2 })
+            FinanceChip(appText(Res.string.finance_sales), !showPayouts, { showPayouts = false })
+            FinanceChip(appText(Res.string.finance_payout_tab), showPayouts, { showPayouts = true })
         }
         FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MerchantActivityPeriod.entries.forEach { choice ->
-                VendorChip(appText(choice.label()), period == choice, { period = choice }, role = Role.RadioButton)
+                FinanceChip(appText(choice.label()), period == choice, { period = choice }, role = Role.RadioButton)
             }
         }
         if (summary.from != null && summary.through != null) {
@@ -112,9 +152,34 @@ internal fun MerchantActivityPanel(
             val periodLabel = appText(Res.string.finance_period_range)
                 .replace("{start}", formatVendorDate(summary.from, language))
                 .replace("{end}", formatVendorDate(summary.through, language))
-            Text("$periodLabel · ${summary.timezone}", style = MaterialTheme.typography.bodySmall)
+            Text("$periodLabel · ${summary.timezone}", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (selectedTab == 2) PayoutActivity(summary) else SalesActivity(summary)
+        if (showPayouts) PayoutActivity(summary) else SalesActivity(summary)
+    }
+}
+
+@Composable
+private fun FinanceAction(label: StringResource, icon: ImageVector, onClick: () -> Unit, enabled: Boolean = true) {
+    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.heightIn(min = SequoDesign.ControlHeight),
+        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 6.dp)) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(appText(label), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun FinanceChip(label: String, selected: Boolean, onClick: () -> Unit, role: Role = Role.Tab) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.widthIn(min = 48.dp).heightIn(min = SequoDesign.ControlHeight)
+        .clip(CircleShape).selectable(selected, role = role, onClick = onClick), contentAlignment = Alignment.Center) {
+        Surface(shape = CircleShape, color = if (selected) colors.primary else colors.surface,
+            contentColor = if (selected) colors.onPrimary else colors.onSurface,
+            border = if (selected) null else BorderStroke(1.dp, colors.outlineVariant)) {
+            Text(label, Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -123,7 +188,7 @@ private fun PayoutOverview(snapshot: MerchantActivitySnapshot) {
     val attentionLabels = remember(snapshot) {
         snapshot.payouts.mapNotNull { payout ->
             val stage = payout.displayStage()
-            payoutStageLabel(payout, stage).takeIf { stage in holdStages || stage == MerchantPayoutDisplayStage.FAILED }
+            payoutStageLabel(payout, stage).takeIf { stage in merchantHoldStages || stage == MerchantPayoutDisplayStage.FAILED }
         }.distinct()
     }
     if (attentionLabels.isEmpty()) {
@@ -143,7 +208,7 @@ private fun SalesActivity(summary: MerchantActivitySummary) {
         } else {
             KeyValueRow(appText(Res.string.finance_delivered_order_count), summary.sales.count.toString())
             FinanceAmount(appText(Res.string.finance_gross_sales), summary.sales.grossCfa)
-            FinanceAmount(appText(Res.string.order_commission), summary.sales.commissionCfa)
+            FinanceAmount(appText(Res.string.finance_sequo_commission), summary.sales.commissionCfa)
             FinanceAmount(appText(Res.string.finance_base_seller_net), summary.sales.sellerNetCfa)
         }
     }
@@ -165,40 +230,155 @@ private fun SaleRecord(order: MerchantSubOrder, timezone: String) {
         ActivityTime(Res.string.finance_delivered, order.deliveredAt, timezone)
         order.lines.forEach { Text("${it.quantity} × ${it.productName}") }
         FinanceAmount(appText(Res.string.order_item_subtotal), order.itemSubtotalCfa.toLong())
-        FinanceAmount(appText(Res.string.order_commission), order.commissionCfa.toLong())
+        FinanceAmount(appText(Res.string.finance_sequo_commission), order.commissionCfa.toLong())
         FinanceAmount(appText(Res.string.finance_order_net), order.merchantNetCfa.toLong())
     }
 }
 
 @Composable
 private fun PayoutActivity(summary: MerchantActivitySummary) {
-    Text(appText(Res.string.finance_payouts_by_receipt), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-    if (summary.payouts.isEmpty()) Text(appText(Res.string.finance_empty_payouts))
-    summary.payouts.forEach { payout ->
-        ActivityRecord(payout.displayReference) {
-            KeyValueRow(appText(Res.string.order_id), payout.displayOrderReference)
-            KeyValueRow(appText(Res.string.finance_source_line), payout.sourceOrderItemReference?.takeIf(String::isNotBlank) ?: payout.sourceOrderItemId)
-            val stage = payout.displayStage()
-            KeyValueRow(appText(Res.string.account_status), appText(payoutStageLabel(payout, stage)))
-            FinanceAmount(appText(Res.string.finance_payout_net), payout.merchantNetCfa.toLong())
-            FinanceAmount(appText(Res.string.order_commission), payout.commissionCfa.toLong())
-            ActivityTime(Res.string.finance_received, payout.packageReceivedAt, summary.timezone)
-            ActivityTime(Res.string.finance_eligible, payout.payoutEligibleAt, summary.timezone)
-            ActivityTime(Res.string.finance_due, payout.payoutDueBy, summary.timezone)
-            if (stage !in holdStages) {
-                if (payout.activeReturnHold) Text(appText(Res.string.finance_return_hold))
-                if (payout.activeDisputeHold) Text(appText(Res.string.finance_dispute_hold))
+    ActivityRecord(appText(Res.string.finance_ledger_summary)) {
+        if (summary.payouts.isEmpty()) {
+            Text(appText(Res.string.finance_empty_payouts))
+        } else {
+            Text(appText(Res.string.finance_ledger_basis), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LedgerSummaryAmount(Res.string.finance_gross_sales, summary.ledger.grossSalesCfa)
+                LedgerSummaryAmount(Res.string.finance_sequo_commission, summary.ledger.commissionCfa)
+                summary.ledger.ledgerCommissionCfa?.takeIf { it != summary.ledger.commissionCfa }?.let {
+                    LedgerSummaryAmount(Res.string.finance_effective_commission, it)
+                }
+                LedgerSummaryAmount(Res.string.finance_base_seller_net, summary.ledger.baseSellerNetCfa)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                LedgerSummaryAmount(Res.string.finance_ledger_net, summary.ledger.sellerNetCfa, emphasized = true)
+                LedgerSummaryAmount(Res.string.finance_held_amount, summary.ledger.heldCfa)
             }
         }
     }
-    ActivityRecord(appText(Res.string.finance_posted_adjustments)) {
-        when {
-            summary.adjustmentCfa == null -> Text(appText(Res.string.finance_adjustments_unavailable))
-            summary.adjustments.isEmpty() -> Text(appText(Res.string.finance_no_adjustments))
-            else -> FinanceAmount(appText(Res.string.finance_adjustment_total), summary.adjustmentCfa)
+    val transfers = summary.payoutGroups.filter { it.transfer != null }
+    val accruals = summary.payoutGroups.filter { it.transfer == null }
+    if (transfers.isNotEmpty()) {
+        ActivityRecord(appText(Res.string.finance_transfer_records)) {
+            FinanceAmount(appText(Res.string.finance_confirmed_transfers_total), summary.confirmedTransferCfa)
         }
-        summary.adjustments.forEach { adjustment -> AdjustmentRecord(adjustment, summary.timezone) }
+        transfers.forEach { group -> key(group.key) { PayoutRecord(group, summary.timezone) } }
     }
+    if (accruals.isNotEmpty()) {
+        FinanceSectionHeading(Res.string.finance_payouts_by_receipt)
+        accruals.forEach { group -> key(group.key) { PayoutRecord(group, summary.timezone) } }
+    }
+    ActivityRecord(appText(Res.string.finance_posted_adjustments)) {
+        if (summary.adjustments.isEmpty() && summary.adjustmentCfa != null) {
+            Text(appText(Res.string.finance_no_adjustments))
+        } else {
+            LedgerAmount(Res.string.finance_adjustment_total, summary.adjustmentCfa)
+            summary.adjustments.forEach { adjustment -> AdjustmentRecord(adjustment, summary.timezone) }
+        }
+    }
+}
+
+@Composable
+private fun LedgerSummaryAmount(label: StringResource, amount: Long?, emphasized: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val labelContent: @Composable (Modifier) -> Unit = { modifier ->
+        Text(appText(label), modifier, style = MaterialTheme.typography.bodyMedium,
+            color = if (emphasized) colors.onSurface else colors.onSurfaceVariant,
+            fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal)
+    }
+    val valueContent: @Composable (Modifier, TextAlign) -> Unit = { modifier, alignment ->
+        val spoken = amount?.let { spokenCfa(it) }
+        val accessible = if (spoken == null) modifier else modifier.clearAndSetSemantics { text = AnnotatedString(spoken) }
+        Text(amount?.formatCfa() ?: appText(Res.string.finance_ledger_unavailable), accessible, textAlign = alignment,
+            style = if (emphasized) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold, color = when {
+                amount == null -> colors.onSurfaceVariant
+                emphasized -> colors.primary
+                else -> colors.onSurface
+            })
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        val availableWidth = maxWidth
+        if (availableWidth.value / LocalDensity.current.fontScale < 250f) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                labelContent(Modifier)
+                valueContent(Modifier, TextAlign.Start)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                labelContent(Modifier.weight(1f))
+                valueContent(Modifier.widthIn(max = availableWidth * 0.45f), TextAlign.End)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FinanceSectionHeading(label: StringResource) {
+    Text(appText(label), Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun PayoutRecord(group: MerchantPayoutGroup, timezone: String) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val first = group.sourceSales.first()
+    val transfer = group.transfer
+    val stage = group.stage
+    ActivityRecord(group.reference) {
+        VendorStatusBadge(appText(payoutStageLabel(first, stage)), when (stage) {
+            MerchantPayoutDisplayStage.CONFIRMED -> VendorStatusTone.Active
+            MerchantPayoutDisplayStage.FAILED -> VendorStatusTone.Critical
+            in merchantHoldStages -> VendorStatusTone.Attention
+            else -> VendorStatusTone.Neutral
+        })
+        if (transfer == null) {
+            KeyValueRow(appText(Res.string.order_id), first.displayOrderReference)
+            LedgerAmount(Res.string.finance_ledger_net, first.ledgerNetCfa)
+            ActivityTime(Res.string.finance_received, first.packageReceivedAt, timezone)
+            ActivityTime(Res.string.finance_eligible, first.payoutEligibleAt, timezone)
+            ActivityTime(Res.string.finance_due, first.payoutDueBy, timezone)
+        } else {
+            FinanceAmount(appText(Res.string.finance_transfer_amount), transfer.amountCfa)
+            ActivityTime(Res.string.finance_transfer_initiated, transfer.initiatedAt, timezone)
+            ActivityTime(Res.string.finance_transfer_confirmed, transfer.confirmedAt.takeIf { stage == MerchantPayoutDisplayStage.CONFIRMED }, timezone)
+            ActivityTime(Res.string.finance_transfer_failed, transfer.failedAt.takeIf { stage == MerchantPayoutDisplayStage.FAILED }, timezone)
+            KeyValueRow(appText(Res.string.finance_contributing_sales), group.sourceSales.size.toString())
+        }
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(appText(if (expanded) Res.string.finance_hide_contributions else Res.string.finance_show_contributions))
+        }
+        if (expanded) group.sourceSales.forEach { source ->
+            HorizontalDivider()
+            PayoutContribution(source, transfer != null)
+        }
+    }
+}
+
+@Composable
+private fun PayoutContribution(source: MerchantPayoutSnapshot, hasTransfer: Boolean) {
+    KeyValueRow(appText(Res.string.order_id), source.displayOrderReference)
+    source.sourceOrderItemReference?.takeIf(String::isNotBlank)?.let {
+        KeyValueRow(appText(Res.string.finance_source_line), it)
+    }
+    LedgerAmount(Res.string.finance_gross_sales, source.grossSalesCfa)
+    FinanceAmount(appText(Res.string.finance_sequo_commission), source.commissionCfa.toLong())
+    FinanceAmount(appText(Res.string.finance_base_seller_net), source.merchantNetCfa.toLong())
+    LedgerAmount(Res.string.finance_adjustment_total, source.postedAdjustments()?.sumOf { it.signedAmountCfa })
+    source.ledgerCommissionCfa?.takeIf { it != source.commissionCfa.toLong() }?.let {
+        FinanceAmount(appText(Res.string.finance_effective_commission), it)
+    }
+    LedgerAmount(Res.string.finance_ledger_net, source.ledgerNetCfa)
+    if (hasTransfer) LedgerAmount(Res.string.finance_transfer_contribution_amount, source.transferContributionCfa)
+    if (source.activeReturnHold || source.status == "HeldReturnWindow") Text(appText(Res.string.finance_return_hold))
+    if (source.activeDisputeHold || source.status == "HeldDispute") Text(appText(Res.string.finance_dispute_hold))
+}
+
+@Composable
+private fun LedgerAmount(label: StringResource, amount: Long?) {
+    if (amount == null) KeyValueRow(appText(label), appText(Res.string.finance_ledger_unavailable))
+    else FinanceAmount(appText(label), amount)
 }
 
 @Composable
@@ -224,14 +404,12 @@ private fun MerchantActivityPeriod.label(): StringResource = when (this) {
     MerchantActivityPeriod.LAST_30_DAYS -> Res.string.finance_period_month
 }
 
-private val holdStages = setOf(MerchantPayoutDisplayStage.HELD_RETURN, MerchantPayoutDisplayStage.HELD_DISPUTE,
-    MerchantPayoutDisplayStage.HELD_BOTH)
-
 @Composable
 private fun ActivityRecord(title: String, content: @Composable () -> Unit) {
     VendorCard {
         Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontWeight = FontWeight.Bold)
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold)
             content()
         }
     }
@@ -275,6 +453,7 @@ internal fun payoutStageLabel(
         "Approved" -> Res.string.finance_payout_approved
         else -> Res.string.finance_payout_pending
     }
+    MerchantPayoutDisplayStage.INITIATED -> Res.string.finance_transfer_pending
     MerchantPayoutDisplayStage.HELD_RETURN -> Res.string.finance_return_hold
     MerchantPayoutDisplayStage.HELD_DISPUTE -> Res.string.finance_dispute_hold
     MerchantPayoutDisplayStage.HELD_BOTH -> Res.string.returns_payout_both_holds

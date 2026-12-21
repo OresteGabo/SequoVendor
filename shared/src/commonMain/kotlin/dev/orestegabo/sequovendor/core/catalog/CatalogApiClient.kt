@@ -8,6 +8,7 @@ import dev.orestegabo.sequovendor.model.CatalogProduct
 import dev.orestegabo.sequovendor.model.CatalogFoodOptionGroup
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.onUpload
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.accept
 import io.ktor.client.request.get
@@ -19,6 +20,7 @@ import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
@@ -36,7 +38,7 @@ class CatalogApiClient(
     private val httpClient: HttpClient = createSequoVendorHttpClient(baseUrl),
 ) {
     suspend fun categories(): List<CatalogCategory> =
-        httpClient.get(NetworkConfig.apiUrl("catalog/categories", baseUrl)).body()
+        httpClient.get(NetworkConfig.apiUrl("catalog/taxonomy", baseUrl)).body<CatalogTaxonomyDto>().categories
 
     suspend fun essentialProducts(): List<CatalogProductReference> =
         httpClient.get(NetworkConfig.apiUrl("catalog/product-references/essentials", baseUrl)).body()
@@ -96,10 +98,11 @@ class CatalogApiClient(
         productId: String,
         reviewedRevision: Long,
         groups: List<CatalogFoodOptionGroup>,
+        variantMatrix: CatalogVariantMatrixRequest? = null,
     ): CatalogSavedOptions {
         val response = httpClient.put(NetworkConfig.apiUrl("merchant/catalog/products/$productId/customizations", baseUrl)) {
             parameter("merchantId", merchantId)
-            setBody(groups.toOptionsRequest(reviewedRevision))
+            setBody(groups.toOptionsRequest(reviewedRevision, variantMatrix))
         }
         val saved = response.body<List<CatalogOptionGroupDto>>().map { it.toDomain() }
         check(saved.all { group -> group.id.isNotBlank() && group.options.all { it.id.isNotBlank() } }) {
@@ -115,7 +118,31 @@ class CatalogApiClient(
         deviceId: String,
         capturedAt: Instant,
         expectedRevision: Long? = product.revision,
-    ): CatalogProduct {
+        onProgress: ((MediaUploadProgress) -> Unit)? = null,
+    ): CatalogProduct = cameraPhotoResponse(merchantId, product, jpeg, deviceId, capturedAt, expectedRevision,
+        appendToGallery = false, onProgress).body<CatalogProductDto>().toDomain()
+
+    internal suspend fun appendCameraPhoto(
+        merchantId: String,
+        product: CatalogProduct,
+        jpeg: ByteArray,
+        deviceId: String,
+        capturedAt: Instant,
+        expectedRevision: Long,
+        onProgress: (MediaUploadProgress) -> Unit,
+    ): CatalogProductGallery = cameraPhotoResponse(merchantId, product, jpeg, deviceId, capturedAt, expectedRevision,
+        appendToGallery = true, onProgress).body<CatalogProductGallery>().requireProduct(product.id)
+
+    private suspend fun cameraPhotoResponse(
+        merchantId: String,
+        product: CatalogProduct,
+        jpeg: ByteArray,
+        deviceId: String,
+        capturedAt: Instant,
+        expectedRevision: Long?,
+        appendToGallery: Boolean,
+        onProgress: ((MediaUploadProgress) -> Unit)?,
+    ): HttpResponse {
         require(jpeg.size in 1..MaxCatalogCameraPhotoBytes)
         val multipart = MultiPartFormDataContent(formData {
             append("file", jpeg, Headers.build {
@@ -128,15 +155,32 @@ class CatalogApiClient(
             parameter("deviceId", deviceId)
             parameter("capturedAt", capturedAt.toString())
             parameter("expectedRevision", expectedRevision)
-            timeout { requestTimeoutMillis = 120_000L }
+            if (appendToGallery) parameter("appendToGallery", true)
+            timeout {
+                requestTimeoutMillis = 120_000L
+                socketTimeoutMillis = 120_000L
+            }
+            if (onProgress != null) onUpload { sent, total -> onProgress(MediaUploadProgress(sent, total)) }
             contentType(multipart.contentType)
             setBody(multipart)
-        }.body<CatalogProductDto>().toDomain()
+        }
     }
 
-    suspend fun confirmedPhoto(merchantId: String, productId: String): ByteArray =
+    suspend fun confirmedPhoto(merchantId: String, productId: String, thumbnail: Boolean = false): ByteArray =
         httpClient.prepareGet(NetworkConfig.apiUrl("merchant/catalog/products/$productId/image", baseUrl)) {
             parameter("merchantId", merchantId)
+            if (thumbnail) parameter("variant", "thumbnail")
+            accept(ContentType.Image.JPEG)
+        }.execute { response ->
+            val bytes = response.bodyAsChannel().readRemaining(MaxCatalogCameraPhotoBytes.toLong() + 1).readByteArray()
+            check(bytes.size in 1..MaxCatalogCameraPhotoBytes) { "Invalid confirmed catalog photo length." }
+            bytes
+        }
+
+    internal suspend fun galleryCameraImage(merchantId: String, productId: String, imageId: String, thumbnail: Boolean): ByteArray =
+        httpClient.prepareGet(NetworkConfig.apiUrl("merchant/catalog/products/$productId/gallery/$imageId/image", baseUrl)) {
+            parameter("merchantId", merchantId)
+            if (thumbnail) parameter("variant", "thumbnail")
             accept(ContentType.Image.JPEG)
         }.execute { response ->
             val bytes = response.bodyAsChannel().readRemaining(MaxCatalogCameraPhotoBytes.toLong() + 1).readByteArray()

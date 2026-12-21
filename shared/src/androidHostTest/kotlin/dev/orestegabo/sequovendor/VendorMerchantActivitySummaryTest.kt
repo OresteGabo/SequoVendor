@@ -5,6 +5,7 @@ import dev.orestegabo.sequovendor.core.activity.MerchantActivitySnapshot
 import dev.orestegabo.sequovendor.core.activity.MerchantPayoutAdjustment
 import dev.orestegabo.sequovendor.core.activity.MerchantPayoutDisplayStage
 import dev.orestegabo.sequovendor.core.activity.MerchantPayoutSnapshot
+import dev.orestegabo.sequovendor.core.activity.MerchantPayoutTransfer
 import dev.orestegabo.sequovendor.core.activity.MerchantReturnSnapshot
 import dev.orestegabo.sequovendor.core.activity.MerchantSalesTotals
 import dev.orestegabo.sequovendor.core.activity.displayStage
@@ -146,6 +147,59 @@ class VendorMerchantActivitySummaryTest {
             payouts = emptyList(),
         )
         assertEquals(4_294_967_294L, snapshot.summarize(MerchantActivityPeriod.ALL, now, "Africa/Lome").sales.grossCfa)
+    }
+
+    @Test
+    fun payoutLedgerUsesPostedAmountsAndGroupsSharedTransferWithoutLosingOlderContributions() {
+        val older = "2026-03-05T05:30:00Z"
+        val transfer = MerchantPayoutTransfer(
+            "transfer-1", "BANK-REF", "CONFIRMED", 3_900, deliveredAt, deliveredAt,
+        )
+        val firstSale = payout("first", older).copy(
+            payoutTransfer = transfer, transferContributionCfa = 1_900, ledgerNetCfa = 1_800,
+        )
+        val secondSale = payout("second").copy(
+            grossSalesCfa = 2_500, ledgerCommissionCfa = 100, ledgerNetCfa = 2_050,
+            payoutTransfer = transfer, transferContributionCfa = 2_000,
+        )
+        val held = payout("held").copy(
+            grossSalesCfa = 2_000, ledgerNetCfa = 1_850, ledgerCommissionCfa = 150,
+            status = "HeldReturnWindow", activeReturnHold = true,
+        )
+        val failedTransfer = MerchantPayoutTransfer("transfer-2", status = "FAILED", amountCfa = 1_900,
+            initiatedAt = deliveredAt, failedAt = deliveredAt)
+        val failed = payout("failed", older).copy(status = "Failed", payoutTransfer = failedTransfer)
+        val summary = MerchantActivitySnapshot(emptyList(), emptyList(), listOf(held, firstSale, secondSale, firstSale, failed))
+            .summarize(MerchantActivityPeriod.LAST_7_DAYS, now, "Africa/Lome")
+
+        assertEquals(4_500L, summary.ledger.grossSalesCfa)
+        assertEquals(200L, summary.ledger.commissionCfa)
+        assertEquals(250L, summary.ledger.ledgerCommissionCfa)
+        assertEquals(3_900L, summary.ledger.sellerNetCfa)
+        assertEquals(1_850L, summary.ledger.heldCfa)
+        val confirmed = summary.payoutGroups.single { it.stage == MerchantPayoutDisplayStage.CONFIRMED }
+        assertEquals("BANK-REF", confirmed.reference)
+        assertEquals(3_900L, confirmed.transfer?.amountCfa)
+        assertEquals(listOf("first", "second"), confirmed.sourceSales.map { it.id })
+        assertEquals(listOf(1_900L, 2_000L), confirmed.sourceSales.map { it.transferContributionCfa })
+        assertEquals(1_800L, confirmed.sourceSales.first().ledgerNetCfa)
+        assertEquals(failedTransfer, summary.payoutGroups.single { it.stage == MerchantPayoutDisplayStage.FAILED }.transfer)
+        assertEquals(3, summary.payoutGroups.size)
+    }
+
+    @Test
+    fun missingLedgerAmountsAreUnavailableAndProviderEvidenceOutranksLegacyStatus() {
+        val held = payout("held").copy(status = "HeldReturnWindow", ledgerNetCfa = 1_000)
+        val legacy = payout("legacy").copy(status = "HeldDispute")
+        val summary = MerchantActivitySnapshot(emptyList(), emptyList(), listOf(held, legacy))
+            .summarize(MerchantActivityPeriod.ALL, now, "Africa/Lome")
+        assertNull(summary.ledger.grossSalesCfa)
+        assertNull(summary.ledger.sellerNetCfa)
+        assertNull(summary.ledger.heldCfa)
+
+        val initiated = MerchantPayoutTransfer("t", status = "INITIATED", amountCfa = 1_000, initiatedAt = deliveredAt)
+        assertEquals(MerchantPayoutDisplayStage.INITIATED, legacy.copy(status = "Paid", payoutTransfer = initiated).displayStage())
+        assertEquals(MerchantPayoutDisplayStage.FAILED, legacy.copy(status = "Paid", payoutTransfer = initiated.copy(status = "FAILED")).displayStage())
     }
 
     private fun delivered(id: String, subtotal: Int = 2000, delivered: String = deliveredAt) = MerchantSubOrder(

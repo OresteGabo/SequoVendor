@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.automirrored.outlined.AssignmentReturn
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -31,11 +33,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequo.design.SequoPageHeader
@@ -53,17 +59,23 @@ internal fun VendorTopAppBar(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     orderReference: String? = null,
+    editorTitle: String? = null,
+    backLabel: String? = null,
+    backEnabled: Boolean = true,
     unreadCount: Int = 0,
+    accountName: String = "",
+    onAccountClick: (() -> Unit)? = null,
 ) {
     SequoPageHeader(
-        title = if (orderReference != null) appText(Res.string.order_detail_title) else section.title(),
-        subtitle = orderReference ?: section.subtitle(),
+        title = editorTitle ?: if (orderReference != null) appText(Res.string.order_detail_title) else section.title(),
+        subtitle = if (editorTitle == null) orderReference ?: section.subtitle() else null,
         modifier = modifier,
         navigationIcon = {
-            IconButton(onClick = onBack ?: onMenuClick) {
+            IconButton(onClick = onBack ?: onMenuClick, enabled = backEnabled) {
                 Icon(
                     imageVector = if (onBack == null) Icons.Filled.Menu else Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = appText(if (onBack == null) Res.string.cd_open_menu else Res.string.cd_back),
+                    contentDescription = if (onBack == null) appText(Res.string.cd_open_menu)
+                        else backLabel ?: appText(Res.string.cd_back),
                     modifier = Modifier.size(23.dp),
                 )
             }
@@ -72,9 +84,29 @@ internal fun VendorTopAppBar(
             if (section != VendorSection.Notifications) {
                 IconButton(onClick = onNotificationsClick) {
                     BadgedBox(badge = {
-                        if (unreadCount > 0) Badge { Text(if (unreadCount > 99) "99+" else unreadCount.toString()) }
+                        if (unreadCount > 0) {
+                            if (section == VendorSection.Dashboard) Badge()
+                            else Badge { Text(if (unreadCount > 99) "99+" else unreadCount.toString()) }
+                        }
                     }) {
-                        Icon(Icons.Outlined.NotificationsNone, appText(Res.string.cd_notifications), modifier = Modifier.size(23.dp))
+                        val description = if (unreadCount == 0) appText(Res.string.cd_notifications)
+                        else appText(Res.string.dashboard_unread_notifications).replace("{count}", unreadCount.toString())
+                        Icon(Icons.Outlined.NotificationsNone, description, modifier = Modifier.size(23.dp))
+                    }
+                }
+            }
+            if (section == VendorSection.Dashboard && onAccountClick != null) {
+                val accountDescription = appText(Res.string.nav_account)
+                val initials = accountName.trim().split(Regex("\\s+")).filter(String::isNotBlank)
+                    .take(2).joinToString("") { it.first().uppercaseChar().toString() }
+                IconButton(onClick = onAccountClick, modifier = Modifier.semantics {
+                    contentDescription = accountDescription
+                }) {
+                    Surface(Modifier.size(29.dp), shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (initials.isBlank()) Icon(Icons.Outlined.Person, null, Modifier.size(17.dp))
+                            else Text(initials, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }

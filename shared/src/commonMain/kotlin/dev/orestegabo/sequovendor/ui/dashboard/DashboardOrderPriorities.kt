@@ -4,6 +4,9 @@ import dev.orestegabo.sequovendor.core.fulfillment.canRespondToMerchantOrder
 import dev.orestegabo.sequovendor.core.fulfillment.hasClosedCustomerOrder
 import dev.orestegabo.sequovendor.model.MerchantSubOrder
 import dev.orestegabo.sequovendor.model.MerchantSubOrderStatus
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 internal data class DashboardOrderTask(
@@ -78,7 +81,8 @@ private val tasksByDeadline = compareBy<DashboardOrderTask, Instant?>(nullsLast(
 private fun MerchantSubOrder.receivedAt(): Instant? = createdAt.parseTimestamp() ?: orderCreatedAt.parseTimestamp()
 
 private fun MerchantSubOrder.dashboardTask(deadlineAt: String?): DashboardOrderTask {
-    val underReview = orderUnderReview ?: ((responseDisposition ?: responseExpiryDisposition) == "OPERATIONS_REVIEW_REQUIRED")
+    val underReview = cancellationReviewPending || orderUnderReview == true ||
+        (responseDisposition ?: responseExpiryDisposition) == "OPERATIONS_REVIEW_REQUIRED"
     val applicableDeadline = deadlineAt.takeUnless { underReview && status != MerchantSubOrderStatus.MERCHANT_PENDING }
     val deadline = applicableDeadline.parseTimestamp()
     val snapshotTime = serverNow.parseTimestamp()
@@ -93,3 +97,27 @@ private fun MerchantSubOrder.dashboardTask(deadlineAt: String?): DashboardOrderT
 private fun String?.validTimestamp(): String? = takeIf { it.parseTimestamp() != null }
 
 private fun String?.parseTimestamp(): Instant? = this?.let { runCatching { Instant.parse(it) }.getOrNull() }
+
+internal data class DashboardOrderTotals(val receivedToday: Int?, val newToday: Int?, val completedToday: Int?)
+
+internal fun dashboardOrderTotals(
+    active: List<MerchantSubOrder>?,
+    history: List<MerchantSubOrder>?,
+    merchantId: String,
+    timezone: String,
+    checkedAt: String?,
+): DashboardOrderTotals {
+    val zone = runCatching { TimeZone.of(timezone) }.getOrDefault(TimeZone.UTC)
+    val today = (checkedAt.parseTimestamp() ?: Clock.System.now()).toLocalDateTime(zone).date
+    fun isToday(time: Instant?) = time?.toLocalDateTime(zone)?.date == today
+
+    val newToday = dashboardOrderPriorities(active, merchantId)?.incoming?.count { isToday(it.order.receivedAt()) }
+    if (history == null || history.any { it.merchantId != merchantId }) return DashboardOrderTotals(null, newToday, null)
+    val orders = (active.orEmpty().filter { it.merchantId == merchantId } + history).distinctBy { it.id }
+        .filter { it.orderPaymentStatus.equals("Validated", ignoreCase = true) }
+    val completed = orders.count { order ->
+        val completedAt = order.handedToCourierAt.parseTimestamp() ?: order.deliveredAt.parseTimestamp()
+        order.status !in setOf(MerchantSubOrderStatus.CANCELLED, MerchantSubOrderStatus.REJECTED) && isToday(completedAt)
+    }
+    return DashboardOrderTotals(orders.count { isToday(it.receivedAt()) }, newToday, completed)
+}

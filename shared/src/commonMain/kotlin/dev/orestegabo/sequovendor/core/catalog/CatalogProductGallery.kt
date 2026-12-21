@@ -9,6 +9,7 @@ data class CatalogProductGallery(
     val coverId: String? = null,
     val images: List<CatalogGalleryImage> = emptyList(),
     val approvedReferences: List<CatalogApprovedReference> = emptyList(),
+    val uploadedImageId: String? = null,
 )
 
 @Serializable
@@ -22,6 +23,7 @@ data class CatalogGalleryImage(
     val catalogImageId: String? = null,
     val coverEligible: Boolean = false,
     val cover: Boolean = false,
+    val thumbnailUrl: String? = null,
 )
 
 @Serializable

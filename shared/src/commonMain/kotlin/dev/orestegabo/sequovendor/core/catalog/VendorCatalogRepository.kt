@@ -269,9 +269,32 @@ class NetworkVendorCatalogRepository internal constructor(
         product: CatalogProduct,
         reviewedRevision: Long,
         groups: List<CatalogFoodOptionGroup>,
+        variantMatrix: CatalogVariantMatrixRequest? = null,
     ): ApiResult<CatalogSavedOptions> {
         if (!owns(merchantId, product)) return permissionDenied()
-        return safeApiCall { apiClient.saveOptions(merchantId, product.id, reviewedRevision, groups) }
+        return safeApiCall { apiClient.saveOptions(merchantId, product.id, reviewedRevision, groups, variantMatrix) }
+    }
+
+    internal suspend fun appendCameraPhoto(
+        merchantId: String,
+        product: CatalogProduct,
+        jpeg: ByteArray,
+        deviceId: String,
+        capturedAt: Instant,
+        expectedRevision: Long,
+        onProgress: (MediaUploadProgress) -> Unit,
+    ): ApiResult<CatalogProductGallery> {
+        if (!owns(merchantId, product)) return permissionDenied()
+        return catalogMediaApiCall {
+            apiClient.appendCameraPhoto(merchantId, product, jpeg, deviceId, capturedAt, expectedRevision, onProgress)
+        }
+    }
+
+    internal suspend fun galleryCameraImage(
+        merchantId: String, product: CatalogProduct, imageId: String, thumbnail: Boolean,
+    ): ApiResult<ByteArray> {
+        if (!owns(merchantId, product)) return permissionDenied()
+        return catalogMediaApiCall { apiClient.galleryCameraImage(merchantId, product.id, imageId, thumbnail) }
     }
 
     internal suspend fun gallery(merchantId: String, product: CatalogProduct): ApiResult<CatalogProductGallery> {
@@ -328,9 +351,9 @@ class NetworkVendorCatalogRepository internal constructor(
         }
     }
 
-    internal suspend fun confirmedPhoto(merchantId: String, product: CatalogProduct): ApiResult<ByteArray> {
+    internal suspend fun confirmedPhoto(merchantId: String, product: CatalogProduct, thumbnail: Boolean = false): ApiResult<ByteArray> {
         if (!owns(merchantId, product)) return permissionDenied()
-        return catalogMediaApiCall { apiClient.confirmedPhoto(merchantId, product.id) }
+        return catalogMediaApiCall { apiClient.confirmedPhoto(merchantId, product.id, thumbnail) }
     }
 
     internal suspend fun attachCameraPhoto(
@@ -340,6 +363,7 @@ class NetworkVendorCatalogRepository internal constructor(
         deviceId: String,
         capturedAt: Instant,
         expectedRevision: Long?,
+        onProgress: ((MediaUploadProgress) -> Unit)? = null,
         onReadback: () -> Unit = {},
     ): ApiResult<CatalogProduct> {
         if (!owns(merchantId, product)) return permissionDenied()
@@ -347,7 +371,7 @@ class NetworkVendorCatalogRepository internal constructor(
             return ApiResult.Failure(ApiFailure(ApiFailureKind.Unexpected, 413))
         }
         val upload = catalogMediaApiCall {
-            val saved = apiClient.uploadCameraPhoto(merchantId, product, jpeg, deviceId, capturedAt, expectedRevision)
+            val saved = apiClient.uploadCameraPhoto(merchantId, product, jpeg, deviceId, capturedAt, expectedRevision, onProgress)
             check(saved.merchantId == merchantId && saved.id == product.id)
             saved
         }

@@ -1,8 +1,11 @@
 package dev.orestegabo.sequovendor.core.store
 
+import dev.orestegabo.sequovendor.core.catalog.MediaUploadProgress
 import dev.orestegabo.sequovendor.core.network.NetworkConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.onUpload
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.accept
 import io.ktor.client.request.delete
 import io.ktor.client.request.forms.MultiPartFormDataContent
@@ -47,9 +50,12 @@ internal data class MerchantStorefrontProfile(
     val coverUrl: String? = null,
     val revision: String,
     val canEdit: Boolean,
+    val logoThumbnailUrl: String? = null,
+    val coverThumbnailUrl: String? = null,
 ) {
     val fields: StorefrontFields get() = StorefrontFields(name, area.orEmpty(), description.orEmpty(), contactEmail.orEmpty(), contactPhone.orEmpty())
     fun imageUrl(kind: StorefrontImageKind): String? = if (kind == StorefrontImageKind.Logo) logoUrl else coverUrl
+    fun thumbnailUrl(kind: StorefrontImageKind): String? = if (kind == StorefrontImageKind.Logo) logoThumbnailUrl else coverThumbnailUrl
 }
 
 internal data class StorefrontFields(
@@ -95,7 +101,13 @@ internal class MerchantStorefrontProfileClient(
                 fields.contactEmail.optional(), fields.contactPhone.optional(), revision))
         }.profile()
 
-    suspend fun replaceImage(kind: StorefrontImageKind, revision: String, key: String, jpeg: ByteArray): MerchantStorefrontProfile {
+    suspend fun replaceImage(
+        kind: StorefrontImageKind,
+        revision: String,
+        key: String,
+        jpeg: ByteArray,
+        onProgress: ((MediaUploadProgress) -> Unit)? = null,
+    ): MerchantStorefrontProfile {
         require(jpeg.size in 1..MaxStorefrontPhotoBytes)
         val multipart = MultiPartFormDataContent(formData {
             append("file", jpeg, Headers.build {
@@ -107,6 +119,11 @@ internal class MerchantStorefrontProfileClient(
         })
         return httpClient.post(imageMutationUrl(kind)) {
             parameter("merchantId", merchantId)
+            timeout {
+                requestTimeoutMillis = 120_000L
+                socketTimeoutMillis = 120_000L
+            }
+            if (onProgress != null) onUpload { sent, total -> onProgress(MediaUploadProgress(sent, total)) }
             contentType(multipart.contentType)
             setBody(multipart)
         }.profile()
@@ -122,7 +139,7 @@ internal class MerchantStorefrontProfileClient(
     suspend fun image(kind: StorefrontImageKind, path: String): ByteArray? {
         if (!MerchantId.matches(merchantId)) return null
         val prefix = "/api/catalog/merchant-images/$merchantId/${kind.path}/"
-        if (!path.startsWith(prefix) || !ImageId.matches(path.removePrefix(prefix))) return null
+        if (!path.startsWith(prefix) || !ImageId.matches(path.removePrefix(prefix).removeSuffix("?variant=thumbnail"))) return null
         return httpClient.prepareGet(baseUrl.trimEnd('/') + path) { accept(ContentType.Image.JPEG) }.execute { response ->
             response.bodyAsChannel().readRemaining(MaxStorefrontPhotoBytes.toLong() + 1).readByteArray()
                 .takeIf { it.size in 1..MaxStorefrontPhotoBytes }

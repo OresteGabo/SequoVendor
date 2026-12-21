@@ -1,6 +1,8 @@
 package dev.orestegabo.sequovendor.core.auth
 
+import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.core.network.SequoVendorApiException
+import dev.orestegabo.sequovendor.core.network.toApiFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -97,7 +99,45 @@ class AuthRepository(
         expectedUserId: String,
         draft: VendorApplicationDraft,
     ): VendorApplicationStatus? = withApplicantSession(expectedUserId) { accessToken ->
-        authApiClient.submitVendorApplication(accessToken, draft)
+        recoverVendorApplicationWrite(accessToken, { it.state != VendorApplicationState.NEW }) {
+            authApiClient.submitVendorApplication(accessToken, draft)
+        }
+    }
+
+    internal suspend fun resubmitVendorApplication(
+        expectedUserId: String,
+        draft: VendorApplicationDraft,
+        correction: VendorApplicationCorrection,
+    ): VendorApplicationStatus? = withApplicantSession(expectedUserId) { accessToken ->
+        recoverVendorApplicationWrite(accessToken, correction::wasResolvedBy, recoverConflict = true) {
+            authApiClient.resubmitVendorApplication(accessToken, draft, correction)
+        }
+    }
+
+    private suspend fun recoverVendorApplicationWrite(
+        accessToken: String,
+        acceptsReadback: (VendorApplicationStatus) -> Boolean,
+        recoverConflict: Boolean = false,
+        write: suspend () -> VendorApplicationStatus,
+    ): VendorApplicationStatus = try {
+        write()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        val api = failure.toApiFailure()
+        if (api.kind != ApiFailureKind.NetworkUnavailable && api.kind != ApiFailureKind.ServerUnavailable &&
+            !(recoverConflict && api.statusCode == 409)
+        ) throw failure
+
+        // A dropped response or a racing revision may leave a newer application status on the server.
+        val recovered = try {
+            authApiClient.vendorApplication(accessToken)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        recovered?.takeIf(acceptsReadback) ?: throw failure
     }
 
     private suspend fun withApplicantSession(
