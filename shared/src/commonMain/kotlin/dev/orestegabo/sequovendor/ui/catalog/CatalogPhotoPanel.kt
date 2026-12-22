@@ -3,15 +3,17 @@ package dev.orestegabo.sequovendor.ui.catalog
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -26,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -37,13 +40,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoActionButton
 import dev.orestegabo.sequo.design.SequoOutlineButton
+import dev.orestegabo.sequovendor.core.catalog.CatalogCameraUploadTarget
 import dev.orestegabo.sequovendor.core.catalog.isMissingPhoto
 import dev.orestegabo.sequovendor.core.network.ApiFailure
 import dev.orestegabo.sequovendor.feature.settings.appText
@@ -67,7 +73,6 @@ import sequovendor.shared.generated.resources.catalog_camera_settings_unavailabl
 import sequovendor.shared.generated.resources.catalog_camera_too_large
 import sequovendor.shared.generated.resources.catalog_camera_unavailable
 import sequovendor.shared.generated.resources.catalog_capture_photo
-import dev.orestegabo.sequovendor.core.catalog.CatalogCameraUploadTarget
 import sequovendor.shared.generated.resources.catalog_add_gallery_photo
 import sequovendor.shared.generated.resources.catalog_photo_add_to_gallery
 import sequovendor.shared.generated.resources.catalog_photo_added_to_gallery
@@ -108,6 +113,37 @@ internal data class CatalogPhotoUpload(
     val target: CatalogCameraUploadTarget = CatalogCameraUploadTarget.Cover,
 )
 
+// Capture bytes stay in memory while the seller moves between editor tabs.
+internal class CatalogPhotoCaptureState {
+    var target by mutableStateOf(CatalogCameraUploadTarget.Cover)
+    var pending by mutableStateOf<CatalogCameraResult.Captured?>(null)
+    var notice by mutableStateOf<StringResource?>(null)
+    var settingsUnavailable by mutableStateOf(false)
+    var openCamera: () -> Unit = {}
+    var openSettings: () -> Unit = {}
+
+    fun clearCapture() {
+        pending = null
+        notice = null
+    }
+}
+
+@Composable
+internal fun rememberCatalogPhotoCaptureState(productId: String): CatalogPhotoCaptureState = key(productId) {
+    val state = remember { CatalogPhotoCaptureState() }
+    val openCamera = rememberCatalogCamera { result ->
+        state.settingsUnavailable = false
+        if (result is CatalogCameraResult.Captured) state.pending = result
+        state.notice = result.notice()
+    }
+    val openSettings = rememberOpenCatalogCameraSettings { state.settingsUnavailable = true }
+    SideEffect {
+        state.openCamera = openCamera
+        state.openSettings = openSettings
+    }
+    state
+}
+
 internal fun CatalogCameraResult.notice(): StringResource? = when (this) {
     is CatalogCameraResult.Captured -> null
     CatalogCameraResult.Cancelled -> Res.string.catalog_camera_cancelled
@@ -121,6 +157,7 @@ internal fun CatalogCameraResult.notice(): StringResource? = when (this) {
 @Composable
 internal fun CatalogPhotoPanel(
     product: CatalogProduct,
+    captureState: CatalogPhotoCaptureState,
     isEditingDraft: Boolean,
     isSaving: Boolean,
     upload: CatalogPhotoUpload?,
@@ -134,26 +171,14 @@ internal fun CatalogPhotoPanel(
     val canChangePhoto = onSubmit != null && !isSaving && !isUploading
     val isGeneric = product.kind == CatalogProductKind.GenericSealedItem
     val hasCover = !product.imageUrl.isNullOrBlank()
-    var captureTarget by remember(product.id) { mutableStateOf(CatalogCameraUploadTarget.Cover) }
-    var pending by remember(product.id) { mutableStateOf<CatalogCameraResult.Captured?>(null) }
-    var captureNotice by remember(product.id) { mutableStateOf<StringResource?>(null) }
-    var settingsUnavailable by remember(product.id) { mutableStateOf(false) }
-    val openCamera = rememberCatalogCamera { result ->
-        settingsUnavailable = false
-        if (result is CatalogCameraResult.Captured) pending = result
-        captureNotice = result.notice()
-    }
-    val openCameraSettings = rememberOpenCatalogCameraSettings { settingsUnavailable = true }
-
     val completedCaptureAt = uploadForOffer?.completedCaptureAt
-    LaunchedEffect(completedCaptureAt, pending?.capturedAt) {
-        if (completedCaptureAt != null && completedCaptureAt == pending?.capturedAt) {
-            pending = null
-            captureNotice = null
+    LaunchedEffect(completedCaptureAt, captureState.pending?.capturedAt) {
+        if (completedCaptureAt != null && completedCaptureAt == captureState.pending?.capturedAt) {
+            captureState.clearCapture()
         }
     }
 
-    val submittedCapture = pending
+    val submittedCapture = captureState.pending
     val failedUpload = uploadForOffer?.takeIf {
         it.failure != null && submittedCapture != null && it.attemptedCaptureAt == submittedCapture.capturedAt
     }
@@ -189,7 +214,7 @@ internal fun CatalogPhotoPanel(
         if (loadConfirmedPhoto != null && !product.imageUrl.isNullOrBlank()) {
             ConfirmedPhotoPreview(product, loadConfirmedPhoto)
         }
-        captureNotice?.let { notice ->
+        captureState.notice?.let { notice ->
             if (notice == Res.string.catalog_camera_cancelled) {
                 Text(
                     appText(notice),
@@ -205,15 +230,15 @@ internal fun CatalogPhotoPanel(
             if (notice == Res.string.catalog_camera_permission_denied) {
                 SequoOutlineButton(
                     onClick = {
-                        settingsUnavailable = false
-                        openCameraSettings()
+                        captureState.settingsUnavailable = false
+                        captureState.openSettings()
                     },
                     enabled = canChangePhoto,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(appText(Res.string.catalog_camera_open_settings))
                 }
-                if (settingsUnavailable) {
+                if (captureState.settingsUnavailable) {
                     Text(
                         appText(Res.string.catalog_camera_settings_unavailable),
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -235,32 +260,43 @@ internal fun CatalogPhotoPanel(
         if (submittedCapture != null) {
             val preview = rememberPhotoPreview(submittedCapture) { submittedCapture.jpeg }
             PhotoPreview(Res.string.catalog_photo_pending_preview, preview)
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (failedUpload?.requiresNewCapture != true && onSubmit != null) {
+            val uploadLabel = when {
+                failedUpload?.requiresNewCapture == true || onSubmit == null -> null
+                failedUpload != null -> appText(Res.string.catalog_photo_retry_upload)
+                captureState.target == CatalogCameraUploadTarget.Gallery -> appText(Res.string.catalog_photo_add_to_gallery)
+                else -> appText(Res.string.catalog_photo_upload)
+            }
+            CatalogPhotoActions(
+                firstLabel = uploadLabel,
+                secondLabel = appText(Res.string.catalog_photo_retake),
+                firstAction = { label, modifier ->
                     SequoActionButton(
-                        onClick = { onSubmit(submittedCapture, captureTarget) },
+                        onClick = { onSubmit?.invoke(submittedCapture, captureState.target) },
                         enabled = canChangePhoto && preview is PhotoPreviewState.Ready,
-                        modifier = Modifier.weight(1f).widthIn(min = 128.dp),
+                        modifier = modifier,
+                        contentPadding = PhotoActionPadding,
                     ) {
                         Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
-                        Text(appText(when {
-                            failedUpload != null -> Res.string.catalog_photo_retry_upload
-                            captureTarget == CatalogCameraUploadTarget.Gallery -> Res.string.catalog_photo_add_to_gallery
-                            else -> Res.string.catalog_photo_upload
-                        }))
+                        Text(label)
                     }
-                }
-                SequoOutlineButton(
-                    onClick = { captureNotice = null; openCamera() },
-                    enabled = canChangePhoto,
-                    modifier = Modifier.weight(1f).widthIn(min = 128.dp),
-                ) {
-                    Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
-                    Text(appText(Res.string.catalog_photo_retake))
-                }
-            }
+                },
+                secondAction = { label, modifier ->
+                    SequoOutlineButton(
+                        onClick = {
+                            captureState.notice = null
+                            captureState.openCamera()
+                        },
+                        enabled = canChangePhoto,
+                        modifier = modifier,
+                        contentPadding = PhotoActionPadding,
+                    ) {
+                        Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
+                        Text(label)
+                    }
+                },
+            )
             TextButton(
-                onClick = { pending = null; captureNotice = null },
+                onClick = captureState::clearCapture,
                 enabled = canChangePhoto,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -268,21 +304,41 @@ internal fun CatalogPhotoPanel(
                 Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
                 Text(appText(Res.string.catalog_photo_discard_capture))
             }
-        } else {
-            if (onSubmit != null) {
-                SequoOutlineButton(
-                    onClick = {
-                        captureNotice = null
-                        captureTarget = if (hasCover) CatalogCameraUploadTarget.Gallery else CatalogCameraUploadTarget.Cover
-                        openCamera()
-                    },
-                    enabled = canChangePhoto,
+            if (onManageGallery != null) {
+                CatalogManageGalleryButton(
+                    label = appText(Res.string.catalog_gallery_manage),
+                    onClick = onManageGallery,
+                    enabled = !isSaving && !isUploading,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
-                    Text(appText(if (hasCover) Res.string.catalog_add_gallery_photo else Res.string.catalog_capture_photo))
-                }
+                )
             }
+        } else {
+            CatalogPhotoActions(
+                firstLabel = if (onSubmit != null) {
+                    appText(if (hasCover) Res.string.catalog_add_gallery_photo else Res.string.catalog_capture_photo)
+                } else null,
+                secondLabel = if (onManageGallery != null) appText(Res.string.catalog_gallery_manage) else null,
+                firstAction = { label, modifier ->
+                    SequoOutlineButton(
+                        onClick = {
+                            captureState.notice = null
+                            captureState.target = if (hasCover) CatalogCameraUploadTarget.Gallery else CatalogCameraUploadTarget.Cover
+                            captureState.openCamera()
+                        },
+                        enabled = canChangePhoto,
+                        modifier = modifier,
+                        contentPadding = PhotoActionPadding,
+                    ) {
+                        Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
+                        Text(label)
+                    }
+                },
+                secondAction = { label, modifier ->
+                    if (onManageGallery != null) {
+                        CatalogManageGalleryButton(label, onManageGallery, !isSaving && !isUploading, modifier)
+                    }
+                },
+            )
             if (isGeneric && onChooseApprovedReference != null) {
                 SequoOutlineButton(
                     onClick = onChooseApprovedReference,
@@ -294,16 +350,54 @@ internal fun CatalogPhotoPanel(
                 }
             }
         }
-        if (onManageGallery != null) {
-            SequoOutlineButton(onClick = onManageGallery, enabled = !isSaving && !isUploading, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
-                Text(appText(Res.string.catalog_gallery_manage))
-            }
-        }
 
         if (isUploading) {
             PhotoUploadProgress(uploadForOffer.confirming)
         }
+    }
+}
+
+private val PhotoActionPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+
+@Composable
+private fun CatalogPhotoActions(
+    firstLabel: String?,
+    secondLabel: String?,
+    firstAction: @Composable (String, Modifier) -> Unit,
+    secondAction: @Composable (String, Modifier) -> Unit,
+) {
+    if (firstLabel == null && secondLabel == null) return
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val textStyle = MaterialTheme.typography.labelLarge
+    val gap = 8.dp
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        fun minButtonWidth(label: String?) = with(density) {
+            // Text plus icon, its gap, horizontal padding and rounding room.
+            measurer.measure(label.orEmpty(), textStyle).size.width.toDp() + 46.dp
+        }
+        val firstWidth = minButtonWidth(firstLabel)
+        val secondWidth = minButtonWidth(secondLabel)
+        val remaining = maxWidth - firstWidth - secondWidth - gap
+        if (firstLabel != null && secondLabel != null && remaining >= 0.dp) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                firstAction(firstLabel, Modifier.weight((firstWidth + remaining / 2).value))
+                secondAction(secondLabel, Modifier.weight((secondWidth + remaining / 2).value))
+            }
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                firstLabel?.let { firstAction(it, Modifier.fillMaxWidth()) }
+                secondLabel?.let { secondAction(it, Modifier.fillMaxWidth()) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogManageGalleryButton(label: String, onClick: () -> Unit, enabled: Boolean, modifier: Modifier) {
+    SequoOutlineButton(onClick = onClick, enabled = enabled, modifier = modifier, contentPadding = PhotoActionPadding) {
+        Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
+        Text(label)
     }
 }
 
@@ -335,7 +429,7 @@ private fun ConfirmedPhotoPreview(product: CatalogProduct, loadPhoto: suspend (C
     var retries by remember(product.id, product.imageUrl, product.capturedAtLabel) { mutableStateOf(0) }
     val requestKey = listOf(product.id, product.imageUrl, product.capturedAtLabel, product.cameraVerified, retries)
     val preview = rememberPhotoPreview(requestKey) { loadPhoto(product) }
-    PhotoPreview(Res.string.catalog_photo_current, preview, ContentScale.Crop)
+    PhotoPreview(Res.string.catalog_photo_current, preview)
     if (preview is PhotoPreviewState.Unavailable) {
         TextButton(onClick = { retries++ }) { Text(appText(Res.string.catalog_photo_retry_preview)) }
     }
@@ -382,23 +476,24 @@ internal fun rememberPhotoPreview(requestKey: Any, imageBytes: suspend () -> Byt
 private fun PhotoPreview(
     label: StringResource,
     state: PhotoPreviewState,
-    contentScale: ContentScale = ContentScale.Fit,
 ) {
     val title = appText(label)
     Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge)
-    Surface(
-        modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Box(
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            contentAlignment = Alignment.Center,
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().height((maxWidth * 0.625f).coerceIn(116.dp, 224.dp)),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
-            when (state) {
-                PhotoPreviewState.Loading -> Text(appText(Res.string.catalog_photo_loading_preview), style = MaterialTheme.typography.bodySmall)
-                is PhotoPreviewState.Ready -> Image(state.bitmap, null, Modifier.fillMaxSize(), contentScale = contentScale)
-                PhotoPreviewState.Unavailable -> Text(appText(Res.string.catalog_photo_preview_unavailable), style = MaterialTheme.typography.bodySmall)
+            Box(
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                contentAlignment = Alignment.Center,
+            ) {
+                when (state) {
+                    PhotoPreviewState.Loading -> Text(appText(Res.string.catalog_photo_loading_preview), style = MaterialTheme.typography.bodySmall)
+                    is PhotoPreviewState.Ready -> Image(state.bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    PhotoPreviewState.Unavailable -> Text(appText(Res.string.catalog_photo_preview_unavailable), style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }

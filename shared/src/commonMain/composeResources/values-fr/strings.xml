@@ -566,7 +566,7 @@
     <string name="catalog_out_of_stock">Rupture</string>
     <string name="catalog_in_stock">En stock</string>
     <string name="catalog_availability_title">Visibilité et stock</string>
-    <string name="catalog_availability_listing">Fiche</string>
+    <string name="catalog_availability_listing">Statut de la fiche</string>
     <string name="catalog_availability_activate">Activer la fiche</string>
     <string name="catalog_availability_deactivate">Désactiver la fiche</string>
     <string name="catalog_availability_listing_hint">Désactiver la fiche la masque aux clients. Les commandes existantes restent accessibles.</string>
@@ -632,6 +632,17 @@
     <string name="catalog_remove_offer_detail">« {name} » sera retiré de votre boutique. Le brouillon associé sera supprimé de cet appareil. Les commandes passées resteront dans votre historique.</string>
     <string name="catalog_offer_removed">Produit supprimé du catalogue.</string>
     <string name="catalog_edit">Modifier produit</string>
+    <string name="catalog_edit_basics_tab">Infos</string>
+    <string name="catalog_edit_basics_heading">Détails du produit</string>
+    <string name="catalog_edit_pricing_tab">Prix et offres</string>
+    <string name="catalog_edit_pricing_heading">Prix et négociation</string>
+    <string name="catalog_edit_photos_tab">Photos</string>
+    <string name="catalog_edit_photos_heading">Photos et galerie</string>
+    <string name="catalog_edit_stock_tab">Stock et options</string>
+    <string name="catalog_edit_stock_heading">Stock et options de vente</string>
+    <string name="catalog_edit_status_settings">Gérer le statut</string>
+    <string name="catalog_edit_save_changes">Enregistrer les modifications</string>
+    <string name="catalog_edit_save_as_draft">Enregistrer comme brouillon</string>
     <string name="catalog_editor_title">Offre produit</string>
     <string name="catalog_editor_local_badge">Synchronise en ligne</string>
     <string name="catalog_editor_save">Enregistrer l’offre</string>

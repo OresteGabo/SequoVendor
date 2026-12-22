@@ -566,7 +566,7 @@
     <string name="catalog_out_of_stock">Out of stock</string>
     <string name="catalog_in_stock">In stock</string>
     <string name="catalog_availability_title">Listing and stock</string>
-    <string name="catalog_availability_listing">Listing</string>
+    <string name="catalog_availability_listing">Listing status</string>
     <string name="catalog_availability_activate">Activate listing</string>
     <string name="catalog_availability_deactivate">Deactivate listing</string>
     <string name="catalog_availability_listing_hint">Deactivating the listing hides it from customers and keeps existing orders available.</string>
@@ -632,6 +632,17 @@
     <string name="catalog_remove_offer_detail">“{name}” will be removed from your shop, along with any local draft for this product. Past orders stay in your order history.</string>
     <string name="catalog_offer_removed">Product removed from catalog.</string>
     <string name="catalog_edit">Edit product</string>
+    <string name="catalog_edit_basics_tab">Basics</string>
+    <string name="catalog_edit_basics_heading">Product details</string>
+    <string name="catalog_edit_pricing_tab">Pricing &amp; Offers</string>
+    <string name="catalog_edit_pricing_heading">Price &amp; negotiation</string>
+    <string name="catalog_edit_photos_tab">Photos</string>
+    <string name="catalog_edit_photos_heading">Photos &amp; gallery</string>
+    <string name="catalog_edit_stock_tab">Stock &amp; Options</string>
+    <string name="catalog_edit_stock_heading">Stock &amp; selling options</string>
+    <string name="catalog_edit_status_settings">Status settings</string>
+    <string name="catalog_edit_save_changes">Save changes</string>
+    <string name="catalog_edit_save_as_draft">Save as draft</string>
     <string name="catalog_editor_title">Product offer</string>
     <string name="catalog_editor_local_badge">Syncs when online</string>
     <string name="catalog_editor_save">Save offer online</string>
