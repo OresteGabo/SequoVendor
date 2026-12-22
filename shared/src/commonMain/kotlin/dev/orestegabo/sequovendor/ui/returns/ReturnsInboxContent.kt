@@ -1,35 +1,51 @@
 package dev.orestegabo.sequovendor.ui.returns
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.automirrored.outlined.AssignmentReturn
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
-import dev.orestegabo.sequo.design.SequoOutlineButton
 import dev.orestegabo.sequovendor.core.activity.MerchantReturnEligibility
 import dev.orestegabo.sequovendor.core.activity.MerchantReturnSnapshot
 import dev.orestegabo.sequovendor.core.network.ApiFailure
@@ -39,8 +55,9 @@ import dev.orestegabo.sequovendor.ui.components.VendorCard
 import dev.orestegabo.sequovendor.ui.components.VendorInlineError
 import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
 import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
-import dev.orestegabo.sequovendor.ui.components.VendorTextField
-import dev.orestegabo.sequovendor.ui.components.VendorTitleStatusRow
+import dev.orestegabo.sequovendor.ui.orders.VendorInboxIconButton
+import dev.orestegabo.sequovendor.ui.orders.VendorInboxSearch
+import dev.orestegabo.sequovendor.ui.orders.VendorInboxTile
 import dev.orestegabo.sequovendor.ui.orders.orderTimeLabel
 import org.jetbrains.compose.resources.StringResource
 import sequovendor.shared.generated.resources.*
@@ -57,157 +74,225 @@ internal fun ReturnsInboxContent(
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val focusManager = LocalFocusManager.current
     val search = query.trim()
     val matches = returns.orEmpty().filter {
         it.displayReference.contains(search, ignoreCase = true) ||
             it.displayOrderReference.contains(search, ignoreCase = true)
     }
 
-    LazyColumn(
+    Column(
         modifier.imePadding().padding(horizontal = SequoDesign.ScreenGutter),
-        verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (localMode) {
-            item { Text(appText(Res.string.finance_local)) }
-            return@LazyColumn
+            Text(appText(Res.string.finance_local))
+            return@Column
         }
-        item(key = "returns-actions") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!returns.isNullOrEmpty()) {
-                    VendorTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        label = { Text(appText(Res.string.returns_search)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                        modifier = Modifier.fillMaxWidth(),
+        VendorInboxSearch(
+            query = query,
+            onQueryChange = { query = it },
+            searchLabel = appText(Res.string.returns_search),
+            searchAvailable = !returns.isNullOrEmpty(),
+        ) {
+            VendorInboxIconButton(Icons.Filled.Refresh, appText(Res.string.orders_refresh), onRefresh, enabled = !loading)
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(bottom = SequoDesign.SectionGap),
+            verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
+        ) {
+            if (loading || (returns == null && failure == null)) {
+                item(key = "returns-loading") { VendorLoadingIndicator(appText(Res.string.returns_loading)) }
+            }
+            if (failure != null) {
+                item(key = "returns-error") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VendorInlineError(appText(failure.userMessage))
+                        checkedAt?.let { ReturnTime(Res.string.returns_last_checked, it, timezone) }
+                    }
+                }
+            }
+            if (!loading && failure == null && matches.isEmpty() && returns != null) item(key = "returns-empty") {
+                VendorCard {
+                    Text(
+                        appText(if (returns.isEmpty()) Res.string.finance_empty_returns else Res.string.returns_no_matches),
+                        modifier = Modifier.padding(SequoDesign.CardPadding),
                     )
                 }
-                SequoOutlineButton(onClick = onRefresh, enabled = !loading) { Text(appText(Res.string.orders_refresh)) }
             }
-        }
-        if (loading || (returns == null && failure == null)) {
-            item(key = "returns-loading") { VendorLoadingIndicator(appText(Res.string.returns_loading)) }
-        }
-        if (failure != null) {
-            item(key = "returns-error") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    VendorInlineError(appText(failure.userMessage))
-                    checkedAt?.let { ReturnTime(Res.string.returns_last_checked, it, timezone) }
-                }
+            items(matches, key = { it.id }) { item ->
+                MerchantReturnCard(item, timezone, showSellerAction = !loading && failure == null)
             }
-        }
-        if (!loading && failure == null && matches.isEmpty() && returns != null) item(key = "returns-empty") {
-            VendorCard {
-                Text(
-                    appText(if (returns.isEmpty()) Res.string.finance_empty_returns else Res.string.returns_no_matches),
-                    modifier = Modifier.padding(SequoDesign.CardPadding),
-                )
-            }
-        }
-        items(matches, key = { it.id }) { item ->
-            MerchantReturnCard(item, timezone, showSellerAction = !loading && failure == null)
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MerchantReturnCard(item: MerchantReturnSnapshot, timezone: String, showSellerAction: Boolean) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
     val coordinateReturn = showSellerAction && item.sellerAction == "COORDINATE_CUSTOMER_MANAGED_RETURN"
+    val refundConfirmed = item.refundPaymentStatus == "PROVIDER_CONFIRMED"
     val tone = when {
+        refundConfirmed -> VendorStatusTone.Complete
         item.status == "Rejected" -> VendorStatusTone.Critical
         coordinateReturn || item.status == "RefundPending" -> VendorStatusTone.Attention
+        item.status == "Requested" || item.status == "AwaitingRelayDropoff" -> VendorStatusTone.ReturnRequested
+        item.status == "DroppedAtRelay" || item.status == "CollectedBySequo" -> VendorStatusTone.InTransit
         else -> VendorStatusTone.Neutral
     }
+    val reference = item.displayReference
+    val firstProduct = item.lines.firstNotNullOfOrNull { it.productName.trim().takeIf(String::isNotBlank) }
+    val extra = (item.lines.sumOf { it.quantity.toLong() } - 1).coerceAtLeast(0)
+    val title = if (firstProduct == null) reference else firstProduct + if (extra > 0) " +$extra" else ""
+    val action = appText(if (expanded) Res.string.returns_hide_details else Res.string.returns_details)
+    val context = appText(Res.string.returns_action_for_reference)
+        .replace("{action}", action).replace("{reference}", reference)
+    val expansion = appText(if (expanded) Res.string.returns_details_expanded else Res.string.returns_details_collapsed)
+    val colors = MaterialTheme.colorScheme
     VendorCard {
-        Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SelectionContainer {
-                VendorTitleStatusRow(item.displayReference, appText(item.statusLabel()), tone)
-            }
-            SelectionContainer {
-                KeyValueRow(appText(Res.string.order_id), item.displayOrderReference)
-            }
-            ReturnTime(Res.string.finance_return_requested_at, item.requestedAt, timezone)
-            KeyValueRow(appText(Res.string.returns_custody), appText(item.custodyLabel()))
-            KeyValueRow(appText(Res.string.returns_payout_state), appText(item.payoutLabel()))
-            if (coordinateReturn) {
-                Text(appText(Res.string.returns_seller_coordination), style = MaterialTheme.typography.bodyMedium)
-            }
-            Text(appText(Res.string.returns_affected_items), Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleSmall)
-            val action = appText(if (expanded) Res.string.returns_hide_details else Res.string.returns_details)
-            val context = appText(Res.string.returns_action_for_reference)
-                .replace("{action}", action).replace("{reference}", item.displayReference)
-            val expansion = appText(if (expanded) Res.string.returns_details_expanded else Res.string.returns_details_collapsed)
-            TextButton(
+        Column(Modifier.fillMaxWidth()) {
+            VendorInboxTile(
+                title = title,
+                metadata = reference.takeIf { firstProduct != null }.orEmpty(),
+                status = appText(if (refundConfirmed) Res.string.returns_refund_confirmed else item.statusLabel()),
+                tone = tone,
+                icon = Icons.AutoMirrored.Outlined.AssignmentReturn,
+                actionLabel = context,
                 onClick = { expanded = !expanded },
                 modifier = Modifier.semantics { stateDescription = expansion },
-            ) {
-                Text(action, Modifier.clearAndSetSemantics { text = AnnotatedString(context) })
-            }
-            if (item.lines.isEmpty()) {
-                Text(appText(Res.string.order_lines_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            (if (expanded) item.lines else item.lines.take(2)).forEach { line ->
-                val spokenLine = appText(Res.string.returns_item_quantity)
-                    .replace("{name}", line.productName).replace("{quantity}", line.quantity.toString())
-                Text("${line.quantity} × ${line.productName}", Modifier.clearAndSetSemantics { text = AnnotatedString(spokenLine) },
-                    style = MaterialTheme.typography.bodyMedium)
-                line.optionLabel?.takeIf(String::isNotBlank)?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                chevron = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            )
+            Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelectionContainer {
+                    Text("${appText(Res.string.order_id)} · ${item.displayOrderReference}",
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
-            }
-            if (expanded) {
-                ReturnDetails(item, timezone)
+                ReturnTime(Res.string.finance_return_requested_at, item.requestedAt, timezone)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${appText(Res.string.returns_custody)} · ${appText(item.custodyLabel())}",
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Text("${appText(Res.string.returns_payout_state)} · ${appText(item.payoutLabel())}",
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                if (coordinateReturn) {
+                    Text(appText(Res.string.returns_seller_coordination), style = MaterialTheme.typography.bodyMedium)
+                }
+                Text(appText(Res.string.returns_affected_items), Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleSmall)
+                if (item.lines.isEmpty()) {
+                    Text(appText(Res.string.order_lines_unavailable), color = colors.onSurfaceVariant)
+                }
+                (if (expanded) item.lines else item.lines.take(2)).forEach { line ->
+                    val spokenLine = appText(Res.string.returns_item_quantity)
+                        .replace("{name}", line.productName).replace("{quantity}", line.quantity.toString())
+                    Text("${line.quantity} × ${line.productName}", Modifier.clearAndSetSemantics { text = AnnotatedString(spokenLine) },
+                        style = MaterialTheme.typography.bodyMedium)
+                    line.optionLabel?.takeIf(String::isNotBlank)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                }
+                if (expanded) {
+                    HorizontalDivider()
+                    SelectionContainer { Text(reference, style = MaterialTheme.typography.labelLarge) }
+                    ReturnDetails(item, timezone)
+                }
             }
         }
     }
 }
 
+private data class ReturnMilestone(
+    val title: StringResource,
+    val timestamp: String? = null,
+    val status: StringResource? = null,
+    val tone: VendorStatusTone = VendorStatusTone.Complete,
+)
+
 @Composable
 private fun ReturnDetails(item: MerchantReturnSnapshot, timezone: String) {
-    Text(appText(Res.string.returns_details), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+    Text(appText(Res.string.returns_timeline), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+    val milestones = buildList {
+        add(ReturnMilestone(Res.string.finance_return_requested, item.requestedAt))
+        item.droppedAt?.takeIf(String::isNotBlank)?.let { add(ReturnMilestone(Res.string.finance_return_dropped, it)) }
+        item.collectedBySequoAt?.takeIf(String::isNotBlank)?.let { add(ReturnMilestone(Res.string.finance_return_collected, it)) }
+        item.receivedBySequoAt?.takeIf(String::isNotBlank)?.let { add(ReturnMilestone(Res.string.finance_return_received, it)) }
+        if (item.inspectionDecision != null || !item.inspectedAt.isNullOrBlank()) {
+            val (label, tone) = when (item.inspectionDecision) {
+                "ACCEPTED" -> Res.string.finance_inspection_accepted to VendorStatusTone.Complete
+                "REJECTED" -> Res.string.finance_inspection_rejected to VendorStatusTone.Critical
+                else -> Res.string.finance_unknown to VendorStatusTone.Neutral
+            }
+            add(ReturnMilestone(Res.string.finance_inspection, item.inspectedAt, label, tone))
+        }
+        if (item.refundInstructionState != null || !item.refundInstructedAt.isNullOrBlank()) {
+            val (label, tone) = when (item.refundInstructionState) {
+                "REQUESTED" -> Res.string.finance_refund_requested to VendorStatusTone.Complete
+                "NOT_INSTRUCTED" -> Res.string.finance_refund_not_instructed to VendorStatusTone.Attention
+                "LEGACY_REVIEW_REQUIRED" -> Res.string.finance_legacy_review to VendorStatusTone.Attention
+                else -> Res.string.finance_unknown to VendorStatusTone.Neutral
+            }
+            add(ReturnMilestone(Res.string.finance_refund_instruction, item.refundInstructedAt, label, tone))
+        }
+        if (item.refundInstructionState != "NOT_INSTRUCTED" || item.refundPaymentStatus == "PROVIDER_CONFIRMED") {
+            item.refundPaymentStatus?.let { state ->
+                val (label, tone) = when (state) {
+                    "NOT_SUBMITTED" -> Res.string.finance_refund_not_submitted to VendorStatusTone.Attention
+                    "UNCONFIRMED" -> Res.string.finance_refund_unconfirmed to VendorStatusTone.Attention
+                    "PROVIDER_CONFIRMED" -> Res.string.returns_refund_confirmed to VendorStatusTone.Complete
+                    else -> Res.string.finance_unknown to VendorStatusTone.Neutral
+                }
+                add(ReturnMilestone(Res.string.finance_refund_payment, status = label, tone = tone))
+            }
+        }
+    }
+    Column {
+        milestones.forEachIndexed { index, milestone ->
+            ReturnTimelineRow(milestone, timezone, drawConnector = index < milestones.lastIndex)
+        }
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     KeyValueRow(appText(Res.string.returns_eligibility), appText(item.eligibility.eligibilityLabel()))
     ReturnTime(Res.string.returns_request_deadline, item.eligibility?.returnWindowEndsAt, timezone)
-    ReturnTime(Res.string.finance_return_dropped_at, item.droppedAt, timezone)
-    ReturnTime(Res.string.finance_return_collected_at, item.collectedBySequoAt, timezone)
-    ReturnTime(Res.string.finance_return_received_at, item.receivedBySequoAt, timezone)
-    item.inspectionDecision?.let { decision ->
-        val label = when (decision) {
-            "ACCEPTED" -> Res.string.finance_inspection_accepted
-            "REJECTED" -> Res.string.finance_inspection_rejected
-            else -> Res.string.finance_unknown
-        }
-        KeyValueRow(appText(Res.string.finance_inspection), appText(label))
+    if (milestones.none { it.timestamp == item.updatedAt }) ReturnTime(Res.string.dashboard_last_updated, item.updatedAt, timezone)
+}
+
+@Composable
+private fun ReturnTimelineRow(event: ReturnMilestone, timezone: String, drawConnector: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val (icon, container, ink) = when (event.tone) {
+        VendorStatusTone.Complete -> Triple(Icons.Outlined.Check, colors.primaryContainer, colors.onPrimaryContainer)
+        VendorStatusTone.Critical -> Triple(Icons.Outlined.Close, colors.errorContainer, colors.onErrorContainer)
+        VendorStatusTone.Attention -> Triple(Icons.Outlined.Schedule, colors.primary, colors.onPrimary)
+        else -> Triple(Icons.Outlined.Schedule, colors.surfaceContainerHigh, colors.onSurfaceVariant)
     }
-    ReturnTime(Res.string.returns_inspected_at, item.inspectedAt, timezone)
-    item.refundInstructionState?.let { state ->
-        val label = when (state) {
-            "REQUESTED" -> Res.string.finance_refund_requested
-            "NOT_INSTRUCTED" -> Res.string.finance_refund_not_instructed
-            "LEGACY_REVIEW_REQUIRED" -> Res.string.finance_legacy_review
-            else -> Res.string.finance_unknown
-        }
-        KeyValueRow(appText(Res.string.finance_refund_instruction), appText(label))
-    }
-    ReturnTime(Res.string.returns_refund_instructed_at, item.refundInstructedAt, timezone)
-    if (item.refundInstructionState != "NOT_INSTRUCTED" || item.refundPaymentStatus == "PROVIDER_CONFIRMED") {
-        item.refundPaymentStatus?.let { state ->
-            val label = when (state) {
-                "NOT_SUBMITTED" -> Res.string.finance_refund_not_submitted
-                "UNCONFIRMED" -> Res.string.finance_refund_unconfirmed
-                "PROVIDER_CONFIRMED" -> Res.string.returns_refund_confirmed
-                else -> Res.string.finance_unknown
+    val dotSize = 24.dp
+    Row(
+        Modifier.fillMaxWidth().drawBehind {
+            if (drawConnector) {
+                val x = if (layoutDirection == LayoutDirection.Ltr) dotSize.toPx() / 2
+                    else size.width - dotSize.toPx() / 2
+                drawLine(colors.outlineVariant, Offset(x, dotSize.toPx()), Offset(x, size.height), strokeWidth = 2.dp.toPx())
             }
-            KeyValueRow(appText(Res.string.finance_refund_payment), appText(label))
+        },
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Surface(modifier = Modifier.size(dotSize), shape = CircleShape, color = container, contentColor = ink) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp))
+            }
+        }
+        Column(Modifier.weight(1f).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(appText(event.title), style = MaterialTheme.typography.titleSmall)
+            event.status?.let { Text(appText(it), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+            event.timestamp?.takeIf(String::isNotBlank)?.let {
+                Text(orderTimeLabel(it, timezone), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
         }
     }
-    val recordedTimes = listOf(item.requestedAt, item.droppedAt, item.collectedBySequoAt,
-        item.receivedBySequoAt, item.inspectedAt, item.refundInstructedAt)
-    if (item.updatedAt !in recordedTimes) ReturnTime(Res.string.dashboard_last_updated, item.updatedAt, timezone)
 }
 
 @Composable

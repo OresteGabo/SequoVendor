@@ -32,11 +32,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -66,7 +69,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
-import dev.orestegabo.sequo.design.SequoOutlineButton
 import dev.orestegabo.sequo.design.sequoBrandSymbolPainter
 import dev.orestegabo.sequovendor.core.designsystem.component.Package2
 import dev.orestegabo.sequovendor.core.designsystem.component.SequoShapes
@@ -94,6 +96,7 @@ internal fun AuthScreen(
     modifier: Modifier = Modifier,
     applicantSignInRequired: Boolean = false,
     approvedApplication: Boolean = false,
+    onBackToApplication: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val sessionChanged = appText(Res.string.onboarding_session_changed)
@@ -120,19 +123,26 @@ internal fun AuthScreen(
                     openFixtureAccounts = onLocalTestAccountsClick?.takeUnless { busy },
                 )
                 if (applicantSignInRequired) {
-                    Column(Modifier.padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            appText(Res.string.vendor_application_sign_in_again),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        Text(
-                            if (approvedApplication) appText(Res.string.vendor_application_approved_reconnect)
-                            else sessionChanged,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                        )
+                    VendorApplicationCard {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                appText(Res.string.vendor_application_sign_in_again),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Text(
+                                if (approvedApplication) appText(Res.string.vendor_application_approved_reconnect)
+                                else sessionChanged,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                            )
+                            if (onBackToApplication != null) {
+                                TextButton(onClick = onBackToApplication, enabled = !busy) {
+                                    Text(appText(Res.string.vendor_application_reconnect_back))
+                                }
+                            }
+                        }
                     }
                 }
                 Column(Modifier.fillMaxWidth()) {
@@ -347,12 +357,17 @@ private fun ProviderAction(
     onClick: () -> Unit,
     icon: @Composable () -> Unit,
 ) {
-    SequoOutlineButton(
+    val colors = MaterialTheme.colorScheme
+    OutlinedButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().background(
-            MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-            SequoDesign.ControlShape,
+        modifier = Modifier.fillMaxWidth().heightIn(min = SequoDesign.ControlHeight),
+        shape = SequoDesign.ControlShape,
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = colors.surface,
+            contentColor = colors.onSurface,
+            disabledContainerColor = colors.surfaceContainerLow,
         ),
+        border = BorderStroke(1.dp, colors.outlineVariant),
         enabled = enabled,
     ) {
         icon()
@@ -511,7 +526,7 @@ private enum class LanguageFlag {
     British,
 }
 
-private val GoogleIcon: ImageVector
+internal val GoogleIcon: ImageVector
     get() {
         if (_googleIcon != null) {
             return _googleIcon!!
@@ -573,7 +588,7 @@ private val GoogleIcon: ImageVector
 
 private var _googleIcon: ImageVector? = null
 
-private val AppleIcon: ImageVector
+internal val AppleIcon: ImageVector
     get() {
         if (_appleIcon != null) {
             return _appleIcon!!

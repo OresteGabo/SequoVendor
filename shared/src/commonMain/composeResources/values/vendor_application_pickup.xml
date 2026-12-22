@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_application_pickup_step">Pickup</string>
+    <string name="vendor_application_pickup_estimate">~1 min</string>
+    <string name="vendor_application_pickup_title">Pickup directions</string>
+    <string name="vendor_application_pickup_detail">Describe how customers and riders can easily find your pickup spot.</string>
+    <string name="vendor_application_pickup_hint">Mention a nearby landmark and how to identify the entrance.</string>
+    <string name="vendor_application_pickup_example_title">Example of good directions</string>
+    <string name="vendor_application_pickup_example">Next to the pharmacy, through the blue gate. The shop is the second door on the left.</string>
+    <string name="vendor_application_pickup_pin_label">Map pin (optional)</string>
+</resources>

@@ -1,18 +1,26 @@
 package dev.orestegabo.sequovendor.ui.dashboard
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Handshake
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -97,8 +106,9 @@ internal fun DashboardContent(
         }
     }
     LazyColumn(
-        modifier.padding(horizontal = SequoDesign.ScreenGutter),
+        modifier,
         state = listState,
+        contentPadding = PaddingValues(horizontal = SequoDesign.ScreenGutter, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
     ) {
         item(key = "work") {
@@ -119,11 +129,15 @@ internal fun DashboardContent(
                         if (storeFailure != null) VendorInlineError(appText(storeFailure.userMessage))
                         if (storePendingRetry) Text(appText(Res.string.store_pending_confirmation))
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = onStoreClick) { Text(appText(Res.string.dashboard_hours)) }
-                        TextButton(onClick = onStockClick) { Text(appText(Res.string.catalog_stock)) }
-                        TextButton(onClick = onNegotiationsClick) { Text(appText(Res.string.dashboard_negotiations)) }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f))
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        DashboardShortcut(Icons.Outlined.Schedule, appText(Res.string.dashboard_hours), onStoreClick, Modifier.weight(1f))
+                        DashboardShortcut(Icons.Outlined.Inventory2, appText(Res.string.catalog_stock), onStockClick, Modifier.weight(1f))
+                        DashboardShortcut(Icons.Outlined.Handshake, appText(Res.string.dashboard_negotiations), onNegotiationsClick, Modifier.weight(1f))
                     }
                 }
             }
@@ -145,6 +159,23 @@ internal fun DashboardContent(
 }
 
 @Composable
+private fun DashboardShortcut(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = modifier.widthIn(min = 88.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surfaceContainerLow,
+    ) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp), tint = colors.primary)
+            Text(label, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
 private fun DashboardWork(
     priorities: DashboardOrderPriorities?,
     checkedAt: String?,
@@ -158,7 +189,14 @@ private fun DashboardWork(
 ) {
     VendorCard {
         Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(appText(Res.string.dashboard_work), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(appText(Res.string.dashboard_work), Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = onAllOrders) {
+                    Text(appText(Res.string.nav_orders))
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.padding(start = 5.dp).size(18.dp))
+                }
+            }
             when {
                 stale -> {
                     VendorInlineError(appText(failure?.userMessage ?: Res.string.error_generic_detail))
@@ -176,11 +214,14 @@ private fun DashboardWork(
                     TextButton(onClick = onRefresh) { Text(appText(Res.string.orders_retry)) }
                 }
                 priorities.incoming.isEmpty() && priorities.preparation.isEmpty() && priorities.handoff.isEmpty() -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary)
-                        Text(appText(Res.string.dashboard_work_clear), style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.primary)
+                            Text(appText(Res.string.dashboard_work_clear), style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -197,7 +238,6 @@ private fun DashboardWork(
                     Res.string.dashboard_handoff, priorities.handoff, null, timezone, stale, onOpenOrder, showPackages = true,
                 )
             }
-            TextButton(onClick = onAllOrders) { Text(appText(Res.string.nav_orders)) }
         }
     }
 }
@@ -223,8 +263,9 @@ private fun DashboardTaskGroup(
         val order = task.order
         Surface(
             onClick = { onOpenOrder(order) },
-            shape = SequoDesign.ControlShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(

@@ -88,21 +88,23 @@ internal fun VendorApplicationReview(
         VendorApplicationState.NEW, VendorApplicationState.ALREADY_PROVISIONED -> return
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            appText(Res.string.vendor_application_tracking_title),
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-        application.businessName?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
-        application.area?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        appText(Res.string.vendor_application_tracking_title),
+        style = MaterialTheme.typography.headlineMedium,
+        modifier = Modifier.semantics { heading() },
+    )
+    VendorApplicationCard {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            VendorStatusBadge(appText(status), tone, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            application.businessName?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+            application.area?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(appText(detail), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        VendorStatusBadge(appText(status), tone, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
 
     if (application.state != VendorApplicationState.ACTION_NEEDED) VendorApplicationIllustration()
-    Text(appText(detail), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     val message = application.applicantMessage?.takeIf(String::isNotBlank)
     if (message != null || application.state == VendorApplicationState.ACTION_NEEDED) {
         VendorCard(Modifier.fillMaxWidth()) {

@@ -1,10 +1,14 @@
 package dev.orestegabo.sequovendor.ui.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeContentPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
@@ -84,6 +89,9 @@ import dev.orestegabo.sequovendor.core.auth.VendorAccessRestore
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationCorrection
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraft
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraftStore
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationFollowUp
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationFollowUpStore
+import dev.orestegabo.sequovendor.core.auth.withStatus
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationState
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationStatus
 import dev.orestegabo.sequovendor.core.auth.GoogleSignInFailureReason
@@ -147,8 +155,6 @@ import dev.orestegabo.sequovendor.core.network.SequoVendorApiException
 import dev.orestegabo.sequovendor.core.network.defaultNetworkJson
 import dev.orestegabo.sequovendor.core.network.safeApiCall
 import dev.orestegabo.sequovendor.core.network.toApiFailure
-import dev.orestegabo.sequovendor.core.network.ApiHealthClient
-import dev.orestegabo.sequovendor.core.network.ApiHealthStatus
 import dev.orestegabo.sequovendor.core.negotiation.FakeVendorNegotiationRepository
 import dev.orestegabo.sequovendor.core.negotiation.VendorNegotiationApiClient
 import dev.orestegabo.sequovendor.core.negotiation.NetworkVendorNegotiationRepository
@@ -173,6 +179,8 @@ import dev.orestegabo.sequovendor.core.store.VendorStoreRepository
 import dev.orestegabo.sequovendor.core.store.VendorStoreSettings
 import dev.orestegabo.sequovendor.core.store.editableStoreSettings
 import dev.orestegabo.sequovendor.feature.auth.AuthScreen
+import dev.orestegabo.sequovendor.feature.auth.VendorApplicationReconnectNotice
+import dev.orestegabo.sequovendor.feature.auth.VendorApprovalNextSteps
 import dev.orestegabo.sequovendor.feature.auth.VendorAccessContent
 import dev.orestegabo.sequovendor.feature.auth.VendorOnboardingContent
 import dev.orestegabo.sequovendor.feature.settings.AppLanguage
@@ -194,6 +202,9 @@ import dev.orestegabo.sequovendor.model.VendorNegotiationStatus
 import dev.orestegabo.sequovendor.model.VendorSection
 import dev.orestegabo.sequovendor.model.VendorSession
 import dev.orestegabo.sequovendor.ui.account.AccountContent
+import dev.orestegabo.sequovendor.ui.account.SettingsHelpDetails
+import dev.orestegabo.sequovendor.ui.account.SettingsProfileDetails
+import dev.orestegabo.sequovendor.ui.account.SettingsStaffDetails
 import dev.orestegabo.sequovendor.ui.account.NegotiationDrafts
 import dev.orestegabo.sequovendor.ui.account.NegotiationReply
 import dev.orestegabo.sequovendor.ui.account.NegotiationsDialog
@@ -215,6 +226,7 @@ import dev.orestegabo.sequovendor.ui.dashboard.DashboardConnectionState
 import dev.orestegabo.sequovendor.ui.dashboard.DashboardContent
 import dev.orestegabo.sequovendor.ui.dashboard.FirstShopChecklist
 import dev.orestegabo.sequovendor.ui.dashboard.PublicStorefrontPreview
+import dev.orestegabo.sequovendor.ui.notifications.NotificationSettingsContent
 import dev.orestegabo.sequovendor.ui.notifications.NotificationsContent
 import dev.orestegabo.sequovendor.ui.returns.ReturnsInboxContent
 import dev.orestegabo.sequovendor.getPlatform
@@ -233,7 +245,7 @@ import sequovendor.shared.generated.resources.store_sync_invalid
 import sequovendor.shared.generated.resources.store_last_confirmed
 import sequovendor.shared.generated.resources.store_pending_confirmation
 import sequovendor.shared.generated.resources.store_discard_pending
-import sequovendor.shared.generated.resources.store_refresh
+import sequovendor.shared.generated.resources.vendor_settings_store_hours
 import sequovendor.shared.generated.resources.store_retry_save
 import sequovendor.shared.generated.resources.auth_local_test_accounts
 import sequovendor.shared.generated.resources.auth_local_test_detail
@@ -264,6 +276,8 @@ import sequovendor.shared.generated.resources.auth_merchant_required
 import sequovendor.shared.generated.resources.auth_account_inactive
 import sequovendor.shared.generated.resources.error_session_detail
 import sequovendor.shared.generated.resources.vendor_demo_notice
+import sequovendor.shared.generated.resources.vendor_seller_help_subtitle
+import sequovendor.shared.generated.resources.vendor_settings_help
 import sequovendor.shared.generated.resources.vendor_application_changed
 import sequovendor.shared.generated.resources.onboarding_contact_required
 import sequovendor.shared.generated.resources.onboarding_invalid_application
@@ -322,6 +336,8 @@ internal fun SequoVendorShell(
     var rejectedCorrectionKey by remember { mutableStateOf<String?>(null) }
     var submittingApplication by remember { mutableStateOf(false) }
     var applicantReconnect by rememberSaveable { mutableStateOf<ApplicantReconnect?>(null) }
+    var showingApplicantSignIn by rememberSaveable { mutableStateOf(false) }
+    var applicationFollowUp by remember { mutableStateOf<VendorApplicationFollowUp?>(null) }
     var authNotice by remember { mutableStateOf<String?>(null) }
     var authActionInProgress by remember { mutableStateOf(false) }
     var googleSignInInProgress by remember { mutableStateOf(false) }
@@ -332,6 +348,24 @@ internal fun SequoVendorShell(
     var shopPickerFailure by remember { mutableStateOf<String?>(null) }
     val sectionDrafts = rememberVendorSectionDrafts(draftGeneration)
     val catalogDraftStore = rememberVendorCatalogDraftStore()
+    val applicationFollowUpStore = remember(catalogDraftStore) { VendorApplicationFollowUpStore(catalogDraftStore) }
+
+    suspend fun rememberApplicationFollowUp(next: VendorApplicationFollowUp?) {
+        if (next == applicationFollowUp) return
+        applicationFollowUp = next
+        try {
+            applicationFollowUpStore.save(next)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The server decision remains usable while local follow-up storage is unavailable.
+        }
+    }
+
+    suspend fun rememberApplicationStatus(userId: String, status: VendorApplicationStatus) {
+        rememberApplicationFollowUp(applicationFollowUp.withStatus(userId, status))
+    }
+
     LaunchedEffect(authRepository) {
         runCatching { authRepository.localDevelopmentAccess() }.onSuccess { access ->
             localTestAccounts = if (access.enabled && access.mode == "LOCAL_FIXTURE") access.accounts else emptyList()
@@ -355,7 +389,18 @@ internal fun SequoVendorShell(
     fun showApplicantReconnect(approvalConfirmed: Boolean) {
         hideAccess()
         authNotice = null
+        showingApplicantSignIn = false
         applicantReconnect = if (approvalConfirmed) ApplicantReconnect.ApprovedShop else ApplicantReconnect.Application
+    }
+
+    fun handleExpiredWorkspace(userId: String) {
+        val followUp = applicationFollowUp?.takeIf { it.userId == userId && !it.nextStepsOpened }
+        if (followUp != null) {
+            showApplicantReconnect(approvalConfirmed = followUp.approvalConfirmed)
+        } else {
+            hideAccess()
+            authNotice = sessionExpiredMessage
+        }
     }
 
     fun rememberVerifiedUser(user: CurrentUser?) {
@@ -398,9 +443,11 @@ internal fun SequoVendorShell(
         launchAuthAction {
             checkingAccess = true
             applicantReconnect = null
+            showingApplicantSignIn = false
             hideAccess()
             showLocalTestAccounts = false
             try {
+                rememberApplicationFollowUp(null)
                 completeVendorSignOut(
                     clearStoredSession = ::clearStoredAccount,
                     clearWorkspace = ::hideAccess,
@@ -458,12 +505,13 @@ internal fun SequoVendorShell(
         }
     }
 
-    suspend fun updateApplication(
+    suspend fun readApplication(
         user: CurrentUser,
         draft: VendorApplicationDraft? = null,
         correction: VendorApplicationCorrection? = null,
-    ) {
-        applicationFailure = null
+        quiet: Boolean = false,
+    ): VendorApplicationStatus? {
+        if (!quiet) applicationFailure = null
         if (correction != null) rejectedCorrectionKey = null
         try {
             val status = when {
@@ -471,48 +519,92 @@ internal fun SequoVendorShell(
                 correction == null -> authRepository.submitVendorApplication(user.id, draft)
                 else -> authRepository.resubmitVendorApplication(user.id, draft, correction)
             }
-            if (accessUser?.id != user.id) return
+            if (accessUser?.id != user.id) return null
             if (status == null) {
-                showApplicantReconnect(approvalConfirmed = application?.state == VendorApplicationState.APPROVED)
+                val known = applicationFollowUp?.takeIf { it.userId == user.id }
+                rememberApplicationFollowUp(known ?: VendorApplicationFollowUp(user.id))
+                showApplicantReconnect(approvalConfirmed = known?.approvalConfirmed == true)
             } else {
+                applicationFailure = null
                 application = status
+                rememberApplicationStatus(user.id, status)
             }
+            return status
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             if (accessUser?.id == user.id) {
-                applicationFailure = vendorApplicationFailure(failure)
+                if (!quiet) applicationFailure = vendorApplicationFailure(failure)
                 if (correction != null && failure.toApiFailure().statusCode == 400) {
                     rejectedCorrectionKey = correction.idempotencyKey
                 }
             }
+            return null
         }
     }
 
-    suspend fun verifySavedAccess(selection: String? = null) {
-        val wasOnboarding = accessUser?.authorizedMerchantIds()?.isEmpty() == true
-        val approvalConfirmed = application?.state == VendorApplicationState.APPROVED
+    suspend fun verifySavedAccess(selection: String? = null, readApplicantStatus: Boolean = true) {
+        val priorApplicantId = accessUser?.takeIf { it.authorizedMerchantIds().isEmpty() }?.id
+        val followUp = applicationFollowUp?.takeUnless { it.nextStepsOpened }
         checkingAccess = true
         try {
             val restored = authRepository.restoreVendorAccess()
             accessCheckFailure = null
             when (restored) {
                 VendorAccessRestore.NoSession -> {
-                    if (wasOnboarding) showApplicantReconnect(approvalConfirmed) else hideAccess()
+                    if (followUp != null || priorApplicantId != null) {
+                        showApplicantReconnect(approvalConfirmed = followUp?.approvalConfirmed == true)
+                    } else hideAccess()
                 }
                 is VendorAccessRestore.ReauthenticationRequired -> {
-                    if (restored.wasApplicant || wasOnboarding) {
-                        showApplicantReconnect(approvalConfirmed)
+                    val accountId = restored.previousUserId ?: priorApplicantId
+                    val known = followUp?.takeIf { accountId == null || it.userId == accountId }
+                    if (accountId != null && applicationFollowUp?.userId != accountId) rememberApplicationFollowUp(null)
+                    val applicantId = restored.applicantId ?: priorApplicantId?.takeIf { it == accountId }
+                    if (known != null || applicantId != null) {
+                        if (known == null && applicantId != null) {
+                            rememberApplicationFollowUp(VendorApplicationFollowUp(applicantId))
+                        }
+                        showApplicantReconnect(approvalConfirmed = known?.approvalConfirmed == true)
                     } else {
                         hideAccess()
                         authNotice = sessionExpiredMessage
                     }
                 }
                 is VendorAccessRestore.Verified -> {
+                    var verified = restored.session
+                    val userId = verified.user.id
+                    if (applicationFollowUp?.userId != userId) rememberApplicationFollowUp(null)
                     applicantReconnect = null
-                    val (user, token) = restored.session
-                    openMerchantWorkspace(user, selection, token)
-                    if (accessUser?.id == user.id && user.authorizedMerchantIds().isEmpty()) updateApplication(user)
+                    showingApplicantSignIn = false
+                    if (verified.user.authorizedMerchantIds().isNotEmpty() && applicationFollowUp?.nextStepsOpened == false) {
+                        try {
+                            val status = authRepository.vendorApplication(userId)
+                            if (status == null) {
+                                handleExpiredWorkspace(userId)
+                                return
+                            }
+                            rememberApplicationStatus(userId, status)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // The verified workspace can retry a temporarily unavailable application read.
+                        }
+                        if (authRepository.getSavedSession()?.accessToken != verified.accessToken) {
+                            val refreshed = authRepository.restoreWorkspaceSession(userId)
+                            if (refreshed == null) {
+                                handleExpiredWorkspace(userId)
+                                return
+                            }
+                            verified = refreshed
+                        }
+                    }
+                    val (user, token) = verified
+                    val shop = selection ?: applicationFollowUp?.pendingSetupShop(user)
+                    openMerchantWorkspace(user, shop, token)
+                    if (readApplicantStatus && accessUser?.id == user.id && user.authorizedMerchantIds().isEmpty()) {
+                        readApplication(user)
+                    }
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -524,26 +616,78 @@ internal fun SequoVendorShell(
         }
     }
 
-    LaunchedEffect(authRepository) { verifySavedAccess() }
+    suspend fun updateApplication(
+        user: CurrentUser,
+        draft: VendorApplicationDraft? = null,
+        correction: VendorApplicationCorrection? = null,
+        quiet: Boolean = false,
+    ) {
+        if (readApplication(user, draft, correction, quiet)?.state == VendorApplicationState.APPROVED) {
+            verifySavedAccess(readApplicantStatus = false)
+        }
+    }
+
+    LaunchedEffect(authRepository, applicationFollowUpStore) {
+        applicationFollowUp = try {
+            applicationFollowUpStore.load()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        verifySavedAccess()
+        val applicant = accessUser?.takeIf { it.authorizedMerchantIds().isEmpty() }
+        if (applicant != null && application?.state == VendorApplicationState.APPROVED) {
+            verifySavedAccess(readApplicantStatus = false)
+        }
+    }
 
     if (session == null) {
         val applicant = accessUser?.takeIf { it.authorizedMerchantIds().isEmpty() }
         if (applicant != null) {
             val lifecycleOwner = LocalLifecycleOwner.current
+            var applicantResumed by remember(lifecycleOwner, applicant.id) {
+                mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+            }
             val refreshApplicantOnResume by rememberUpdatedState {
-                if (!checkingAccess && !submittingApplication) launchAuthAction { verifySavedAccess() }
+                if (!checkingAccess && !submittingApplication && !authActionInProgress) {
+                    launchAuthAction { updateApplication(applicant, quiet = true) }
+                }
             }
             DisposableEffect(lifecycleOwner, applicant.id) {
-                var readyToRefresh = !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
                 val observer = LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_PAUSE) readyToRefresh = true
-                    if (event == Lifecycle.Event.ON_RESUME && readyToRefresh) {
-                        readyToRefresh = false
+                    if (event == Lifecycle.Event.ON_PAUSE) applicantResumed = false
+                    if (event == Lifecycle.Event.ON_RESUME && !applicantResumed) {
+                        applicantResumed = true
                         refreshApplicantOnResume()
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+            val pendingReview = application?.state == VendorApplicationState.PENDING
+            LaunchedEffect(applicant.id, applicantResumed, pendingReview) {
+                if (!applicantResumed || !pendingReview) return@LaunchedEffect
+                while (isActive) {
+                    delay(10_000)
+                    if (application?.state != VendorApplicationState.PENDING) break
+                    refreshApplicantOnResume()
+                }
+            }
+            if (application?.state == VendorApplicationState.APPROVED) {
+                VendorApprovalNextSteps(
+                    businessName = application?.businessName,
+                    shopAccess = false,
+                    busy = authActionInProgress || checkingAccess,
+                    onOpenCatalog = {},
+                    onOpenDashboard = {},
+                    onReconnect = {
+                        showApplicantReconnect(approvalConfirmed = true)
+                        showingApplicantSignIn = true
+                    },
+                    onRefreshAccess = { launchAuthAction { verifySavedAccess() } },
+                )
+                return
             }
             VendorOnboardingContent(
                 user = applicant,
@@ -551,7 +695,16 @@ internal fun SequoVendorShell(
                 isChecking = checkingAccess,
                 isSubmitting = submittingApplication,
                 failure = accessCheckFailure ?: applicationFailure?.let { appText(it, language) },
-                onRefresh = { launchAuthAction { verifySavedAccess() } },
+                onRefresh = {
+                    launchAuthAction {
+                        checkingAccess = true
+                        try {
+                            updateApplication(applicant)
+                        } finally {
+                            checkingAccess = false
+                        }
+                    }
+                },
                 onSubmit = { draft, correction ->
                     launchAuthAction {
                         submittingApplication = true
@@ -564,13 +717,8 @@ internal fun SequoVendorShell(
                 },
                 onAccountChange = ::signOutCurrentWorkspace,
                 onSignInAgain = {
-                    launchAuthAction {
-                        try {
-                            clearStoredAccount()
-                        } finally {
-                            showApplicantReconnect(approvalConfirmed = true)
-                        }
-                    }
+                    showApplicantReconnect(approvalConfirmed = true)
+                    showingApplicantSignIn = true
                 },
                 rejectedCorrectionKey = rejectedCorrectionKey,
             )
@@ -586,6 +734,24 @@ internal fun SequoVendorShell(
                 onShopSelected = { merchantId -> launchAuthAction { verifySavedAccess(merchantId) } },
                 onAccountChange = ::signOutCurrentWorkspace,
             )
+            return
+        }
+        if (!showingApplicantSignIn && applicantReconnect != null) {
+            if (applicantReconnect == ApplicantReconnect.ApprovedShop) {
+                VendorApprovalNextSteps(
+                    businessName = null,
+                    shopAccess = false,
+                    busy = authActionInProgress,
+                    onOpenCatalog = {},
+                    onOpenDashboard = {},
+                    onReconnect = { showingApplicantSignIn = true },
+                )
+            } else {
+                VendorApplicationReconnectNotice(
+                    busy = authActionInProgress,
+                    onReconnect = { showingApplicantSignIn = true },
+                )
+            }
             return
         }
         AuthScreen(
@@ -647,6 +813,7 @@ internal fun SequoVendorShell(
             authenticationNotice = authNotice.takeUnless { showLocalTestAccounts },
             applicantSignInRequired = applicantReconnect != null,
             approvedApplication = applicantReconnect == ApplicantReconnect.ApprovedShop,
+            onBackToApplication = if (applicantReconnect == null) null else ({ showingApplicantSignIn = false }),
             modifier = Modifier.fillMaxSize(),
         )
         if (showLocalTestAccounts && localTestAccounts.isNotEmpty()) AlertDialog(
@@ -693,11 +860,6 @@ internal fun SequoVendorShell(
     var notificationPreferenceLoading by remember(workspaceKey) { mutableStateOf(!activeSession.localMode) }
     var notificationPreferenceSaving by remember(workspaceKey) { mutableStateOf(false) }
     var notificationPreferenceFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
-    var apiHealthStatus by remember(workspaceKey) { mutableStateOf<ApiHealthStatus?>(null) }
-    val apiHealthClient = remember(workspaceKey) {
-        if (!activeSession.localMode && NetworkConfig.Environment == "LOCAL_FIXTURE") ApiHealthClient() else null
-    }
-    DisposableEffect(apiHealthClient) { onDispose { apiHealthClient?.close() } }
     var destinations by remember(workspaceKey) { mutableStateOf(listOf(VendorSection.Dashboard)) }
     var approvedShopSetup by remember(workspaceKey) { mutableStateOf<VendorApplicationStatus?>(null) }
     val currentSection = destinations.last()
@@ -826,8 +988,7 @@ internal fun SequoVendorShell(
             val verified = authRepository.restoreWorkspaceSession(activeSession.userId)
             if (!sameMerchantSession()) return
             if (verified == null) {
-                hideAccess()
-                authNotice = sessionExpiredMessage
+                handleExpiredWorkspace(activeSession.userId)
                 return
             }
             val authorizedIds = verified.user.authorizedMerchantIds()
@@ -913,12 +1074,14 @@ internal fun SequoVendorShell(
             },
             onWorkspaceRevoked = { user ->
                 if (sameMerchantSession()) {
-                    hideAccess()
-                    rememberVerifiedUser(user)
-                    accessUser = user
-                    authNotice = if (user == null) sessionExpiredMessage else null
-                    if (user != null && user.authorizedMerchantIds().isEmpty()) {
-                        launchAuthAction { verifySavedAccess() }
+                    if (user == null) {
+                        handleExpiredWorkspace(activeSession.userId)
+                    } else {
+                        hideAccess()
+                        rememberVerifiedUser(user)
+                        accessUser = user
+                        authNotice = null
+                        if (user.authorizedMerchantIds().isEmpty()) launchAuthAction { verifySavedAccess() }
                     }
                 }
             },
@@ -1006,11 +1169,13 @@ internal fun SequoVendorShell(
             status.approvedMerchantId == activeSession.merchantId
         ) {
             approvedShopSetup = status
-            if (destinations == listOf(VendorSection.Dashboard)) openSection(VendorSection.Store)
+            rememberApplicationStatus(activeSession.userId, status)
         }
     }
 
-    val storeSummaryVisible = currentSection == VendorSection.Store || currentSection == VendorSection.Dashboard
+    val drawerVisible = drawerState.currentValue == DrawerValue.Open || drawerState.targetValue == DrawerValue.Open
+    val storeSummaryVisible = currentSection == VendorSection.Store || currentSection == VendorSection.Dashboard ||
+        currentSection == VendorSection.Account || drawerVisible
     LaunchedEffect(storeRepository, storeSummaryVisible, workspaceResumed) {
         if (activeSession.localMode || !storeSummaryVisible || !workspaceResumed) return@LaunchedEffect
         if (store.openStatus == "UNAVAILABLE") delay(30_000)
@@ -1062,16 +1227,6 @@ internal fun SequoVendorShell(
         if (activeSession.localMode) null else VendorNegotiationEvents()
     }
     DisposableEffect(negotiationEvents) { onDispose { negotiationEvents?.close() } }
-    val setStoreOpen: (Boolean) -> Unit = { open ->
-        if (storeChangesEnabled) scope.launch { updateStore { storeRepository.setOpen(activeSession.merchantId, open) } }
-    }
-    fun checkApiHealth() {
-        val client = apiHealthClient ?: return
-        scope.launch {
-            val result = client.checkHealth()
-            if (sameMerchantSession()) apiHealthStatus = result
-        }
-    }
     val saveStoreSettings: (VendorStoreSettings, String, String?) -> Unit = { settings, reason, revision ->
         if (storeChangesEnabled) scope.launch {
             updateStore { storeRepository.saveSettings(activeSession.merchantId, settings, reason, revision) }
@@ -2344,8 +2499,9 @@ internal fun SequoVendorShell(
         catalogSnapshot.products.filter { it.syncState == CatalogProductSyncState.SERVER_SYNCED }
             .map { it.id to it.revision }.sortedBy { it.first }
     }
-    val firstShopSection = currentSection == VendorSection.Dashboard ||
-        currentSection == VendorSection.Store || currentSection == VendorSection.Catalog
+    val firstShopSection = currentSection in setOf(
+        VendorSection.Dashboard, VendorSection.Store, VendorSection.Catalog, VendorSection.Account,
+    )
     LaunchedEffect(firstShopClient, currentSection, workspaceResumed, publicPreviewOpen, firstShopRefresh,
         store.updatedAt, store.openStatus, readinessProductVersions) {
         val client = firstShopClient ?: return@LaunchedEffect
@@ -2385,11 +2541,21 @@ internal fun SequoVendorShell(
     val publicPreviewIds = firstShopReadiness?.takeIf { it.storefrontVisible }?.storefront?.products
         ?.map { it.id }?.toSet().orEmpty()
 
-    val notificationsVisible = currentSection == VendorSection.Notifications
+    val notificationSection = currentSection.takeIf {
+        it == VendorSection.Notifications || it == VendorSection.NotificationSettings
+    }
     val pushTimezone = remember(workspaceResumed) { runCatching { TimeZone.currentSystemDefault().id }.getOrNull() }
     val requestedPushState = Triple(devicePush, pushLocale, pushTimezone)
-    LaunchedEffect(notificationsRepository, includeArchivedNotifications, notificationsVisible, workspaceResumed) {
+    LaunchedEffect(notificationsRepository, includeArchivedNotifications, notificationSection, workspaceResumed) {
         if (workspaceResumed) refreshNotifications(showLoading = true)
+    }
+    fun retryNotifications() {
+        notificationTapUnavailable = false
+        if (pushPermission == VendorPushPermission.GRANTED && devicePush.token == null) {
+            onRequestPushPermission?.invoke()
+        }
+        pushRetry++
+        scope.launch { refreshNotifications(showLoading = true) }
     }
     LaunchedEffect(workspaceKey, requestedPushState, workspaceResumed, shopPickerOpen, pushRetry) {
         if (activeSession.localMode || !workspaceResumed || shopPickerOpen || !sameMerchantSession()) return@LaunchedEffect
@@ -2502,8 +2668,6 @@ internal fun SequoVendorShell(
         refreshNegotiations(includeInbox = true)
     }
 
-    LaunchedEffect(workspaceKey) { checkApiHealth() }
-
     fun navigateBack() {
         if (currentSection == VendorSection.Orders && detailOrder != null) {
             closeOrderDetail()
@@ -2515,9 +2679,61 @@ internal fun SequoVendorShell(
     VendorBackHandler(enabled = destinations.size > 1, onBack = ::navigateBack)
 
     val orderReference = detailOrder?.displayReference.takeIf { currentSection == VendorSection.Orders }
-    val showBack = orderReference != null || currentSection in setOf(VendorSection.Store, VendorSection.Notifications, VendorSection.Returns)
-    val showStoreStatus = currentSection == VendorSection.Store ||
-        (currentSection == VendorSection.Account && (storeBusy || storeFailure != null || storePendingRetry))
+    val catalogUsesOwnHeader = currentSection == VendorSection.Catalog
+    val notificationsUnread = notifications.count { it.unread && !it.archived }
+    val showBack = orderReference != null || currentSection !in VendorPrimarySections
+    val viewingStore = currentSection == VendorSection.Store
+    val viewingHelp = currentSection == VendorSection.SellerHelp
+    val showStoreStatus = viewingStore && ((storeBusy && storeShowLoading) || storeFailure != null || storePendingRetry || storeMayDiscardPending)
+    val storeSubtitle = if (viewingStore) {
+        val shopName = activeShop?.name?.takeIf(String::isNotBlank)
+            ?: approvedShopSetup?.businessName?.takeIf(String::isNotBlank)
+            ?: firstShopReadiness?.storefront?.name?.takeIf(String::isNotBlank)
+        val timezone = store.takeUnless { it.openStatus == "UNAVAILABLE" }?.editableStoreSettings()?.timezone
+        listOfNotNull(shopName, timezone).joinToString(" · ").takeIf(String::isNotBlank)
+    } else null
+
+    fun refreshStore() {
+        scope.launch { updateStore { storeRepository.getAvailability(activeSession.merchantId) } }
+    }
+
+    val setupNotice = applicationFollowUp?.takeIf { followUp ->
+        !activeSession.localMode && rememberedUser?.let(followUp::pendingSetupShop) == activeSession.merchantId
+    }
+    if (setupNotice != null) {
+        fun proceedToShop(addProduct: Boolean) = launchAuthAction {
+            if (!sameMerchantSession() || applicationFollowUp != setupNotice) return@launchAuthAction
+            rememberApplicationFollowUp(setupNotice.copy(nextStepsOpened = true))
+            if (addProduct) openCatalogEntry(CatalogEntryRequest.Add)
+            else openSection(VendorSection.Dashboard)
+        }
+        VendorApprovalNextSteps(
+            businessName = approvedShopSetup?.businessName ?: activeShop?.name?.takeIf(String::isNotBlank),
+            shopAccess = true,
+            busy = authActionInProgress,
+            onOpenCatalog = { proceedToShop(addProduct = true) },
+            onOpenDashboard = { proceedToShop(addProduct = false) },
+            onReconnect = {},
+        )
+        return
+    }
+
+    fun openOrdersInbox() {
+        closeOrderDetail()
+        openSection(VendorSection.Orders)
+    }
+
+    fun openFinancialRecords() {
+        financialRecordsRequested = true
+        openSection(VendorSection.Dashboard)
+    }
+
+    fun afterDrawerCloses(action: () -> Unit) {
+        scope.launch {
+            drawerState.close()
+            if (sameMerchantSession()) action()
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -2525,18 +2741,19 @@ internal fun SequoVendorShell(
             VendorDrawer(
                 drawerState = drawerState,
                 session = activeSession,
-                storeSelected = currentSection == VendorSection.Store,
-                returnsSelected = currentSection == VendorSection.Returns,
-                onOpenStore = {
-                    openSection(VendorSection.Store)
-                    scope.launch { drawerState.close() }
+                shop = activeShop,
+                availability = store,
+                availabilityCurrent = storeFailure == null && !storePendingRetry,
+                section = currentSection,
+                onOpenSection = { destination ->
+                    afterDrawerCloses {
+                        if (destination == VendorSection.Orders) openOrdersInbox() else openSection(destination)
+                    }
                 },
-                onOpenReturns = {
-                    openSection(VendorSection.Returns)
-                    scope.launch { drawerState.close() }
-                },
+                onOpenNegotiations = { afterDrawerCloses { openNegotiations() } },
+                onOpenPayouts = { afterDrawerCloses(::openFinancialRecords) },
                 onClose = { scope.launch { drawerState.close() } },
-                onLogout = ::signOutWithAlertsStopped,
+                onLogout = { afterDrawerCloses(::signOutWithAlertsStopped) },
             )
         },
     ) {
@@ -2544,20 +2761,32 @@ internal fun SequoVendorShell(
             containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onBackground,
             topBar = {
-                VendorTopAppBar(
-                    section = currentSection,
-                    modifier = Modifier.statusBarsPadding(),
-                    orderReference = orderReference,
-                    onBack = if (showBack) ::navigateBack else null,
-                    onMenuClick = { scope.launch { drawerState.open() } },
-                    onNotificationsClick = { openSection(VendorSection.Notifications) },
-                    unreadCount = notifications.count { it.unread && !it.archived },
-                )
+                if (!catalogUsesOwnHeader) Column {
+                    VendorTopAppBar(
+                        section = currentSection,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding(),
+                        orderReference = orderReference,
+                        onBack = if (showBack) ::navigateBack else null,
+                        onMenuClick = { scope.launch { drawerState.open() } },
+                        onNotificationsClick = { openSection(VendorSection.Notifications) },
+                        unreadCount = notificationsUnread,
+                        sectionTitle = when {
+                            viewingStore -> appText(Res.string.vendor_settings_store_hours)
+                            viewingHelp -> appText(Res.string.vendor_settings_help)
+                            else -> null
+                        },
+                        sectionSubtitle = if (viewingHelp) appText(Res.string.vendor_seller_help_subtitle) else storeSubtitle,
+                        onRefresh = if (viewingStore) ::refreshStore else null,
+                        refreshEnabled = !storeBusy,
+                    )
+                    if (viewingStore) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
             },
             bottomBar = {
+                val selected = destinations.last { it in VendorPrimarySections }
                 VendorBottomBar(
-                    modifier = Modifier.navigationBarsPadding(),
-                    selectedSection = destinations.last { it in VendorPrimarySections },
+                    modifier = Modifier.background(MaterialTheme.colorScheme.surface).navigationBarsPadding(),
+                    selectedSection = selected,
                     onSectionSelected = ::openSection,
                 )
             },
@@ -2567,20 +2796,15 @@ internal fun SequoVendorShell(
                 Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .padding(vertical = SequoDesign.SectionGap),
+                    .consumeWindowInsets(paddingValues)
+                    .padding(top = when {
+                        catalogUsesOwnHeader -> 0.dp
+                        viewingStore -> 12.dp
+                        else -> SequoDesign.SectionGap
+                    }),
                 verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
             ) {
-                if (activeSession.localMode) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        shape = SequoDesign.ControlShape,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter),
-                    ) {
-                        Text(appText(Res.string.vendor_demo_notice), Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelLarge)
-                    }
-                }
+                if (activeSession.localMode && !catalogUsesOwnHeader) VendorDemoNotice()
                 if (showStoreStatus) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter)) {
                         if (storeBusy && storeShowLoading) VendorLoadingIndicator(appText(Res.string.store_sync_loading))
@@ -2595,9 +2819,6 @@ internal fun SequoVendorShell(
                         }
                         if (storePendingRetry) Text(appText(Res.string.store_pending_confirmation))
                         Column(horizontalAlignment = Alignment.Start) {
-                            TextButton(enabled = !storeBusy, onClick = {
-                                scope.launch { updateStore { storeRepository.getAvailability(activeSession.merchantId) } }
-                            }) { Text(appText(Res.string.store_refresh)) }
                             if (storePendingRetry) TextButton(enabled = !storeBusy, onClick = {
                                 scope.launch { updateStore { storeRepository.retryPending(activeSession.merchantId) } }
                             }) { Text(appText(Res.string.store_retry_save)) }
@@ -2624,10 +2845,7 @@ internal fun SequoVendorShell(
                             connectionState = dashboardConnectionState,
                             onRefreshOrders = { scope.launch { refreshMerchantOrders() } },
                             onOpenOrder = { openIncomingOrder(it, keepFocus = true, verifyBeforeActions = true) },
-                            onOrdersClick = {
-                                closeOrderDetail()
-                                openSection(VendorSection.Orders)
-                            },
+                            onOrdersClick = ::openOrdersInbox,
                             store = store,
                             storeStatusCurrent = storeFailure == null && !storePendingRetry,
                             storeLoading = storeBusy && store.openStatus == "UNAVAILABLE",
@@ -2774,6 +2992,22 @@ internal fun SequoVendorShell(
                                 availabilityWriteResult = null
                             },
                             modifier = Modifier.fillMaxSize(),
+                            header = { title, subtitle, closeEditor, backEnabled ->
+                                VendorTopAppBar(
+                                    section = VendorSection.Catalog,
+                                    sectionTitle = title,
+                                    sectionSubtitle = subtitle,
+                                    onBack = closeEditor,
+                                    backEnabled = backEnabled,
+                                    onMenuClick = { scope.launch { drawerState.open() } },
+                                    onNotificationsClick = { openSection(VendorSection.Notifications) },
+                                    unreadCount = notificationsUnread,
+                                )
+                                if (activeSession.localMode) {
+                                    VendorDemoNotice()
+                                    Spacer(Modifier.height(8.dp))
+                                }
+                            },
                         )
                         VendorSection.Store -> StoreContent(
                             status = store,
@@ -2802,14 +3036,7 @@ internal fun SequoVendorShell(
                             timezone = store.editableStoreSettings().timezone,
                             includeArchived = includeArchivedNotifications,
                             onIncludeArchivedChange = { includeArchivedNotifications = it },
-                            onRefresh = {
-                                notificationTapUnavailable = false
-                                if (pushPermission == VendorPushPermission.GRANTED && devicePush.token == null) {
-                                    onRequestPushPermission?.invoke()
-                                }
-                                pushRetry++
-                                scope.launch { refreshNotifications(showLoading = true) }
-                            },
+                            onRefresh = ::retryNotifications,
                             onMarkRead = { notification -> handleNotificationAction(notification, notificationsRepository::markRead) },
                             onArchive = { notification -> handleNotificationAction(notification, notificationsRepository::archive) },
                             onOpenOrder = ::openNotificationOrder,
@@ -2837,24 +3064,31 @@ internal fun SequoVendorShell(
                         VendorSection.Account -> AccountContent(
                             session = activeSession,
                             availability = store,
-                            storeChangesEnabled = storeChangesEnabled,
+                            isStoreStatusCurrent = storeFailure == null && !storePendingRetry,
                             language = language,
                             onLanguageChange = onLanguageChange,
                             themePreference = themePreference,
                             onThemePreferenceChange = onThemePreferenceChange,
-                            apiHealthStatus = apiHealthStatus,
-                            onCheckApiHealth = ::checkApiHealth,
-                            onAvailabilityChange = setStoreOpen,
+                            onProfileClick = { openSection(VendorSection.AccountProfile) },
                             onStoreClick = { openSection(VendorSection.Store) },
-                            onNotificationsClick = { openSection(VendorSection.Notifications) },
+                            onPublicProfileClick = storefrontClient?.let { { storefrontOpen = true } },
+                            onStaffClick = if (activeShop?.isOwner == true) ({ openSection(VendorSection.StaffAccess) }) else null,
+                            onNotificationsClick = { openSection(VendorSection.NotificationSettings) },
+                            onHelpClick = { openSection(VendorSection.SellerHelp) },
                             onOpenNegotiations = { openNegotiations() },
-                            onFinancialRecordsClick = {
-                                financialRecordsRequested = true
-                                openSection(VendorSection.Dashboard)
-                            },
+                            onFinancialRecordsClick = ::openFinancialRecords,
+                            shop = activeShop,
+                            approvedShop = activeShop != null && !activeSession.localMode && !firstShopLoading &&
+                                firstShopFailure == null && firstShopReadiness?.approvalStatus == "APPROVED" &&
+                                store.openStatus != "MERCHANT_INACTIVE",
+                            pushPermission = pushPermission.takeUnless { activeSession.localMode },
+                            onLogout = ::signOutWithAlertsStopped,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        VendorSection.AccountProfile -> SettingsProfileDetails(
+                            session = activeSession,
                             shop = activeShop,
                             hasOtherShops = shops.size > 1,
-                            pushPermission = pushPermission.takeUnless { activeSession.localMode },
                             onSwitchShop = if (activeSession.localMode) null else ({
                                 if (sameMerchantSession() && canSwitchShop() && !authActionInProgress) {
                                     pauseIncomingPresentation()
@@ -2863,7 +3097,27 @@ internal fun SequoVendorShell(
                                 }
                             }),
                             switchEnabled = canSwitchShop(),
-                            onLogout = ::signOutWithAlertsStopped,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        VendorSection.StaffAccess -> {
+                            if (activeShop?.isOwner == true) SettingsStaffDetails(activeShop, Modifier.fillMaxSize())
+                        }
+                        VendorSection.NotificationSettings -> NotificationSettingsContent(
+                            preference = notificationPreference,
+                            preferenceSaved = notificationPreferenceSaved,
+                            preferenceLoading = notificationPreferenceLoading,
+                            preferenceSaving = notificationPreferenceSaving,
+                            preferenceFailure = notificationPreferenceFailure,
+                            onPreferenceChange = ::saveNotificationPreference,
+                            pushPermission = pushPermission.takeUnless { activeSession.localMode },
+                            pushConnected = confirmedPushState == requestedPushState && pushPermission == VendorPushPermission.GRANTED,
+                            pushSyncFailed = pushSyncFailed,
+                            onRequestPushPermission = onRequestPushPermission,
+                            onRefresh = ::retryNotifications,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        VendorSection.SellerHelp -> SettingsHelpDetails(
+                            shopReference = activeShop?.supportReference?.takeUnless { activeSession.localMode },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -2974,6 +3228,22 @@ internal fun SequoVendorShell(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun VendorDemoNotice() {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = SequoDesign.ControlShape,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter),
+    ) {
+        Text(
+            appText(Res.string.vendor_demo_notice),
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 

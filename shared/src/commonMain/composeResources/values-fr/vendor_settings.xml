@@ -1,0 +1,19 @@
+<resources>
+    <string name="vendor_settings_subtitle">Préférences du compte et de la boutique</string>
+    <string name="vendor_settings_profile">Détails du compte</string>
+    <string name="vendor_settings_shop">Boutique</string>
+    <string name="vendor_settings_store_hours">Boutique et horaires</string>
+    <string name="vendor_settings_schedule">Horaires</string>
+    <string name="vendor_settings_shop_profile_detail">Nom, emplacement et coordonnées</string>
+    <string name="vendor_settings_staff_roles">Équipe et rôles</string>
+    <string name="vendor_settings_staff_detail">Aide sur les accès à la boutique</string>
+    <string name="vendor_settings_preferences">Préférences</string>
+    <string name="vendor_settings_notifications">Notifications</string>
+    <string name="vendor_settings_notifications_detail">Alertes push et préférences</string>
+    <string name="vendor_settings_support_account">Assistance et compte</string>
+    <string name="vendor_settings_help">Aide et assistance</string>
+    <string name="vendor_settings_help_detail">Référence boutique, contact et confidentialité</string>
+    <string name="vendor_settings_seller_tools">Outils vendeur</string>
+    <string name="vendor_settings_french">Français</string>
+    <string name="vendor_settings_english">Anglais</string>
+</resources>

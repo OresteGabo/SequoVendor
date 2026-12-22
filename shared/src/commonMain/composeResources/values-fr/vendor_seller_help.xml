@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_seller_help_subtitle">Référence, contact et confidentialité</string>
+    <string name="vendor_seller_help_reference_hint">Communiquez ce code lorsque vous contactez l’assistance.</string>
+    <string name="vendor_seller_help_reference_unavailable">La référence de votre boutique est momentanément indisponible.</string>
+    <string name="vendor_seller_help_copy">Copier</string>
+    <string name="vendor_seller_help_deletion_title">Suppression du compte</string>
+    <string name="vendor_seller_help_deletion_summary">Sequo vérifie votre identité et examine les accès aux boutiques partagées avant de traiter la demande de suppression.</string>
+</resources>

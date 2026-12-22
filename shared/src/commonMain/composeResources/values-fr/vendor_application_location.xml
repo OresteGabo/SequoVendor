@@ -1,0 +1,8 @@
+<resources>
+    <string name="vendor_application_location_use">Utiliser ma position</string>
+    <string name="vendor_application_location_finding">Recherche de votre position…</string>
+    <string name="vendor_application_location_unavailable">Position indisponible. Vous pouvez saisir votre adresse manuellement.</string>
+    <string name="vendor_application_location_no_address">Repère ajouté. Nous n’avons pas pu estimer l’adresse. Saisissez-la ou vérifiez-la manuellement.</string>
+    <string name="vendor_application_location_partial">Repère ajouté. Vérifiez l’adresse estimée et complétez les informations manquantes.</string>
+    <string name="vendor_application_location_estimated">Repère ajouté. Vérifiez l’adresse estimée avant de continuer.</string>
+</resources>

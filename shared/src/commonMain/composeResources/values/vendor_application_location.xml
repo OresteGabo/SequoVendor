@@ -1,0 +1,8 @@
+<resources>
+    <string name="vendor_application_location_use">Use current location</string>
+    <string name="vendor_application_location_finding">Finding your location…</string>
+    <string name="vendor_application_location_unavailable">Location is unavailable. You can enter your address manually.</string>
+    <string name="vendor_application_location_no_address">Map pin attached. We couldn’t estimate an address. Enter or check the address manually.</string>
+    <string name="vendor_application_location_partial">Map pin attached. Check the estimated address and fill in any missing details.</string>
+    <string name="vendor_application_location_estimated">Map pin attached. Check the estimated address before continuing.</string>
+</resources>

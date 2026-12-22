@@ -1,5 +1,6 @@
 package dev.orestegabo.sequovendor.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
@@ -15,6 +16,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import dev.orestegabo.sequovendor.model.MerchantSubOrderStatus
@@ -36,14 +47,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
-import dev.orestegabo.sequo.design.SequoPanel
 
 @Composable
 internal fun VendorCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    SequoPanel(modifier = modifier, content = content)
+    val colors = MaterialTheme.colorScheme
+    val isLight = colors.background.luminance() > 0.5f
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surface,
+        contentColor = colors.onSurface,
+        border = BorderStroke(1.dp, if (isLight) colors.outlineVariant else colors.outlineVariant.copy(alpha = 0.3f)),
+        shadowElevation = if (isLight) 1.dp else 0.dp,
+        content = content,
+    )
 }
 
 @Composable
@@ -55,15 +75,15 @@ internal fun VendorChip(
     role: Role = Role.Tab,
 ) {
     val colors = MaterialTheme.colorScheme
-    val background = if (selected) colors.primary else colors.surface.copy(alpha = 0.78f)
-    val border = if (selected) Color.Transparent else colors.outline
+    val background = if (selected) colors.primary else colors.surface
+    val border = if (selected) Color.Transparent else colors.outlineVariant
     Box(
         modifier = modifier
             .widthIn(min = 48.dp, max = 260.dp)
             .heightIn(min = maxOf(48.dp, SequoDesign.ControlHeight))
-            .clip(SequoDesign.ControlShape)
+            .clip(CircleShape)
             .background(background)
-            .border(1.dp, border, SequoDesign.ControlShape)
+            .border(1.dp, border, CircleShape)
             .selectable(selected = selected, onClick = onClick, role = role)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
@@ -71,7 +91,8 @@ internal fun VendorChip(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (selected) colors.onPrimary else colors.onSurface,
+            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             textAlign = TextAlign.Center,
         )
     }
@@ -82,14 +103,14 @@ internal fun VendorMark(label: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .size(42.dp)
-            .background(MaterialTheme.colorScheme.primary, CircleShape),
+            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label.take(1).uppercase(),
-            color = MaterialTheme.colorScheme.onPrimary,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.Bold,
         )
     }
 }
@@ -177,27 +198,56 @@ internal fun VendorTitleStatusRow(title: String, status: String, tone: VendorSta
     }
 }
 
-internal enum class VendorStatusTone { Neutral, Active, Attention, Critical }
+internal enum class VendorStatusTone { Neutral, Active, Attention, Critical, InTransit, Complete, Cancelled, ReturnRequested }
 
 internal fun MerchantSubOrderStatus.statusTone() = when (this) {
     MerchantSubOrderStatus.MERCHANT_PENDING -> VendorStatusTone.Attention
     MerchantSubOrderStatus.ACCEPTED, MerchantSubOrderStatus.PREPARING,
-    MerchantSubOrderStatus.PACKED_READY, MerchantSubOrderStatus.HANDED_TO_COURIER -> VendorStatusTone.Active
-    MerchantSubOrderStatus.REJECTED, MerchantSubOrderStatus.CANCELLED -> VendorStatusTone.Critical
+    MerchantSubOrderStatus.PACKED_READY -> VendorStatusTone.Active
+    MerchantSubOrderStatus.HANDED_TO_COURIER -> VendorStatusTone.InTransit
+    MerchantSubOrderStatus.REJECTED -> VendorStatusTone.Critical
+    MerchantSubOrderStatus.CANCELLED -> VendorStatusTone.Cancelled
 }
 
 @Composable
-internal fun VendorStatusBadge(label: String, tone: VendorStatusTone, modifier: Modifier = Modifier) {
+internal fun VendorStatusBadge(
+    label: String,
+    tone: VendorStatusTone,
+    modifier: Modifier = Modifier,
+    showActiveDot: Boolean = false,
+) {
     val colors = MaterialTheme.colorScheme
+    val dark = colors.background.luminance() <= 0.5f
     val (container, text) = when (tone) {
-        VendorStatusTone.Neutral -> colors.surfaceContainerHigh to colors.onSurface
+        VendorStatusTone.Neutral -> colors.surfaceContainerHigh to colors.onSurfaceVariant
         VendorStatusTone.Active -> colors.primaryContainer to colors.onPrimaryContainer
-        VendorStatusTone.Attention -> colors.tertiaryContainer to colors.onTertiaryContainer
-        VendorStatusTone.Critical -> colors.errorContainer to colors.onErrorContainer
+        VendorStatusTone.Attention -> if (dark) Color(0xFF3B2E15) to Color(0xFFFFD588) else Color(0xFFFDF3D7) to Color(0xFF9A6700)
+        VendorStatusTone.Critical -> if (dark) Color(0xFF482526) to Color(0xFFFFB4AB) else Color(0xFFFCE8E6) to Color(0xFFC5221F)
+        VendorStatusTone.InTransit -> if (dark) Color(0xFF193A2A) to Color(0xFFA8DFBA) else Color(0xFFE3F3E8) to Color(0xFF1E6B43)
+        VendorStatusTone.Complete -> if (dark) Color(0xFF123A23) to Color(0xFFA1E4B0) else Color(0xFFE6F4EA) to Color(0xFF137333)
+        VendorStatusTone.Cancelled -> if (dark) Color(0xFF303231) to Color(0xFFC9CDCA) else Color(0xFFEFEFEF) to Color(0xFF5F6368)
+        VendorStatusTone.ReturnRequested -> if (dark) Color(0xFF452B1C) to Color(0xFFFFBB87) else Color(0xFFFCE8D8) to Color(0xFFB04A00)
     }
-    Surface(modifier = modifier, shape = SequoDesign.ControlShape,
-        color = container, contentColor = text) {
-        Text(label, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            style = MaterialTheme.typography.labelMedium)
+    val icon = when (tone) {
+        VendorStatusTone.Neutral, VendorStatusTone.Active -> null
+        VendorStatusTone.Attention -> Icons.Outlined.Schedule
+        VendorStatusTone.Critical -> Icons.Outlined.ErrorOutline
+        VendorStatusTone.InTransit -> Icons.Outlined.LocalShipping
+        VendorStatusTone.Complete -> Icons.Outlined.Check
+        VendorStatusTone.Cancelled -> Icons.Outlined.Close
+        VendorStatusTone.ReturnRequested -> Icons.AutoMirrored.Outlined.Undo
+    }
+    Surface(modifier = modifier, shape = CircleShape, color = container, contentColor = text) {
+        Row(
+            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(13.dp))
+            if (showActiveDot && tone == VendorStatusTone.Active) {
+                Box(Modifier.size(6.dp).background(colors.primary, CircleShape))
+            }
+            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+        }
     }
 }

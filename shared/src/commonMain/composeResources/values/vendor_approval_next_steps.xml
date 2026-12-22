@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_approval_next_title">Your application was approved</string>
+    <string name="vendor_approval_next_detail">Your products will be available on Sequo after shop setup and publication.</string>
+    <string name="vendor_approval_next_heading">Next steps</string>
+    <string name="vendor_approval_next_products_title">Add products and photos</string>
+    <string name="vendor_approval_next_products_detail">Start a listing with its name, price, and photos.</string>
+    <string name="vendor_approval_next_publish_title">Review and publish</string>
+    <string name="vendor_approval_next_publish_detail">Finish shop setup in the dashboard, then review and publish listings when they’re ready.</string>
+    <string name="vendor_approval_next_add_products">Add products</string>
+    <string name="vendor_approval_next_dashboard">Open dashboard</string>
+    <string name="vendor_approval_next_reconnect">Use the same account you applied with to continue setting up your shop.</string>
+    <string name="vendor_application_reconnect_title">Check your application status</string>
+    <string name="vendor_application_reconnect_detail">Sign in again with the same account to check for a decision on your application.</string>
+    <string name="vendor_application_reconnect_back">Back to application</string>
+    <string name="vendor_approval_next_access_pending">Shop access still needs to be verified before you can continue setup.</string>
+</resources>

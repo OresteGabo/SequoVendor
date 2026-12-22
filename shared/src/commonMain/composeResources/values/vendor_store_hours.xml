@@ -1,0 +1,10 @@
+<resources>
+    <string name="vendor_store_hours_weekly_schedule">Weekly schedule</string>
+    <string name="vendor_store_hours_weekdays">Monday – Friday</string>
+    <string name="vendor_store_hours_weekend">Saturday – Sunday</string>
+    <string name="vendor_store_hours_closures">Closures &amp; exceptions</string>
+    <string name="vendor_store_hours_no_closures">No temporary closures scheduled</string>
+    <string name="vendor_store_hours_add_closure">Add closure</string>
+    <string name="vendor_store_hours_ordering_open">Customers can place orders now.</string>
+    <string name="vendor_store_hours_ordering_closed">Customers can’t place orders now.</string>
+</resources>

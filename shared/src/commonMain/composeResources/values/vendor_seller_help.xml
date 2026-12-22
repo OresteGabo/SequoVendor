@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_seller_help_subtitle">Reference, contact &amp; privacy</string>
+    <string name="vendor_seller_help_reference_hint">Share this code when you contact support.</string>
+    <string name="vendor_seller_help_reference_unavailable">Your shop reference is unavailable right now.</string>
+    <string name="vendor_seller_help_copy">Copy</string>
+    <string name="vendor_seller_help_deletion_title">Account deletion</string>
+    <string name="vendor_seller_help_deletion_summary">Sequo verifies your identity and reviews access to shared shops before processing a deletion request.</string>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_application_pickup_step">Retrait</string>
+    <string name="vendor_application_pickup_estimate">~1 min</string>
+    <string name="vendor_application_pickup_title">Indications pour le retrait</string>
+    <string name="vendor_application_pickup_detail">Décrivez comment les clients et les livreurs peuvent trouver facilement votre point de retrait.</string>
+    <string name="vendor_application_pickup_hint">Indiquez un repère à proximité et comment reconnaître l’entrée.</string>
+    <string name="vendor_application_pickup_example_title">Exemple d’indications</string>
+    <string name="vendor_application_pickup_example">À côté de la pharmacie, passez le portail bleu. La boutique est à la deuxième porte à gauche.</string>
+    <string name="vendor_application_pickup_pin_label">Repère sur la carte (facultatif)</string>
+</resources>

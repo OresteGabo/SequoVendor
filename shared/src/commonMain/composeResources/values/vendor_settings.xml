@@ -1,0 +1,19 @@
+<resources>
+    <string name="vendor_settings_subtitle">Account &amp; shop preferences</string>
+    <string name="vendor_settings_profile">Account details</string>
+    <string name="vendor_settings_shop">Shop</string>
+    <string name="vendor_settings_store_hours">Store &amp; hours</string>
+    <string name="vendor_settings_schedule">Schedule</string>
+    <string name="vendor_settings_shop_profile_detail">Store name, location, contact</string>
+    <string name="vendor_settings_staff_roles">Staff &amp; roles</string>
+    <string name="vendor_settings_staff_detail">Help with shop permissions</string>
+    <string name="vendor_settings_preferences">Preferences</string>
+    <string name="vendor_settings_notifications">Notifications</string>
+    <string name="vendor_settings_notifications_detail">Push alerts &amp; preferences</string>
+    <string name="vendor_settings_support_account">Support &amp; account</string>
+    <string name="vendor_settings_help">Help &amp; support</string>
+    <string name="vendor_settings_help_detail">Shop ID, contact, privacy</string>
+    <string name="vendor_settings_seller_tools">Seller tools</string>
+    <string name="vendor_settings_french">French</string>
+    <string name="vendor_settings_english">English</string>
+</resources>

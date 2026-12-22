@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_application_profile_step">Profil</string>
+    <string name="vendor_application_profile_estimate">~2 min</string>
+    <string name="vendor_application_profile_title">Parlez-nous de vous</string>
+    <string name="vendor_application_profile_detail">Sequo utilise ces informations pour vérifier l’identité de la personne responsable de la boutique.</string>
+    <string name="vendor_application_profile_legal_name">Nom complet à l’état civil</string>
+    <string name="vendor_application_profile_name_hint">Tel qu’il figure sur votre pièce d’identité officielle</string>
+    <string name="vendor_application_profile_role_question">Quel est votre rôle dans la boutique ?</string>
+    <string name="vendor_application_profile_owner_label">Propriétaire</string>
+    <string name="vendor_application_profile_owner_detail">Je suis propriétaire de l’entreprise et je prends les principales décisions.</string>
+    <string name="vendor_application_profile_manager_detail">Je gère les activités quotidiennes et les membres de l’équipe.</string>
+    <string name="vendor_application_profile_representative_detail">J’ai l’autorisation légale d’enregistrer cette boutique.</string>
+    <string name="vendor_application_profile_save_exit">Enregistrer et quitter</string>
+    <string name="vendor_application_profile_continue_shop">Continuer vers les détails de la boutique</string>
+    <string name="vendor_application_profile_skip">Passer cette étape pour le moment</string>
+    <string name="vendor_application_profile_encrypted">Chiffré sur cet appareil</string>
+</resources>

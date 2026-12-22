@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,11 +37,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequo.design.SequoActionButton
+import dev.orestegabo.sequo.design.SequoOutlineButton
 import dev.orestegabo.sequo.design.SequoPageHeader
 import dev.orestegabo.sequovendor.core.catalog.CatalogProductDto
 import dev.orestegabo.sequovendor.core.catalog.FirstShopPublicStorefront
@@ -102,7 +106,12 @@ internal fun FirstShopChecklist(
 ) {
     val step = readiness?.dashboardNextStep(localDraft?.id)
     if (!loading && failure == null && step == FirstShopNextStep.PreviewStorefront) {
-        TextButton(onClick = onPreview) { Text(appText(Res.string.first_shop_preview)) }
+        VendorCard {
+            SequoOutlineButton(onClick = onPreview, modifier = Modifier.fillMaxWidth().padding(SequoDesign.CardPadding)) {
+                Icon(Icons.Outlined.Visibility, contentDescription = null, modifier = Modifier.padding(end = 7.dp).size(18.dp))
+                Text(appText(Res.string.first_shop_preview))
+            }
+        }
         return
     }
 
@@ -161,7 +170,7 @@ private fun FirstShopStep(
     productName: String? = null,
     onAction: () -> Unit = {},
 ) {
-    Text(appText(title), style = MaterialTheme.typography.titleMedium)
+    Text(appText(title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
     if (productName != null) Text(productName, style = MaterialTheme.typography.bodyMedium)
     Text(appText(detail), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (action != null) {

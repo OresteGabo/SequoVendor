@@ -13,7 +13,12 @@ internal data class VerifiedVendorSession(val user: CurrentUser, val accessToken
 
 internal sealed interface VendorAccessRestore {
     data object NoSession : VendorAccessRestore
-    data class ReauthenticationRequired(val wasApplicant: Boolean) : VendorAccessRestore
+    data class ReauthenticationRequired(
+        val previousUserId: String?,
+        val wasApplicant: Boolean,
+    ) : VendorAccessRestore {
+        val applicantId get() = previousUserId.takeIf { wasApplicant }
+    }
     data class Verified(val session: VerifiedVendorSession) : VendorAccessRestore
 }
 
@@ -101,6 +106,7 @@ class AuthRepository(
         if (verified != null) return@withLock VendorAccessRestore.Verified(verified)
         // The rejected session has already been cleared. The prior account state only selects sign-in guidance.
         VendorAccessRestore.ReauthenticationRequired(
+            previousUserId = previous?.id,
             wasApplicant = previous?.let { it.isActiveAccount() && it.authorizedMerchantIds().isEmpty() } == true,
         )
     }

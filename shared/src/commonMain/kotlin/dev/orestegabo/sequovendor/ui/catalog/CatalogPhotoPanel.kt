@@ -4,9 +4,21 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -31,14 +43,15 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoActionButton
-import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequo.design.SequoOutlineButton
+import dev.orestegabo.sequovendor.core.catalog.isMissingPhoto
 import dev.orestegabo.sequovendor.core.network.ApiFailure
 import dev.orestegabo.sequovendor.feature.settings.appText
 import dev.orestegabo.sequovendor.model.CatalogProduct
 import dev.orestegabo.sequovendor.model.CatalogProductKind
-import dev.orestegabo.sequovendor.ui.components.KeyValueRow
 import dev.orestegabo.sequovendor.ui.components.VendorInlineError
+import dev.orestegabo.sequovendor.ui.components.VendorStatusBadge
+import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -97,6 +110,7 @@ internal fun CatalogCameraResult.notice(): StringResource? = when (this) {
     CatalogCameraResult.TooLarge -> Res.string.catalog_camera_too_large
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CatalogPhotoPanel(
     product: CatalogProduct,
@@ -144,7 +158,15 @@ internal fun CatalogPhotoPanel(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        KeyValueRow(appText(Res.string.catalog_editor_photo_status), appText(product.photoStatusLabel()))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(appText(Res.string.catalog_editor_photo_status), style = MaterialTheme.typography.labelLarge)
+            VendorStatusBadge(appText(product.photoStatusLabel()), when {
+                product.isMissingPhoto() -> VendorStatusTone.Attention
+                product.cameraVerified -> VendorStatusTone.Active
+                else -> VendorStatusTone.Neutral
+            })
+        }
         if (captureFreshness != null) {
             Text(
                 appText(Res.string.catalog_photo_capture_when).replace("{age}", catalogAge(captureFreshness)),
@@ -196,27 +218,33 @@ internal fun CatalogPhotoPanel(
         if (submittedCapture != null) {
             val preview = rememberPhotoPreview(submittedCapture) { submittedCapture.jpeg }
             PhotoPreview(Res.string.catalog_photo_pending_preview, preview)
-            if (failedUpload?.requiresNewCapture != true && onSubmit != null) {
-                SequoActionButton(
-                    onClick = { onSubmit(submittedCapture) },
-                    enabled = canChangePhoto && preview is PhotoPreviewState.Ready,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(appText(if (failedUpload == null) Res.string.catalog_photo_upload else Res.string.catalog_photo_retry_upload))
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (failedUpload?.requiresNewCapture != true && onSubmit != null) {
+                    SequoActionButton(
+                        onClick = { onSubmit(submittedCapture) },
+                        enabled = canChangePhoto && preview is PhotoPreviewState.Ready,
+                        modifier = Modifier.weight(1f).widthIn(min = 128.dp),
+                    ) {
+                        Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
+                        Text(appText(if (failedUpload == null) Res.string.catalog_photo_upload else Res.string.catalog_photo_retry_upload))
+                    }
                 }
-            }
-            SequoOutlineButton(
-                onClick = { captureNotice = null; openCamera() },
-                enabled = canChangePhoto,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(appText(Res.string.catalog_photo_retake))
+                SequoOutlineButton(
+                    onClick = { captureNotice = null; openCamera() },
+                    enabled = canChangePhoto,
+                    modifier = Modifier.weight(1f).widthIn(min = 128.dp),
+                ) {
+                    Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
+                    Text(appText(Res.string.catalog_photo_retake))
+                }
             }
             TextButton(
                 onClick = { pending = null; captureNotice = null },
                 enabled = canChangePhoto,
                 modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) {
+                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
                 Text(appText(Res.string.catalog_photo_discard_capture))
             }
         } else if (isGeneric && onChooseApprovedReference != null) {
@@ -225,6 +253,7 @@ internal fun CatalogPhotoPanel(
                 enabled = !isSaving,
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
                 Text(appText(Res.string.catalog_generic_photo))
             }
         } else if (!isGeneric && onSubmit != null) {
@@ -233,11 +262,13 @@ internal fun CatalogPhotoPanel(
                 enabled = canChangePhoto,
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
                 Text(appText(Res.string.catalog_capture_photo))
             }
         }
         if (onManageGallery != null) {
             SequoOutlineButton(onClick = onManageGallery, enabled = !isSaving && !isUploading, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
                 Text(appText(Res.string.catalog_gallery_manage))
             }
         }
@@ -327,7 +358,7 @@ private fun PhotoPreview(
     Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge)
     Surface(
         modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f),
-        shape = SequoDesign.ControlShape,
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Box(

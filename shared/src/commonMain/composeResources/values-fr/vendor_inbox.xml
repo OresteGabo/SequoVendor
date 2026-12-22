@@ -1,0 +1,7 @@
+<resources>
+    <string name="inbox_close_search">Fermer la recherche</string>
+    <string name="inbox_clear_search">Effacer la recherche</string>
+    <string name="orders_inbox_filters">Filtres des commandes</string>
+    <string name="orders_inbox_search_empty_title">Aucune commande trouvée</string>
+    <string name="returns_timeline">Suivi du retour</string>
+</resources>

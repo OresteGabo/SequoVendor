@@ -1,0 +1,12 @@
+<resources>
+    <string name="vendor_application_map_pin_add">Add a map pin link</string>
+    <string name="vendor_application_map_pin_attached">Map pin attached</string>
+    <string name="vendor_application_map_pin_view">View pin on map</string>
+    <string name="vendor_application_map_pin_remove">Remove pin</string>
+    <string name="vendor_application_map_pin_preview_failed">The map could not be opened.</string>
+    <string name="vendor_application_map_pin_hint">Paste a link to the pickup spot from your map app.</string>
+    <string name="vendor_application_map_pin_link">Map link</string>
+    <string name="vendor_application_map_pin_attach">Attach this pin</string>
+    <string name="vendor_application_map_pin_done">Done</string>
+    <string name="vendor_application_map_pin_invalid">Paste a full Apple Maps, Google Maps or OpenStreetMap pin link with coordinates.</string>
+</resources>

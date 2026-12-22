@@ -1,23 +1,40 @@
 package dev.orestegabo.sequovendor.ui.store
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,9 +47,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoActionButton as Button
 import dev.orestegabo.sequo.design.SequoDesign
@@ -45,6 +65,7 @@ import dev.orestegabo.sequovendor.core.store.storeClosureInstant
 import dev.orestegabo.sequovendor.core.store.storeLocalTimestamp
 import dev.orestegabo.sequovendor.core.store.validStoreDate
 import dev.orestegabo.sequovendor.core.store.validStoreTimezone
+import dev.orestegabo.sequovendor.feature.settings.LocalAppLanguage
 import dev.orestegabo.sequovendor.feature.settings.appText
 import dev.orestegabo.sequovendor.model.OpeningHoursDay
 import dev.orestegabo.sequovendor.model.OpeningHoursException
@@ -82,22 +103,33 @@ internal fun StoreContent(
 
     LazyColumn(
         modifier.imePadding().padding(horizontal = SequoDesign.ScreenGutter),
-        contentPadding = PaddingValues(bottom = SequoDesign.SectionGap),
-        verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
+        contentPadding = PaddingValues(top = 2.dp, bottom = SequoDesign.SectionGap),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        item(key = "availability") {
+            AvailabilityCard(status, settings, isStatusCurrent, changesEnabled, requestReview)
+        }
+        item(key = "weekly-hours") { WeeklyScheduleCard(settings, revision, changesEnabled, requestReview) }
+        item(key = "closures") {
+            StoreCard(spacing = 6.dp, verticalPadding = 12.dp) {
+                StoreCardTitle(appText(Res.string.vendor_store_hours_closures))
+                TemporaryClosureControls(settings, revision, changesEnabled, requestReview)
+            }
+        }
+        item(key = "timezone") { StoreTimezoneCard(settings, revision, changesEnabled, requestReview) }
+        item(key = "dated-exceptions") {
+            StoreCard(spacing = 6.dp) { DatedExceptionsControls(settings, revision, changesEnabled, requestReview) }
+        }
         if (setupShopName != null) item(key = "shop-setup") {
             StoreCard {
-                StoreCardTitle(appText(Res.string.onboarding_setup_title))
+                StoreCardTitle(appText(Res.string.onboarding_setup_title), Icons.Outlined.Storefront)
                 Text(setupShopName, style = MaterialTheme.typography.bodyLarge)
                 setupShopArea?.let { KeyValueRow(appText(Res.string.onboarding_setup_area), it) }
             }
         }
-        item(key = "availability") {
-            AvailabilityCard(status, settings, isStatusCurrent, changesEnabled, requestReview)
-        }
         if (onPublicProfile != null || onPublicPreview != null) item(key = "public-profile") {
             StoreCard {
-                StoreCardTitle(appText(Res.string.storefront_title))
+                StoreCardTitle(appText(Res.string.storefront_title), Icons.Outlined.Storefront)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (onPublicProfile != null) OutlinedButton(onClick = onPublicProfile) {
                         Text(appText(Res.string.storefront_edit))
@@ -108,12 +140,12 @@ internal fun StoreContent(
                 }
             }
         }
-        item(key = "timezone") { StoreTimezoneCard(settings, revision, changesEnabled, requestReview) }
-        item(key = "timed-closure") { TemporaryClosureCard(settings, revision, changesEnabled, requestReview) }
-        item(key = "weekly-hours") { WeeklyScheduleCard(settings, revision, changesEnabled, requestReview) }
-        item(key = "dated-exceptions") { DatedExceptionsCard(settings, revision, changesEnabled, requestReview) }
         item(key = "closure-note") { ClosureNoteCard(settings, revision, changesEnabled, requestReview) }
-        item(key = "customer-preview") { CustomerAvailabilityPreview(status, settings.timezone, isStatusCurrent) }
+        storeLocalTimestamp(status.updatedAt, settings.timezone)?.let { updated ->
+            item(key = "last-updated") {
+                KeyValueRow(appText(Res.string.store_last_updated), "$updated · ${settings.timezone}")
+            }
+        }
     }
 
     review?.let { current ->
@@ -139,29 +171,64 @@ private fun AvailabilityCard(
     isStatusCurrent: Boolean,
     enabled: Boolean,
     review: (StringResource, VendorStoreSettings) -> Unit,
-) = StoreCard {
-    StoreStatusSummary(status, appText(Res.string.store_operational_state), isStatusCurrent)
-    HorizontalDivider()
-    StoreFlagRow(appText(Res.string.store_open_control), settings.open, enabled) { open ->
+) = StoreCard(spacing = 4.dp, verticalPadding = 12.dp) {
+    StoreCardTitle(appText(Res.string.store_operational_state))
+    VendorToggleRow(appText(Res.string.store_open_control), settings.open, { open ->
         review(if (open) Res.string.store_mark_open else Res.string.store_mark_closed, settings.copy(open = open))
-    }
-    StoreFlagRow(appText(Res.string.store_accepting_orders_control), settings.acceptingOrders, enabled) { accepting ->
+    }, enabled = enabled)
+    StoreDivider()
+    VendorToggleRow(appText(Res.string.store_accepting_orders_control), settings.acceptingOrders, { accepting ->
         review(
             if (accepting) Res.string.store_resume_orders else Res.string.store_pause_orders,
             settings.copy(acceptingOrders = accepting),
         )
-    }
-    Text(appText(Res.string.store_controls_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (!status.configured && status.canAcceptOrders == true) {
+    }, enabled = enabled)
+    StoreOrderingBanner(status, isStatusCurrent)
+    if (!status.configured && status.canAcceptOrders == true && isStatusCurrent) {
         Text(appText(Res.string.store_legacy_accepts_orders), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    val lastUpdated = storeLocalTimestamp(status.updatedAt, settings.timezone)
-    if (lastUpdated != null) KeyValueRow(appText(Res.string.store_last_updated), "$lastUpdated · ${settings.timezone}")
 }
 
 @Composable
-private fun StoreFlagRow(label: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
-    VendorToggleRow(label = label, checked = checked, onCheckedChange = change, enabled = enabled)
+private fun StoreOrderingBanner(status: StoreStatus, isStatusCurrent: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val accepting = isStatusCurrent && status.canAcceptOrders == true && status.openStatus !in setOf("UNAVAILABLE", "MERCHANT_INACTIVE")
+    val unavailable = !isStatusCurrent || status.openStatus == "UNAVAILABLE" ||
+        (!accepting && status.canAcceptOrders == null && status.openStatus in setOf(null, "OPEN"))
+    val message = when {
+        unavailable -> appText(Res.string.store_status_unavailable)
+        accepting -> appText(Res.string.vendor_store_hours_ordering_open)
+        status.openStatus in setOf(null, "OPEN") -> appText(Res.string.vendor_store_hours_ordering_closed)
+        else -> storeStatusText(status, LocalAppLanguage.current)
+    }
+    val container = when {
+        accepting -> colors.primaryContainer
+        unavailable -> colors.surfaceContainerHigh
+        else -> colors.tertiaryContainer
+    }
+    val contentColor = when {
+        accepting -> colors.onPrimaryContainer
+        unavailable -> colors.onSurfaceVariant
+        else -> colors.onTertiaryContainer
+    }
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small, color = container, contentColor = contentColor) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                when {
+                    accepting -> Icons.Outlined.Check
+                    unavailable -> Icons.Outlined.Info
+                    else -> Icons.Outlined.Schedule
+                },
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(message, style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }
 
 @Composable
@@ -178,40 +245,53 @@ private fun StoreTimezoneCard(
     val stale = editing && draftRevision != revision
     LaunchedEffect(stale, settings.timezone) { if (stale && zone.trim() == settings.timezone) editing = false }
 
-    StoreCard {
-        StoreCardTitle(appText(Res.string.store_timezone))
-        Text(settings.timezone)
-        Text(appText(Res.string.store_timezone_schedule_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (editing) {
-            VendorTextField(
-                value = zone,
-                onValueChange = { zone = it.take(80) },
-                label = { Text(appText(Res.string.store_timezone)) },
-                placeholder = { Text("Africa/Lome") },
-                isError = zone.isNotBlank() && !valid,
-                enabled = enabled && !stale,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (zone.isNotBlank() && !valid) StoreFieldError(appText(Res.string.store_timezone_invalid))
-            if (stale) StoreStaleDraft()
-            Button(
-                onClick = { review(Res.string.store_save_timezone, settings.copy(timezone = zone.trim())) },
-                enabled = enabled && !stale && valid && zone.trim() != settings.timezone,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(appText(Res.string.store_save_timezone)) }
-            DiscardEditor { editing = false }
-        } else {
-            OutlinedButton(
-                onClick = {
-                    draftRevision = revision
-                    zone = settings.timezone
-                    editing = true
-                },
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(appText(Res.string.store_edit_timezone)) }
+    if (!editing) {
+        val colors = MaterialTheme.colorScheme
+        VendorCard {
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable(enabled = enabled, role = Role.Button) {
+                        draftRevision = revision
+                        zone = settings.timezone
+                        editing = true
+                    }
+                    .heightIn(min = 60.dp).padding(horizontal = SequoDesign.CardPadding, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(38.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Language, contentDescription = null, modifier = Modifier.size(21.dp), tint = colors.onPrimaryContainer)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(appText(Res.string.store_timezone), style = MaterialTheme.typography.titleSmall)
+                    Text(settings.timezone, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                if (enabled) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                    modifier = Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+            }
         }
+    } else StoreCard {
+        StoreCardTitle(appText(Res.string.store_timezone))
+        Text(appText(Res.string.store_timezone_schedule_hint), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        VendorTextField(
+            value = zone,
+            onValueChange = { zone = it.take(80) },
+            label = { Text(appText(Res.string.store_timezone)) },
+            placeholder = { Text("Africa/Lome") },
+            isError = zone.isNotBlank() && !valid,
+            enabled = enabled && !stale,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (zone.isNotBlank() && !valid) StoreFieldError(appText(Res.string.store_timezone_invalid))
+        if (stale) StoreStaleDraft()
+        Button(
+            onClick = { review(Res.string.store_save_timezone, settings.copy(timezone = zone.trim())) },
+            enabled = enabled && !stale && valid && zone.trim() != settings.timezone,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(appText(Res.string.store_save_timezone)) }
+        DiscardEditor { editing = false }
     }
 }
 
@@ -228,10 +308,10 @@ private fun WeeklyScheduleCard(
     val stale = editing && draftRevision != revision
     LaunchedEffect(stale, settings.openingHours) { if (stale && hours == settings.openingHours) editing = false }
 
-    StoreCard {
-        StoreCardTitle(appText(Res.string.store_weekly_hours))
-        Text(settings.timezone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    StoreCard(spacing = if (editing) 10.dp else 4.dp, verticalPadding = if (editing) SequoDesign.CardPadding else 12.dp) {
+        StoreCardTitle(appText(Res.string.vendor_store_hours_weekly_schedule))
         if (editing) {
+            Text(settings.timezone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (stale) StoreStaleDraft()
             OutlinedButton(
                 onClick = { hours = copyMondayToWeekdays(hours) },
@@ -250,32 +330,23 @@ private fun WeeklyScheduleCard(
                 enabled = enabled && !stale && hours.size == 7 && hours.all { it.isValidOpeningHours() } && hours != settings.openingHours,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(appText(Res.string.store_save_hours)) }
-            DiscardEditor { editing = false }
-        } else {
-            if (settings.openingHours.isEmpty()) {
-                Text(appText(Res.string.store_manual_hours), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                settings.openingHours.sortedBy { it.dayOfWeek }.forEach { day ->
-                    KeyValueRow(day.label(), if (day.closed) appText(Res.string.store_closed_toggle) else "${day.opensAt}–${day.closesAt}")
-                }
-            }
-            OutlinedButton(
-                onClick = {
-                    draftRevision = revision
-                    hours = settings.openingHours.sortedBy { it.dayOfWeek }.ifEmpty {
-                        (1..7).map { OpeningHoursDay(it, "", "", closed = true) }
-                    }
-                    editing = true
-                },
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(appText(Res.string.store_edit_hours)) }
             if (settings.openingHours.isNotEmpty()) {
                 OutlinedButton(
                     onClick = { review(Res.string.store_use_manual_hours, settings.copy(openingHours = emptyList())) },
-                    enabled = enabled,
+                    enabled = enabled && !stale,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(appText(Res.string.store_use_manual_hours)) }
+            }
+            DiscardEditor { editing = false }
+        } else {
+            WeeklyScheduleSummary(settings.openingHours)
+            StoreDivider()
+            StoreActionLink(Res.string.store_edit_hours, enabled) {
+                draftRevision = revision
+                hours = settings.openingHours.sortedBy { it.dayOfWeek }.ifEmpty {
+                    (1..7).map { OpeningHoursDay(it, "", "", closed = true) }
+                }
+                editing = true
             }
         }
     }
@@ -284,16 +355,16 @@ private fun WeeklyScheduleCard(
 @Composable
 private fun OpeningHoursRow(day: OpeningHoursDay, enabled: Boolean, change: (OpeningHoursDay) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StoreFlagRow(day.label(), !day.closed, enabled) { open ->
+        VendorToggleRow(day.label(), !day.closed, { open ->
             change(if (open) day.copy(closed = false) else day.copy(closed = true, opensAt = "", closesAt = ""))
-        }
+        }, enabled = enabled)
         if (!day.closed) TimesInput(day.opensAt, day.closesAt, enabled,
             changeStart = { change(day.copy(opensAt = it)) }, changeEnd = { change(day.copy(closesAt = it)) })
     }
 }
 
 @Composable
-private fun DatedExceptionsCard(
+private fun DatedExceptionsControls(
     settings: VendorStoreSettings,
     revision: String?,
     enabled: Boolean,
@@ -301,6 +372,7 @@ private fun DatedExceptionsCard(
 ) {
     var editing by rememberSaveable { mutableStateOf(false) }
     var draftRevision by rememberSaveable { mutableStateOf<String?>(null) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     var originalDate by rememberSaveable { mutableStateOf<String?>(null) }
     var id by rememberSaveable { mutableStateOf<String?>(null) }
     var date by rememberSaveable { mutableStateOf("") }
@@ -330,8 +402,19 @@ private fun DatedExceptionsCard(
         editing = true
     }
 
-    StoreCard {
-        StoreCardTitle(appText(Res.string.store_temporary_exceptions))
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
+            .heightIn(min = SequoDesign.ControlHeight),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(appText(Res.string.store_temporary_exceptions), Modifier.weight(1f),
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        if (exceptions.isNotEmpty()) Text(exceptions.size.toString(), style = MaterialTheme.typography.labelMedium)
+        Icon(if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+            contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (expanded) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(appText(Res.string.store_exception_override), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(settings.timezone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (exceptions.isEmpty()) Text(appText(Res.string.store_no_exceptions), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -368,7 +451,7 @@ private fun DatedExceptionsCard(
             )
             if (date.isNotEmpty() && !validDate) StoreFieldError(appText(Res.string.store_date_invalid))
             if (duplicate) StoreFieldError(appText(Res.string.store_exception_duplicate))
-            StoreFlagRow(appText(Res.string.store_exception_closed), closed, enabled && !stale) { closed = it }
+            VendorToggleRow(appText(Res.string.store_exception_closed), closed, { closed = it }, enabled = enabled && !stale)
             if (!closed) TimesInput(opensAt, closesAt, enabled && !stale, { opensAt = it }, { closesAt = it })
             NoteInput(note, Res.string.store_optional_note, enabled && !stale) { note = it }
             Button(
@@ -391,7 +474,7 @@ private fun DatedExceptionsCard(
 }
 
 @Composable
-private fun TemporaryClosureCard(
+private fun TemporaryClosureControls(
     settings: VendorStoreSettings,
     revision: String?,
     enabled: Boolean,
@@ -415,14 +498,14 @@ private fun TemporaryClosureCard(
         if (stale && closure != null && start == savedStart && end == savedEnd && note.trim() == closure.reason.orEmpty()) editing = false
     }
 
-    StoreCard {
-        StoreCardTitle(appText(Res.string.store_timed_closure))
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (closure != null) {
             savedStart?.let { KeyValueRow(appText(Res.string.store_closure_starts), "$it · $zone") }
             savedEnd?.let { KeyValueRow(appText(Res.string.store_closure_ends), "$it · $zone") }
             closure.reason?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         } else {
-            Text(appText(Res.string.store_no_timed_closure), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(appText(Res.string.vendor_store_hours_no_closures), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (editing) {
             if (stale) StoreStaleDraft()
@@ -452,7 +535,13 @@ private fun TemporaryClosureCard(
                 },
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(appText(if (closure == null) Res.string.store_schedule_timed_closure else Res.string.store_edit_timed_closure)) }
+            ) {
+                Icon(Icons.Outlined.EventAvailable, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(
+                    appText(if (closure == null) Res.string.vendor_store_hours_add_closure else Res.string.store_edit_timed_closure),
+                    Modifier.padding(start = 8.dp),
+                )
+            }
             if (closure != null) {
                 OutlinedButton(
                     onClick = { review(Res.string.store_remove_timed_closure, settings.copy(temporaryClosure = null)) },
@@ -477,7 +566,7 @@ private fun ClosureNoteCard(
     val stale = editing && draftRevision != revision
     LaunchedEffect(stale, settings.closureReason) { if (stale && note.trim() == settings.closureReason.orEmpty()) editing = false }
     StoreCard {
-        StoreCardTitle(appText(Res.string.store_closure_note))
+        StoreCardTitle(appText(Res.string.store_closure_note), Icons.Outlined.Edit)
         if (editing) {
             if (stale) StoreStaleDraft()
             NoteInput(note, Res.string.store_closure_note, enabled && !stale) { note = it }
@@ -503,22 +592,11 @@ private fun ClosureNoteCard(
 }
 
 @Composable
-private fun CustomerAvailabilityPreview(status: StoreStatus, timezone: String, isStatusCurrent: Boolean) = StoreCard {
-    StoreCardTitle(appText(Res.string.store_customer_preview))
-    if (!isStatusCurrent && status.openStatus != "UNAVAILABLE") {
-        Text(appText(Res.string.store_last_confirmed), style = MaterialTheme.typography.bodySmall)
-    }
-    val accepting = status.canAcceptOrders ?: status.open
-    val label = when (status.openStatus) {
-        "UNAVAILABLE" -> Res.string.store_status_unavailable
-        "MERCHANT_INACTIVE" -> Res.string.store_state_inactive
-        else -> if (accepting) Res.string.store_preview_open else Res.string.store_preview_closed
-    }
-    Text(appText(label), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (status.openStatus == "TEMPORARILY_CLOSED") {
-        storeLocalTimestamp(status.temporaryClosure?.endsAt, timezone)?.let {
-            KeyValueRow(appText(Res.string.store_closure_ends), "$it · $timezone")
-        }
+private fun StoreActionLink(label: StringResource, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(end = 8.dp)) {
+        Text(appText(label))
+        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null,
+            modifier = Modifier.padding(start = 8.dp).size(18.dp))
     }
 }
 
@@ -581,19 +659,39 @@ private fun StoreAuditDialog(
 }
 
 @Composable
-private fun StoreCard(content: @Composable () -> Unit) {
+private fun StoreCard(
+    spacing: Dp = 10.dp,
+    verticalPadding: Dp = SequoDesign.CardPadding,
+    content: @Composable () -> Unit,
+) {
     VendorCard {
-        Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = SequoDesign.CardPadding, vertical = verticalPadding),
+            verticalArrangement = Arrangement.spacedBy(spacing),
+        ) { content() }
     }
 }
 
 @Composable
-private fun StoreCardTitle(title: String) = Text(
-    title,
-    modifier = Modifier.semantics { heading() },
-    style = MaterialTheme.typography.titleMedium,
-    fontWeight = FontWeight.Bold,
-)
+private fun StoreCardTitle(title: String, icon: ImageVector? = null) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) StoreControlIcon(icon)
+        Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+private fun StoreControlIcon(icon: ImageVector) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.size(34.dp), shape = MaterialTheme.shapes.small, color = colors.primaryContainer.copy(alpha = .46f)) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp), tint = colors.primary)
+        }
+    }
+}
+
+@Composable
+private fun StoreDivider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
 
 @Composable
 private fun StoreFieldError(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -607,7 +705,7 @@ private fun DiscardEditor(onClick: () -> Unit) = OutlinedButton(onClick = onClic
 }
 
 @Composable
-private fun OpeningHoursDay.label(): String = when (dayOfWeek) {
+internal fun OpeningHoursDay.label(): String = when (dayOfWeek) {
     1 -> appText(Res.string.store_day_monday)
     2 -> appText(Res.string.store_day_tuesday)
     3 -> appText(Res.string.store_day_wednesday)

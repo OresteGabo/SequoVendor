@@ -1,53 +1,68 @@
 package dev.orestegabo.sequovendor.ui.account
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Handshake
+import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
-import dev.orestegabo.sequo.design.SequoOutlineButton as OutlinedButton
 import dev.orestegabo.sequovendor.core.auth.VendorShopMembership
-import dev.orestegabo.sequovendor.core.network.ApiHealthStatus
-import dev.orestegabo.sequovendor.core.network.NetworkConfig
 import dev.orestegabo.sequovendor.core.notifications.VendorPushPermission
-import dev.orestegabo.sequovendor.core.store.editableStoreSettings
-import dev.orestegabo.sequovendor.feature.auth.ShopLabel
 import dev.orestegabo.sequovendor.feature.settings.AppLanguage
 import dev.orestegabo.sequovendor.feature.settings.AppThemePreference
 import dev.orestegabo.sequovendor.feature.settings.appText
 import dev.orestegabo.sequovendor.model.StoreAvailabilityState
 import dev.orestegabo.sequovendor.model.VendorSession
-import dev.orestegabo.sequovendor.ui.components.KeyValueRow
-import dev.orestegabo.sequovendor.ui.components.VendorCard
 import dev.orestegabo.sequovendor.ui.components.VendorChip
-import dev.orestegabo.sequovendor.ui.components.VendorToggleRow
 import dev.orestegabo.sequovendor.ui.store.storeAvailabilityLabel
-import dev.orestegabo.sequovendor.ui.support.SellerHelpPanel
+import org.jetbrains.compose.resources.StringResource
 import sequovendor.shared.generated.resources.*
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AccountContent(
     session: VendorSession,
@@ -56,228 +71,249 @@ internal fun AccountContent(
     onLanguageChange: (AppLanguage) -> Unit,
     themePreference: AppThemePreference,
     onThemePreferenceChange: (AppThemePreference) -> Unit,
-    apiHealthStatus: ApiHealthStatus?,
-    onCheckApiHealth: () -> Unit,
-    onAvailabilityChange: (Boolean) -> Unit,
     onStoreClick: () -> Unit,
     onNotificationsClick: () -> Unit,
     onOpenNegotiations: () -> Unit,
     onFinancialRecordsClick: () -> Unit,
     onLogout: () -> Unit,
-    storeChangesEnabled: Boolean = true,
+    onProfileClick: () -> Unit,
+    onPublicProfileClick: (() -> Unit)?,
+    onStaffClick: (() -> Unit)?,
+    onHelpClick: () -> Unit,
+    isStoreStatusCurrent: Boolean,
     modifier: Modifier = Modifier,
     shop: VendorShopMembership? = null,
-    hasOtherShops: Boolean = false,
+    approvedShop: Boolean = false,
     pushPermission: VendorPushPermission? = null,
-    onSwitchShop: (() -> Unit)? = null,
-    switchEnabled: Boolean = true,
     canViewFinance: Boolean = true,
 ) {
     LazyColumn(
-        modifier.padding(horizontal = SequoDesign.ScreenGutter),
+        modifier,
+        contentPadding = PaddingValues(start = SequoDesign.ScreenGutter, end = SequoDesign.ScreenGutter, top = 4.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
     ) {
         item(key = "identity") {
-            VendorCard {
-                Column(
-                    Modifier.fillMaxWidth().padding(SequoDesign.CardPadding),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Filled.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(appText(Res.string.account_profile), Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge)
-                            Text(session.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            session.email?.takeIf(String::isNotBlank)?.let {
-                                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text(
-                                if (session.localMode) appText(Res.string.account_demo)
-                                else appText(Res.string.account_signed_in_with).replace("{provider}", session.authProvider.providerLabel()),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                        Text(appText(Res.string.shell_sign_out))
-                    }
-                }
-            }
+            SettingsProfileCard(session, shop, approvedShop = approvedShop, onOpenProfile = onProfileClick)
         }
-
-        if (shop != null || onSwitchShop != null) item {
-            VendorCard {
-                Column(
-                    Modifier.fillMaxWidth().padding(SequoDesign.CardPadding),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (shop != null) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Filled.Storefront, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(appText(Res.string.workspace_current_shop), Modifier.semantics { heading() },
-                                    style = MaterialTheme.typography.labelLarge)
-                                ShopLabel(shop)
-                            }
-                        }
-                    }
-                    if (onSwitchShop != null) {
-                        OutlinedButton(onClick = onSwitchShop, enabled = switchEnabled, modifier = Modifier.fillMaxWidth()) {
-                            Text(appText(if (hasOtherShops) Res.string.workspace_switch_shop else Res.string.auth_refresh_shop_access))
-                        }
-                        if (!switchEnabled) {
-                            Text(appText(Res.string.workspace_switch_busy), style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    if (shop?.isOwner == true) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(appText(Res.string.workspace_staff_access), style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            appText(Res.string.workspace_staff_access_detail),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            VendorCard {
-                Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(appText(Res.string.account_language), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VendorChip(appText(Res.string.language_fr), language == AppLanguage.French, { onLanguageChange(AppLanguage.French) }, role = Role.RadioButton)
-                        VendorChip(appText(Res.string.language_en), language == AppLanguage.English, { onLanguageChange(AppLanguage.English) }, role = Role.RadioButton)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Text(appText(Res.string.account_theme), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VendorChip(appText(Res.string.drawer_theme_system), themePreference == AppThemePreference.System, { onThemePreferenceChange(AppThemePreference.System) }, role = Role.RadioButton)
-                        VendorChip(appText(Res.string.drawer_theme_light), themePreference == AppThemePreference.Light, { onThemePreferenceChange(AppThemePreference.Light) }, role = Role.RadioButton)
-                        VendorChip(appText(Res.string.drawer_theme_dark), themePreference == AppThemePreference.Dark, { onThemePreferenceChange(AppThemePreference.Dark) }, role = Role.RadioButton)
-                    }
-                }
-            }
-        }
-
-        item {
-            VendorCard {
-                Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(appText(Res.string.account_notifications_entry), Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    if (pushPermission == VendorPushPermission.DENIED) {
-                        Text(appText(Res.string.notifications_push_denied), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    OutlinedButton(onClick = onNotificationsClick, modifier = Modifier.fillMaxWidth()) {
-                        Text(appText(Res.string.account_open_notifications))
-                    }
-                }
-            }
-        }
-
-        item(key = "seller-help") {
-            SellerHelpPanel(shopReference = shop?.merchantId?.takeUnless { session.localMode })
-        }
-
-        if (canViewFinance) item {
-            VendorCard {
-                Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Payments, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(appText(Res.string.account_sales_payments), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(onClick = onFinancialRecordsClick) {
-                        Text(appText(Res.string.finance_open_dashboard))
-                    }
-                }
-            }
-        }
-
-        item(key = "negotiations") {
-            VendorCard {
-                OutlinedButton(
-                    onClick = onOpenNegotiations,
-                    modifier = Modifier.fillMaxWidth().padding(SequoDesign.CardPadding),
-                ) {
-                    Text(appText(Res.string.account_negotiations))
-                }
-            }
-        }
-
-        item {
-            VendorCard {
-                Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(appText(Res.string.account_availability), Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(storeAvailabilityLabel(availability), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    VendorToggleRow(
-                        appText(Res.string.store_open_control),
-                        availability.editableStoreSettings().open,
-                        onAvailabilityChange,
-                        enabled = storeChangesEnabled,
+        item(key = "shop") {
+            SettingsGroup(Res.string.vendor_settings_shop) {
+                val storeStatus = if (isStoreStatusCurrent) storeAvailabilityLabel(availability)
+                    else appText(Res.string.store_status_unavailable)
+                SettingsRow(
+                    icon = Icons.Filled.Storefront,
+                    title = Res.string.vendor_settings_store_hours,
+                    subtitle = "$storeStatus · ${appText(Res.string.vendor_settings_schedule)}",
+                    onClick = onStoreClick,
+                )
+                onPublicProfileClick?.let { open ->
+                    SettingsDivider()
+                    SettingsRow(
+                        Icons.Filled.Badge,
+                        Res.string.storefront_title,
+                        subtitle = appText(Res.string.vendor_settings_shop_profile_detail),
+                        onClick = open,
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    KeyValueRow(appText(Res.string.store_weekday), availability.weekdayHours)
-                    KeyValueRow(appText(Res.string.store_weekend), availability.weekendHours)
-                    availability.temporaryClosure?.reason?.takeIf { availability.openStatus == "TEMPORARILY_CLOSED" && it.isNotBlank() }?.let {
-                        KeyValueRow(appText(Res.string.account_exceptional_closure), it)
-                    }
-                    OutlinedButton(onClick = onStoreClick, modifier = Modifier.fillMaxWidth()) {
-                        Text(appText(Res.string.account_manage_store))
-                    }
+                }
+                onStaffClick?.let { open ->
+                    SettingsDivider()
+                    SettingsRow(
+                        Icons.Filled.Groups,
+                        Res.string.vendor_settings_staff_roles,
+                        subtitle = appText(Res.string.vendor_settings_staff_detail),
+                        onClick = open,
+                    )
                 }
             }
         }
-
-        if (NetworkConfig.Environment == "LOCAL_FIXTURE" && !session.localMode) {
-            item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Text(appText(Res.string.account_build) + " · " + NetworkConfig.Environment,
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(NetworkConfig.ReleaseId, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(NetworkConfig.BaseUrl, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(appText(Res.string.account_merchant_id) + ": " + session.merchantId,
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(appText(Res.string.account_api_health) + ": " + apiHealthStatus.healthLabel(),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = onCheckApiHealth) { Text(appText(Res.string.account_api_check)) }
+        item(key = "preferences") {
+            SettingsGroup(Res.string.vendor_settings_preferences) {
+                SettingsChoiceRow(Icons.Filled.Translate, Res.string.account_language, language, languageChoices, onLanguageChange)
+                SettingsDivider()
+                SettingsChoiceRow(Icons.Filled.DarkMode, Res.string.account_theme, themePreference, themeChoices, onThemePreferenceChange)
+                SettingsDivider()
+                SettingsRow(
+                    Icons.Filled.NotificationsNone,
+                    Res.string.vendor_settings_notifications,
+                    subtitle = appText(if (pushPermission == VendorPushPermission.DENIED) Res.string.notifications_push_denied
+                        else Res.string.vendor_settings_notifications_detail),
+                    onClick = onNotificationsClick,
+                )
+            }
+        }
+        item(key = "support") {
+            SettingsGroup(Res.string.vendor_settings_support_account) {
+                SettingsRow(
+                    Icons.AutoMirrored.Outlined.HelpOutline,
+                    Res.string.vendor_settings_help,
+                    subtitle = appText(Res.string.vendor_settings_help_detail),
+                    onClick = onHelpClick,
+                )
+                SettingsDivider()
+                SettingsRow(Icons.AutoMirrored.Filled.Logout, Res.string.shell_sign_out, signOut = true, onClick = onLogout)
+            }
+        }
+        item(key = "seller-tools") {
+            SettingsGroup(Res.string.vendor_settings_seller_tools) {
+                SettingsRow(Icons.Filled.Handshake, Res.string.account_negotiations, onClick = onOpenNegotiations)
+                if (canViewFinance) {
+                    SettingsDivider()
+                    SettingsRow(Icons.Filled.Payments, Res.string.account_sales_payments, onClick = onFinancialRecordsClick)
                 }
             }
         }
-
     }
 }
 
-private fun String?.providerLabel(): String =
-    when (this?.uppercase()) {
-        "GOOGLE" -> "Google"
-        "APPLE" -> "Apple"
-        "FACEBOOK" -> "Facebook"
-        "EMAIL" -> "Email"
-        "PASSKEY" -> "Passkey"
-        else -> "Sequo"
+@Composable
+private fun SettingsGroup(title: StringResource, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            appText(title),
+            Modifier.padding(start = 6.dp).semantics { heading() },
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(content = content)
+        }
     }
+}
 
 @Composable
-private fun ApiHealthStatus?.healthLabel(): String =
-    when {
-        this == null -> appText(Res.string.account_api_not_checked)
-        healthy -> "${appText(Res.string.account_api_healthy)} (${actuatorStatus?.takeIf(String::isNotBlank) ?: "UP"})"
-        else -> appText(Res.string.account_api_unreachable)
+private fun SettingsDivider() {
+    HorizontalDivider(
+        Modifier.padding(start = 62.dp, end = SequoDesign.CardPadding),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f),
+    )
+}
+
+@Composable
+private fun SettingsRow(
+    icon: ImageVector,
+    title: StringResource,
+    subtitle: String? = null,
+    signOut: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 60.dp).padding(horizontal = SequoDesign.CardPadding, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsIcon(icon, muted = signOut)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(appText(title), style = MaterialTheme.typography.bodyLarge,
+                color = if (signOut) colors.onSurfaceVariant else colors.onSurface)
+            subtitle?.let { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+        }
+        if (!signOut) Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            null,
+            Modifier.size(18.dp),
+            tint = colors.onSurfaceVariant.copy(alpha = .65f),
+        )
     }
+}
+
+@Composable
+private fun SettingsIcon(icon: ImageVector, muted: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.size(34.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = if (muted) colors.surfaceContainerLow else colors.primaryContainer.copy(alpha = .4f),
+        contentColor = if (muted) colors.onSurfaceVariant else colors.primary,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(19.dp))
+        }
+    }
+}
+
+private data class SettingsChoice<T>(val value: T, val label: StringResource, val spokenLabel: StringResource = label)
+
+private val languageChoices = listOf(
+    SettingsChoice(AppLanguage.French, Res.string.language_fr, Res.string.vendor_settings_french),
+    SettingsChoice(AppLanguage.English, Res.string.language_en, Res.string.vendor_settings_english),
+)
+private val themeChoices = listOf(
+    SettingsChoice(AppThemePreference.System, Res.string.drawer_theme_system),
+    SettingsChoice(AppThemePreference.Light, Res.string.drawer_theme_light),
+    SettingsChoice(AppThemePreference.Dark, Res.string.drawer_theme_dark),
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> SettingsChoiceRow(
+    icon: ImageVector,
+    title: StringResource,
+    selected: T,
+    choices: List<SettingsChoice<T>>,
+    onSelect: (T) -> Unit,
+) {
+    FlowRow(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = SequoDesign.CardPadding, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.padding(end = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SettingsIcon(icon)
+            Text(appText(title), style = MaterialTheme.typography.bodyLarge)
+        }
+        if (LocalDensity.current.fontScale < 1.5f) {
+            SettingsSegments(selected, choices, onSelect)
+        } else {
+            FlowRow(Modifier.selectableGroup().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (choice in choices) {
+                    val label = appText(choice.spokenLabel)
+                    VendorChip(appText(choice.label), selected == choice.value, { onSelect(choice.value) },
+                        modifier = Modifier.semantics { contentDescription = label }, role = Role.RadioButton)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> SettingsSegments(selected: T, choices: List<SettingsChoice<T>>, onSelect: (T) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val curve = 20.dp
+    Box {
+        Box(Modifier.matchParentSize().padding(vertical = 10.dp).border(1.dp, colors.outlineVariant, CircleShape))
+        Row(Modifier.selectableGroup()) {
+            choices.forEachIndexed { index, choice ->
+                val isSelected = selected == choice.value
+                val label = appText(choice.spokenLabel)
+                val start = if (index == 0) curve else 0.dp
+                val end = if (index == choices.lastIndex) curve else 0.dp
+                Box(
+                    Modifier.widthIn(min = 48.dp).heightIn(min = SequoDesign.ControlHeight)
+                        .selectable(isSelected, role = Role.RadioButton, onClick = { onSelect(choice.value) })
+                        .semantics { contentDescription = label }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isSelected) {
+                        Box(Modifier.matchParentSize().background(colors.primary,
+                            RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end)))
+                    }
+                    Text(
+                        appText(choice.label),
+                        Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        textAlign = TextAlign.Center,
+                        color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}

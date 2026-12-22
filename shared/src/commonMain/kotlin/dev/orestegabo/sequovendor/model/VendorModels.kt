@@ -24,6 +24,10 @@ enum class VendorSection {
     Notifications,
     Account,
     Returns,
+    AccountProfile,
+    StaffAccess,
+    NotificationSettings,
+    SellerHelp,
 }
 
 @Serializable

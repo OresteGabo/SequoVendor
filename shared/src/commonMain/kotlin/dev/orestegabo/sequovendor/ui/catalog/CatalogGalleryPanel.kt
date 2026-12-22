@@ -311,7 +311,7 @@ private fun GalleryImageRow(
     VendorCard {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GalleryThumbnail(listOf(product.id, image.id, image.publicUrl, version)) {
+                CatalogThumbnail(listOf(product.id, image.id, image.publicUrl, version)) {
                     if (image.moderationStatus.equals("Approved", ignoreCase = true)) {
                         image.publicUrl?.let { source -> loadImage(product, image.id, source) }
                     } else null
@@ -370,7 +370,7 @@ private fun ApprovedReferenceRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            GalleryThumbnail(listOf(product.id, reference.id, reference.publicUrl)) {
+            CatalogThumbnail(listOf(product.id, reference.id, reference.publicUrl)) {
                 loadImage(product, reference.id, reference.publicUrl)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -388,10 +388,14 @@ private fun GalleryReferenceId(id: String) {
 }
 
 @Composable
-private fun GalleryThumbnail(requestKey: Any, load: suspend () -> ByteArray?) {
+internal fun CatalogThumbnail(
+    requestKey: Any,
+    modifier: Modifier = Modifier.size(72.dp),
+    load: suspend () -> ByteArray?,
+) {
     val preview = rememberPhotoPreview(requestKey, load)
     Surface(
-        modifier = Modifier.size(72.dp),
+        modifier = modifier,
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = SequoDesign.ControlShape,
     ) {

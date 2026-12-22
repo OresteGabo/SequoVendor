@@ -1,7 +1,6 @@
 package dev.orestegabo.sequovendor.feature.auth
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,21 +20,17 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Storefront
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,12 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -91,7 +82,6 @@ import kotlinx.coroutines.CancellationException
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.painterResource
 import sequovendor.shared.generated.resources.*
 
 @OptIn(ExperimentalUuidApi::class)
@@ -143,6 +133,12 @@ internal fun VendorOnboardingContent(
     val current = progress
     val showLanding = !showExistingShop && canApply && !isCorrection && current != null &&
         (awaitingApplicationStart || current.paused)
+    val showProfile = canApply && !isCorrection && !showExistingShop && !showLanding &&
+        current?.step == VendorApplicationStep.ACCOUNT && !current.paused
+    val showArea = canApply && !isCorrection && !showExistingShop && !showLanding &&
+        current?.step == VendorApplicationStep.AREA && !current.paused
+    val showPickup = canApply && !isCorrection && !showExistingShop && !showLanding &&
+        current?.step == VendorApplicationStep.PICKUP && !current.paused
     val review = application?.takeUnless {
         showExistingShop || it.state == VendorApplicationState.NEW || (isCorrection && current?.paused == false)
     }
@@ -219,14 +215,172 @@ internal fun VendorOnboardingContent(
     val correctionPending = current?.correction?.idempotencyKey != null
     val canGoBack = current?.paused == false && (previousStep != null || current.returnToReview) &&
         !showExistingShop && !showLanding && canApply && !correctionPending
-    VendorBackHandler(enabled = !provisioned && !busy && (existingShop || canGoBack), onBack = {
+    fun goBack() {
         if (existingShop) {
             existingShop = false
         } else if (current != null) {
             val step = if (current.returnToReview) VendorApplicationStep.REVIEW else previousStep
             if (step != null) saveAndGo(current.copy(step = step, returnToReview = false))
+            else if (showProfile) saveAndGo(current.copy(paused = true))
         }
-    })
+    }
+
+    fun goToNextStep(progress: VendorApplicationProgress) {
+        val next = if (progress.returnToReview) VendorApplicationStep.REVIEW
+        else stepOrder[stepOrder.indexOf(progress.step) + 1]
+        saveAndGo(progress.copy(step = next, returnToReview = false))
+    }
+
+    VendorBackHandler(enabled = !provisioned && !busy && (existingShop || canGoBack || showProfile), onBack = ::goBack)
+
+    if (showExistingShop) {
+        VendorExistingShopAccess(
+            scrollState = scrollState,
+            detail = if (provisioned) Res.string.vendor_application_provisioned else Res.string.vendor_application_existing_detail,
+            busy = busy,
+            refreshing = isChecking,
+            failure = failure,
+            onRetrySave = if (saveFailed) ({ saveAttempt++ }) else null,
+            onRefresh = onRefresh,
+            onBackToApplication = if (provisioned) null else ({ existingShop = false }),
+            onAccountChange = onAccountChange,
+        )
+        return
+    }
+
+    if (showLanding && current != null) {
+        VendorApplicationLanding(
+            scrollState = scrollState,
+            savedStep = savedProgress?.step,
+            busy = busy,
+            failure = failure,
+            onRetrySave = if (saveFailed) ({ saveAttempt++ }) else null,
+            status = when {
+                isSubmitting -> Res.string.vendor_application_submitting
+                isChecking -> Res.string.vendor_application_checking
+                destination != null -> Res.string.vendor_application_saving_progress
+                else -> null
+            },
+            onContinue = {
+                awaitingApplicationStart = false
+                if (current.paused) saveAndGo(current.copy(paused = false))
+            },
+            onFinishLater = if (current.paused) null else ({ saveAndGo(current.copy(paused = true)) }),
+            onExistingShop = { existingShop = true },
+            onAccountChange = onAccountChange,
+        )
+        return
+    }
+
+    if (showProfile && current != null) {
+        VendorApplicationProfile(
+            scrollState = scrollState,
+            draft = current.draft,
+            busy = busy,
+            returningToReview = current.returnToReview,
+            draftSaved = current == savedProgress && !saveFailed,
+            failure = failure,
+            onRetrySave = if (saveFailed) ({ saveAttempt++ }) else null,
+            status = when {
+                isChecking -> Res.string.vendor_application_checking
+                destination != null -> Res.string.vendor_application_saving_progress
+                else -> null
+            },
+            onDraftChange = { progress = current.copy(draft = it.copy(acknowledged = false)) },
+            onBack = ::goBack,
+            onSaveAndExit = { saveAndGo(current.copy(paused = true)) },
+            onNext = { goToNextStep(current) },
+        )
+        return
+    }
+
+    if (showArea && current != null) {
+        VendorApplicationArea(
+            scrollState = scrollState,
+            draft = current.draft,
+            busy = busy,
+            returningToReview = current.returnToReview,
+            draftSaved = current == savedProgress && !saveFailed,
+            failure = failure,
+            onRetrySave = if (saveFailed) ({ saveAttempt++ }) else null,
+            status = when {
+                isChecking -> Res.string.vendor_application_checking
+                destination != null -> Res.string.vendor_application_saving_progress
+                else -> null
+            },
+            onDraftChange = {
+                if (destination == null) {
+                    progress = progress?.copy(draft = it.copy(acknowledged = false))
+                }
+            },
+            onBack = ::goBack,
+            onSaveAndExit = { saveAndGo(current.copy(paused = true)) },
+            onNext = { goToNextStep(current) },
+        )
+        return
+    }
+
+    if (showPickup && current != null) {
+        VendorApplicationPickup(
+            scrollState = scrollState,
+            draft = current.draft,
+            busy = busy,
+            draftSaved = current == savedProgress && !saveFailed,
+            failure = failure,
+            onRetrySave = if (saveFailed) ({ saveAttempt++ }) else null,
+            status = when {
+                isChecking -> Res.string.vendor_application_checking
+                destination != null -> Res.string.vendor_application_saving_progress
+                else -> null
+            },
+            onDraftChange = {
+                if (destination == null) {
+                    progress = progress?.copy(draft = it.copy(acknowledged = false))
+                }
+            },
+            onBack = ::goBack,
+            onSaveAndExit = { saveAndGo(current.copy(paused = true)) },
+            onNext = { goToNextStep(current) },
+        )
+        return
+    }
+
+    if (canApply && application != null && current?.step == VendorApplicationStep.REVIEW && !current.paused) {
+        VendorApplicationAnswers(
+            scrollState = scrollState,
+            draft = current.draft,
+            application = application,
+            busy = busy,
+            draftSaved = current == savedProgress && !saveFailed,
+            failure = failure,
+            stepOrder = stepOrder,
+            canGoBack = canGoBack,
+            isCorrection = isCorrection,
+            correctionPending = correctionPending,
+            status = when {
+                isSubmitting -> Res.string.vendor_application_submitting
+                isChecking -> Res.string.vendor_application_checking
+                destination != null -> Res.string.vendor_application_saving_progress
+                else -> null
+            },
+            onRetrySave = if (saveFailed) ({ saveAttempt++ }) else null,
+            onBack = ::goBack,
+            onSaveAndExit = { saveAndGo(current.copy(paused = true)) },
+            onDraftChange = { progress = current.copy(draft = it) },
+            onEdit = { step -> saveAndGo(current.copy(step = step, returnToReview = true)) },
+            onRefresh = onRefresh,
+            onSubmit = {
+                val request = current.correction
+                if (request == null || request.idempotencyKey != null) {
+                    onSubmit(current.draft, request)
+                } else {
+                    submitAfterSave = true
+                    saveAndGo(current.copy(correction = request.copy(idempotencyKey = Uuid.random().toString())))
+                }
+            },
+        )
+        return
+    }
 
     Box(Modifier.fillMaxSize().safeContentPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -255,14 +409,13 @@ internal fun VendorOnboardingContent(
                 return@Column
             }
 
-            val active = !showExistingShop && canApply && current != null
-            val showAccountActions = !isCorrection && (!active || showLanding || current?.step == VendorApplicationStep.ACCOUNT)
+            val active = canApply && current != null
+            val showAccountActions = !isCorrection && (!active || current?.step == VendorApplicationStep.ACCOUNT)
             when {
-                showLanding -> ApplicationLandingHeader()
                 active && current != null && !current.paused ->
                     ApplicationStepHeader(current.step, stepOrder, busy, isCorrection) { saveAndGo(current.copy(paused = true)) }
                 else -> Text(
-                    appText(if (showExistingShop) Res.string.vendor_application_existing_title else Res.string.auth_no_shop_title),
+                    appText(Res.string.auth_no_shop_title),
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.semantics { heading() },
                 )
@@ -280,23 +433,10 @@ internal fun VendorOnboardingContent(
                     Modifier.fillMaxWidth().padding(SequoDesign.CardPadding),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    if (failure != null && (!active || showLanding || current?.step != VendorApplicationStep.REVIEW)) {
+                    if (failure != null) {
                         OnboardingError(failure)
                     }
                     when {
-                        showExistingShop -> {
-                            OnboardingDescription(
-                                if (provisioned) Res.string.vendor_application_provisioned else Res.string.vendor_application_existing_detail,
-                            )
-                            SequoActionButton(onClick = onRefresh, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                                Text(appText(Res.string.auth_refresh_shop_access))
-                            }
-                            if (!provisioned) {
-                                TextButton(onClick = { existingShop = false }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                                    Text(appText(Res.string.vendor_application_back))
-                                }
-                            }
-                        }
                         application == null -> {
                             if (!isChecking) {
                                 SequoOutlineButton(onClick = onRefresh, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
@@ -312,33 +452,6 @@ internal fun VendorOnboardingContent(
                             }
                         }
                         current == null -> VendorLoadingIndicator(appText(Res.string.vendor_application_draft_loading))
-                        showLanding -> ApplicationLandingActions(
-                            savedStep = savedProgress?.step,
-                            busy = busy,
-                            onContinue = {
-                                awaitingApplicationStart = false
-                                if (current.paused) saveAndGo(current.copy(paused = false))
-                            },
-                            onFinishLater = if (current.paused) null else ({ saveAndGo(current.copy(paused = true)) }),
-                        )
-                        current.step == VendorApplicationStep.REVIEW -> VendorApplicationAnswers(
-                            current.draft, application, busy, failure,
-                            steps = stepOrder.dropLast(1),
-                            isCorrection = isCorrection,
-                            correctionPending = correctionPending,
-                            onDraftChange = { progress = current.copy(draft = it) },
-                            onEdit = { step -> saveAndGo(current.copy(step = step, returnToReview = true)) },
-                            onRefresh = onRefresh,
-                            onSubmit = { draft ->
-                                val request = current.correction
-                                if (request == null || request.idempotencyKey != null) {
-                                    onSubmit(draft, request)
-                                } else {
-                                    submitAfterSave = true
-                                    saveAndGo(current.copy(correction = request.copy(idempotencyKey = Uuid.random().toString())))
-                                }
-                            },
-                        )
                         else -> key(current.step) {
                             VendorApplicationForm(
                                 current.step, current.draft, busy, current.returnToReview, isCorrection,
@@ -347,11 +460,7 @@ internal fun VendorOnboardingContent(
                                     val back = if (current.returnToReview) VendorApplicationStep.REVIEW else previousStep
                                     if (back != null) saveAndGo(current.copy(step = back, returnToReview = false))
                                 }) else null,
-                                onNext = {
-                                    val next = if (current.returnToReview) VendorApplicationStep.REVIEW
-                                    else stepOrder[stepOrder.indexOf(current.step) + 1]
-                                    saveAndGo(current.copy(step = next, returnToReview = false))
-                                },
+                                onNext = { goToNextStep(current) },
                             )
                         }
                     }
@@ -359,17 +468,15 @@ internal fun VendorOnboardingContent(
                         isSubmitting -> VendorLoadingIndicator(appText(Res.string.vendor_application_submitting))
                         isChecking -> VendorLoadingIndicator(appText(Res.string.vendor_application_checking))
                         destination != null -> VendorLoadingIndicator(appText(Res.string.vendor_application_saving_progress))
-                        active && !showLanding && current != null && !current.paused && current == savedProgress && !saveFailed ->
+                        active && current != null && !current.paused && current == savedProgress && !saveFailed ->
                             OnboardingDescription(Res.string.vendor_application_draft_saved)
                     }
                 }
             }
 
-            if (showLanding) ApplicationLandingGuide()
-
             if (showAccountActions) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (canApply && !showExistingShop) {
+                    if (canApply) {
                         TextButton(onClick = { existingShop = true }, enabled = !busy) {
                             Text(appText(Res.string.vendor_application_existing_action))
                         }
@@ -379,94 +486,6 @@ internal fun VendorOnboardingContent(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ApplicationLandingHeader() {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                appText(Res.string.vendor_application_form_title),
-                Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall,
-            )
-            OnboardingDescription(Res.string.vendor_application_landing_intro)
-        }
-        Image(
-            painterResource(Res.drawable.vendor_sticker_shop_setup),
-            contentDescription = null,
-            modifier = Modifier.size(82.dp),
-            contentScale = ContentScale.Fit,
-        )
-    }
-}
-
-@Composable
-private fun ApplicationLandingActions(
-    savedStep: VendorApplicationStep?,
-    busy: Boolean,
-    onContinue: () -> Unit,
-    onFinishLater: (() -> Unit)?,
-) {
-    if (savedStep != null) {
-        ApplicationLandingInfo(
-            Icons.Outlined.EditNote,
-            appText(Res.string.vendor_application_step_position)
-                .replace("{current}", (savedStep.ordinal + 1).toString())
-                .replace("{total}", VendorApplicationStep.entries.size.toString()) + " · " + appText(savedStep.appearance().title),
-            Res.string.vendor_application_draft_saved,
-        )
-    }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SequoActionButton(onClick = onContinue, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text(appText(if (savedStep == null) Res.string.vendor_application_landing_start else Res.string.vendor_application_resume))
-        }
-        if (onFinishLater != null) {
-            TextButton(onClick = onFinishLater, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text(appText(Res.string.vendor_application_finish_later))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ApplicationLandingGuide() {
-    VendorCard {
-        Column(Modifier.padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ApplicationLandingInfo(
-                Icons.Outlined.Storefront,
-                appText(Res.string.vendor_application_landing_prepare_title),
-                Res.string.vendor_application_landing_prepare_detail,
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ApplicationLandingInfo(
-                Icons.Outlined.FactCheck,
-                appText(Res.string.vendor_application_landing_review_title),
-                Res.string.vendor_application_landing_review_detail,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ApplicationLandingInfo(icon: ImageVector, title: String, description: StringResource) {
-    val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(
-            Modifier.size(36.dp).background(colors.secondaryContainer, RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.onSecondaryContainer)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            OnboardingDescription(description)
         }
     }
 }
@@ -548,13 +567,13 @@ private fun ApplicationStepHeader(
 
 internal enum class VendorApplicationIssue { Name, Role, Shop, Categories, City, Neighborhood, Directions, Confirmation }
 
-private val shopRoleLabels = mapOf(
+internal val shopRoleLabels = mapOf(
     "OWNER" to Res.string.vendor_application_role_owner,
     "MANAGER" to Res.string.vendor_application_role_manager,
     "REPRESENTATIVE" to Res.string.vendor_application_role_representative,
 )
 
-private val shopCategoryLabels = mapOf(
+internal val shopCategoryLabels = mapOf(
     "FOOD" to Res.string.vendor_application_category_food,
     "GROCERY" to Res.string.vendor_application_category_grocery,
     "FASHION" to Res.string.vendor_application_category_fashion,
@@ -656,9 +675,8 @@ private fun VendorApplicationForm(
                 Res.string.vendor_application_pickup_directions, focus.getValue(VendorApplicationIssue.Directions), enabled,
                 showValidation, multiline = true,
             )
-            VendorApplicationLocationField(draft.latitude, draft.longitude, enabled) { latitude, longitude ->
-                onDraftChange(draft.copy(latitude = latitude, longitude = longitude))
-            }
+            Text(appText(Res.string.vendor_application_pickup_pin_label), style = MaterialTheme.typography.titleSmall)
+            VendorApplicationLocationField(draft, enabled, onDraftChange)
         }
         VendorApplicationStep.REVIEW -> return
     }
@@ -725,109 +743,6 @@ private fun ApplicationChoices(
             missing, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
         )
-    }
-}
-
-@Composable
-private fun VendorApplicationAnswers(
-    draft: VendorApplicationDraft,
-    application: VendorApplicationStatus,
-    busy: Boolean,
-    failure: String?,
-    steps: List<VendorApplicationStep>,
-    isCorrection: Boolean,
-    correctionPending: Boolean,
-    onDraftChange: (VendorApplicationDraft) -> Unit,
-    onEdit: (VendorApplicationStep) -> Unit,
-    onRefresh: () -> Unit,
-    onSubmit: (VendorApplicationDraft) -> Unit,
-) {
-    val uriHandler = LocalUriHandler.current
-    var privacyUnavailable by remember { mutableStateOf(false) }
-    val privacyUrl = appText(Res.string.vendor_application_privacy_url)
-    val missing = steps.filter { draft.firstMissingInStep(it, isCorrection) != null }
-    if (missing.isNotEmpty()) OnboardingDescription(Res.string.vendor_application_complete_steps)
-    steps.forEach { step ->
-        val title = appText(step.appearance().title)
-        if (step in missing) {
-            SequoOutlineButton(onClick = { onEdit(step) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text(appText(Res.string.vendor_application_complete_section).replace("{section}", title))
-            }
-        } else {
-            val value = when (step) {
-                VendorApplicationStep.ACCOUNT -> if (isCorrection) draft.displayName else listOfNotNull(
-                    draft.displayName, shopRoleLabels[draft.shopRole]?.let { appText(it) },
-                ).joinToString(" · ")
-                VendorApplicationStep.SHOP -> listOfNotNull(
-                    draft.businessName,
-                    shopRoleLabels[draft.shopRole]?.takeIf { isCorrection }?.let { appText(it) },
-                    draft.categories.mapNotNull(shopCategoryLabels::get).map { appText(it) }.joinToString(", "),
-                ).joinToString("\n")
-                VendorApplicationStep.AREA -> listOf(draft.neighborhood, draft.city).joinToString(", ")
-                VendorApplicationStep.PICKUP -> draft.landmark.orEmpty()
-                VendorApplicationStep.REVIEW -> ""
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(title, style = MaterialTheme.typography.labelLarge)
-                    Text(value, style = MaterialTheme.typography.bodyMedium)
-                    if (step == VendorApplicationStep.PICKUP && draft.latitude != null && draft.longitude != null) {
-                        OnboardingDescription(Res.string.vendor_application_pin_attached)
-                    }
-                }
-                val editSectionDescription = appText(Res.string.vendor_application_edit_section_label).replace("{section}", title)
-                if (!correctionPending) TextButton(
-                    onClick = { onEdit(step) },
-                    enabled = !busy,
-                    modifier = Modifier.semantics {
-                        contentDescription = editSectionDescription
-                    },
-                ) { Text(appText(Res.string.vendor_application_edit_section)) }
-            }
-        }
-    }
-    if (missing.isNotEmpty()) return
-
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    OnboardingDescription(Res.string.vendor_application_account_contact)
-    listOfNotNull(application.accountEmail, application.accountPhone).forEach {
-        Text(it, style = MaterialTheme.typography.bodyMedium)
-    }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = SequoDesign.ControlHeight)
-            .toggleable(
-                value = draft.acknowledged,
-                enabled = !busy && !correctionPending,
-                role = Role.Checkbox,
-                onValueChange = { onDraftChange(draft.copy(acknowledged = it)) },
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Checkbox(checked = draft.acknowledged, onCheckedChange = null, enabled = !busy && !correctionPending)
-        Text(appText(Res.string.vendor_application_acknowledge), style = MaterialTheme.typography.bodyMedium)
-    }
-    TextButton(
-        onClick = { privacyUnavailable = runCatching { uriHandler.openUri(privacyUrl) }.isFailure },
-        modifier = Modifier.heightIn(min = SequoDesign.ControlHeight),
-    ) { Text(appText(Res.string.vendor_application_privacy)) }
-    if (privacyUnavailable) OnboardingError(appText(Res.string.vendor_application_privacy_unavailable))
-    failure?.let { OnboardingError(it) }
-    SequoActionButton(
-        onClick = { onSubmit(draft) },
-        enabled = !busy && draft.acknowledged,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(appText(when {
-            correctionPending -> Res.string.vendor_application_retry_correction
-            isCorrection -> Res.string.vendor_application_submit_correction
-            else -> Res.string.vendor_application_submit
-        }))
-    }
-    if (correctionPending) {
-        TextButton(onClick = onRefresh, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text(appText(Res.string.vendor_application_review_refresh))
-        }
     }
 }
 

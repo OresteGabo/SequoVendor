@@ -76,7 +76,9 @@
     <string name="vendor_application_intro">Sequo reviews shop applications before granting access to sell.</string>
     <string name="vendor_application_existing_action">My shop is already set up</string>
     <string name="vendor_application_existing_title">Access an existing shop</string>
-    <string name="vendor_application_existing_detail">Use the account linked to your shop. If it was just linked, sign in again with that account. For an application sent through the website, ask Sequo to check your reference.</string>
+    <string name="vendor_application_existing_subtitle">Connect your seller account</string>
+    <string name="vendor_application_existing_detail">Use the account linked to your shop. If it was just linked, sign in again with that account.</string>
+    <string name="vendor_application_existing_reference_help">For an application sent through the website, ask Sequo to check your reference.</string>
     <string name="vendor_application_provisioned">Sequo has set up your shop. Refresh shop access to continue. If needed, sign in again with the same account.</string>
     <string name="vendor_application_back">Back to application</string>
     <string name="vendor_application_refresh">Refresh application and shop access</string>
@@ -219,8 +221,8 @@
     <string name="nav_store_subtitle">Status and hours</string>
     <string name="nav_notifications">Alerts</string>
     <string name="nav_notifications_subtitle">Order alerts</string>
-    <string name="nav_account">Account</string>
-    <string name="nav_account_subtitle">Account and settings</string>
+    <string name="nav_account">Settings</string>
+    <string name="nav_account_subtitle">Seller account and preferences</string>
     <string name="state_on">On</string>
     <string name="state_off">Off</string>
     <string name="orders_title">Merchant sub-orders</string>
@@ -755,7 +757,7 @@
     <string name="account_title">Merchant account</string>
     <string name="account_detail">Profile, payments, availability, and local operating controls.</string>
     <string name="account_profile">Profile</string>
-    <string name="account_provider">Provider</string>
+    <string name="account_provider">Account provider</string>
     <string name="account_user_id">User</string>
     <string name="account_email">Email</string>
     <string name="account_status">Status</string>
@@ -1203,7 +1205,9 @@
     <string name="vendor_application_step_area_detail">Enter the city and neighborhood where orders will be picked up.</string>
     <string name="vendor_application_step_pickup_title">Pickup directions</string>
     <string name="vendor_application_step_pickup_detail">Help someone find the pickup spot. You can also add a pin.</string>
-    <string name="vendor_application_step_review_detail">Check the information Sequo will receive.</string>
+    <string name="vendor_application_step_review_detail">Check the information Sequo will receive before submitting.</string>
+    <string name="vendor_application_review_step">Review</string>
+    <string name="vendor_application_review_estimate">~1 min</string>
     <string name="vendor_application_step_position">Step {current} of {total}</string>
     <string name="vendor_application_finish_later">Finish later</string>
     <string name="vendor_application_resume">Continue application</string>

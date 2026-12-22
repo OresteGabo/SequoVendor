@@ -327,6 +327,7 @@ data class VendorShopMembership(
     val merchantId: String,
     val name: String,
     val roles: Set<String> = emptySet(),
+    val supportReference: String? = null,
 ) {
     val isOwner: Boolean get() = "MERCHANT_OWNER" in roles
 }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_application_area_step">Location</string>
+    <string name="vendor_application_area_estimate">~1 min</string>
+    <string name="vendor_application_area_title">Where is your shop located?</string>
+    <string name="vendor_application_area_detail">Enter the city and neighborhood where customers or riders will pick up orders.</string>
+    <string name="vendor_application_area_manual">or enter manually</string>
+    <string name="vendor_application_area_city_hint">The city where your shop operates.</string>
+    <string name="vendor_application_area_neighborhood_label">Neighborhood / District</string>
+    <string name="vendor_application_area_neighborhood_hint">The specific neighborhood or local area.</string>
+    <string name="vendor_application_area_clear_neighborhood">Clear neighborhood</string>
+    <string name="vendor_application_area_continue_pickup">Continue to pickup details</string>
+</resources>

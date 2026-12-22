@@ -10,9 +10,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import dev.orestegabo.sequo.design.SequoDesign
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,11 +26,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import dev.orestegabo.sequo.design.SequoActionButton as Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import dev.orestegabo.sequo.design.SequoOutlineButton as OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +64,10 @@ import dev.orestegabo.sequovendor.ui.components.VendorCard
 import dev.orestegabo.sequovendor.ui.components.VendorConfirmedMessage
 import dev.orestegabo.sequovendor.ui.components.VendorOfflinePanel
 import dev.orestegabo.sequovendor.ui.components.VendorToggleRow
+import dev.orestegabo.sequovendor.ui.components.VendorStatusBadge
+import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
+import dev.orestegabo.sequovendor.ui.orders.VendorInboxIconButton
+import dev.orestegabo.sequovendor.ui.orders.VendorInboxItemIcon
 import org.jetbrains.compose.resources.StringResource
 import sequovendor.shared.generated.resources.Res
 import sequovendor.shared.generated.resources.account_negotiation_open_thread
@@ -97,6 +106,58 @@ import sequovendor.shared.generated.resources.notifications_sla_warnings
 import sequovendor.shared.generated.resources.notifications_sms
 import sequovendor.shared.generated.resources.notifications_unarchive
 import sequovendor.shared.generated.resources.order_view_detail
+
+@Composable
+internal fun NotificationSettingsContent(
+    preference: VendorNotificationPreference?,
+    preferenceSaved: Boolean,
+    preferenceLoading: Boolean,
+    preferenceSaving: Boolean,
+    preferenceFailure: ApiFailure?,
+    onPreferenceChange: (VendorNotificationPreference) -> Unit,
+    pushPermission: VendorPushPermission?,
+    pushConnected: Boolean,
+    pushSyncFailed: Boolean,
+    onRequestPushPermission: (() -> Unit)?,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cardShowsReadRetry = preference == null && preferenceFailure != null
+    val deviceNeedsRefresh = pushPermission == VendorPushPermission.GRANTED && !pushConnected
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = SequoDesign.ScreenGutter),
+        verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
+    ) {
+        if (preferenceSaved) item {
+            VendorConfirmedMessage(appText(Res.string.notifications_preference_saved))
+        }
+        item {
+            NotificationPreferenceCard(
+                preference = preference,
+                loading = preferenceLoading,
+                saving = preferenceSaving,
+                failure = preferenceFailure,
+                onRefresh = onRefresh,
+                onPreferenceChange = onPreferenceChange,
+            ) {
+                if (pushPermission != null) {
+                    DevicePushPermission(
+                        permission = pushPermission,
+                        connected = pushConnected,
+                        syncFailed = pushSyncFailed,
+                        onRequestPermission = onRequestPushPermission,
+                    )
+                }
+                if (!cardShowsReadRetry && (preferenceFailure != null || deviceNeedsRefresh)) {
+                    OutlinedButton(onClick = onRefresh, enabled = !preferenceLoading && !preferenceSaving) {
+                        Text(appText(Res.string.notifications_refresh))
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun NotificationsContent(
@@ -154,14 +215,17 @@ internal fun NotificationsContent(
 
         item {
             VendorCard {
-                Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    VendorToggleRow(appText(Res.string.notifications_show_archived), includeArchived, onIncludeArchivedChange)
-                    Button(onClick = onRefresh, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
-                        Text(appText(Res.string.notifications_refresh))
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            VendorToggleRow(appText(Res.string.notifications_show_archived), includeArchived, onIncludeArchivedChange)
+                        }
+                        VendorInboxIconButton(Icons.Filled.Refresh, appText(Res.string.notifications_refresh),
+                            onRefresh, enabled = !isLoading)
                     }
-                    if (isLoading) {
-                        VendorLoadingIndicator(appText(Res.string.notifications_loading))
-                    }
+                    if (isLoading) VendorLoadingIndicator(appText(Res.string.notifications_loading))
                 }
             }
         }
@@ -253,7 +317,16 @@ private fun LazyListScope.notificationSection(
 ) {
     if (notifications.isEmpty()) return
     item {
-        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold)
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
+                Text(notifications.size.toString(), Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    style = MaterialTheme.typography.labelMedium)
+            }
+        }
     }
     items(notifications, key = { it.id }) { notification ->
         NotificationCard(
@@ -385,49 +458,58 @@ private fun NotificationCard(
     onArchive: (VendorNotification) -> Unit,
     onUnarchive: (VendorNotification) -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val title = if (showNegotiation) {
+        appText(if (notification.eventType == VendorNotificationEventType.BARGAINING_PROPOSAL_CREATED)
+            Res.string.notifications_negotiation_proposal else Res.string.notifications_negotiation_update)
+    } else notification.title
+    val body = if (showNegotiation) appText(Res.string.notifications_negotiation_detail) else notification.body
+    val stateLabel = when {
+        notification.archived -> Res.string.notifications_status_archived
+        notification.unread -> Res.string.notifications_status_unread
+        else -> Res.string.notifications_status_read
+    }
+    val iconTone = when {
+        notification.eventType == VendorNotificationEventType.MERCHANT_SLA_WARNING -> VendorStatusTone.Attention
+        notification.eventType in DeliveryProblemEvents -> VendorStatusTone.Critical
+        notification.unread && !notification.archived -> VendorStatusTone.Active
+        else -> VendorStatusTone.Neutral
+    }
+
     VendorCard {
-        Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(notification.icon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    val title = if (showNegotiation) {
-                        appText(if (notification.eventType == VendorNotificationEventType.BARGAINING_PROPOSAL_CREATED)
-                            Res.string.notifications_negotiation_proposal else Res.string.notifications_negotiation_update)
-                    } else notification.title
-                    val body = if (showNegotiation) appText(Res.string.notifications_negotiation_detail) else notification.body
-                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top) {
+                VendorInboxItemIcon(notification.icon(), iconTone)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (notification.unread) FontWeight.Bold else FontWeight.SemiBold)
+                    Text(body, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically) {
+                        VendorStatusBadge(appText(stateLabel), if (notification.unread && !notification.archived)
+                            VendorStatusTone.Active else VendorStatusTone.Neutral)
+                        Text(readableVendorTime(notification.createdAt, timezone),
+                            style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    }
                 }
             }
-            val stateLabel = when {
-                notification.archived -> Res.string.notifications_status_archived
-                notification.unread -> Res.string.notifications_status_unread
-                else -> Res.string.notifications_status_read
-            }
-            Text("${appText(stateLabel)} · ${readableVendorTime(notification.createdAt, timezone)}",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (showOrderLink) {
-                Button(onClick = { onOpenOrder(notification) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(appText(Res.string.order_view_detail))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (showOrderLink) {
+                    Button(onClick = { onOpenOrder(notification) }) { Text(appText(Res.string.order_view_detail)) }
                 }
-            }
-            if (showNegotiation && onOpenNegotiation != null) {
-                Button(onClick = { onOpenNegotiation(notification) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(appText(Res.string.account_negotiation_open_thread))
+                if (showNegotiation && onOpenNegotiation != null) {
+                    Button(onClick = { onOpenNegotiation(notification) }) {
+                        Text(appText(Res.string.account_negotiation_open_thread))
+                    }
                 }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { onMarkRead(notification) }, enabled = notification.unread) {
                     Text(appText(Res.string.notifications_mark_read))
                 }
-                OutlinedButton(
-                    onClick = { if (notification.archived) onUnarchive(notification) else onArchive(notification) },
-                ) {
-                    Text(if (notification.archived) appText(Res.string.notifications_unarchive) else appText(Res.string.notifications_archive))
+                OutlinedButton(onClick = { if (notification.archived) onUnarchive(notification) else onArchive(notification) }) {
+                    Text(appText(if (notification.archived) Res.string.notifications_unarchive else Res.string.notifications_archive))
                 }
             }
         }

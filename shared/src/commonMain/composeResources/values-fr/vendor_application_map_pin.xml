@@ -1,0 +1,12 @@
+<resources>
+    <string name="vendor_application_map_pin_add">Ajouter un lien de repère</string>
+    <string name="vendor_application_map_pin_attached">Repère ajouté</string>
+    <string name="vendor_application_map_pin_view">Voir le repère sur la carte</string>
+    <string name="vendor_application_map_pin_remove">Retirer le repère</string>
+    <string name="vendor_application_map_pin_preview_failed">Impossible d’ouvrir la carte.</string>
+    <string name="vendor_application_map_pin_hint">Collez un lien vers le point de retrait depuis votre application de cartes.</string>
+    <string name="vendor_application_map_pin_link">Lien de la carte</string>
+    <string name="vendor_application_map_pin_attach">Ajouter ce repère</string>
+    <string name="vendor_application_map_pin_done">Terminé</string>
+    <string name="vendor_application_map_pin_invalid">Collez un lien complet de repère Apple Plans, Google Maps ou OpenStreetMap avec ses coordonnées.</string>
+</resources>

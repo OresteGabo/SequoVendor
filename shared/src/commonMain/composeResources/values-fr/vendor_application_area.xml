@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_application_area_step">Localisation</string>
+    <string name="vendor_application_area_estimate">~1 min</string>
+    <string name="vendor_application_area_title">Où se trouve votre boutique ?</string>
+    <string name="vendor_application_area_detail">Indiquez la ville et le quartier où les clients ou les livreurs retireront les commandes.</string>
+    <string name="vendor_application_area_manual">ou saisir manuellement</string>
+    <string name="vendor_application_area_city_hint">La ville où se trouve votre boutique.</string>
+    <string name="vendor_application_area_neighborhood_label">Quartier / Secteur</string>
+    <string name="vendor_application_area_neighborhood_hint">Le quartier ou le secteur précis de la boutique.</string>
+    <string name="vendor_application_area_clear_neighborhood">Effacer le quartier</string>
+    <string name="vendor_application_area_continue_pickup">Continuer vers les détails du retrait</string>
+</resources>

@@ -76,7 +76,9 @@
     <string name="vendor_application_intro">Sequo examine votre candidature avant de vous donner accès à la vente.</string>
     <string name="vendor_application_existing_action">Ma boutique a déjà été créée</string>
     <string name="vendor_application_existing_title">Accéder à une boutique existante</string>
-    <string name="vendor_application_existing_detail">Utilisez le compte associé à votre boutique. Si elle vient d’être associée, reconnectez-vous avec ce compte. Pour une candidature envoyée sur le site, demandez à Sequo de vérifier votre référence.</string>
+    <string name="vendor_application_existing_subtitle">Connectez votre compte vendeur</string>
+    <string name="vendor_application_existing_detail">Utilisez le compte associé à votre boutique. Si elle vient d’être associée, reconnectez-vous avec ce compte.</string>
+    <string name="vendor_application_existing_reference_help">Pour une candidature envoyée sur le site, demandez à Sequo de vérifier votre référence.</string>
     <string name="vendor_application_provisioned">Sequo a créé votre boutique. Actualisez vos accès pour continuer. Si nécessaire, reconnectez-vous avec le même compte.</string>
     <string name="vendor_application_back">Revenir à la candidature</string>
     <string name="vendor_application_refresh">Actualiser la candidature et les accès</string>
@@ -219,8 +221,8 @@
     <string name="nav_store_subtitle">Statut et horaires</string>
     <string name="nav_notifications">Alertes</string>
     <string name="nav_notifications_subtitle">Alertes commandes</string>
-    <string name="nav_account">Compte</string>
-    <string name="nav_account_subtitle">Compte et reglages</string>
+    <string name="nav_account">Réglages</string>
+    <string name="nav_account_subtitle">Compte vendeur et préférences</string>
     <string name="state_on">Oui</string>
     <string name="state_off">Non</string>
     <string name="orders_title">Commandes boutique</string>
@@ -755,7 +757,7 @@
     <string name="account_title">Compte marchand</string>
     <string name="account_detail">Profil, paiements, disponibilite et controles locaux.</string>
     <string name="account_profile">Profil</string>
-    <string name="account_provider">Fournisseur</string>
+    <string name="account_provider">Fournisseur du compte</string>
     <string name="account_user_id">Utilisateur</string>
     <string name="account_email">Email</string>
     <string name="account_status">Statut</string>
@@ -1203,7 +1205,9 @@
     <string name="vendor_application_step_area_detail">Indiquez la ville et le quartier où les commandes seront récupérées.</string>
     <string name="vendor_application_step_pickup_title">Accès au lieu de retrait</string>
     <string name="vendor_application_step_pickup_detail">Aidez à trouver le lieu de retrait. Vous pouvez aussi ajouter une épingle.</string>
-    <string name="vendor_application_step_review_detail">Vérifiez les informations qui seront transmises à Sequo.</string>
+    <string name="vendor_application_step_review_detail">Vérifiez les informations qui seront transmises à Sequo avant l’envoi.</string>
+    <string name="vendor_application_review_step">Vérification</string>
+    <string name="vendor_application_review_estimate">~1 min</string>
     <string name="vendor_application_step_position">Étape {current} sur {total}</string>
     <string name="vendor_application_finish_later">Terminer plus tard</string>
     <string name="vendor_application_resume">Reprendre la candidature</string>

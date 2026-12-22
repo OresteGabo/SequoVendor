@@ -1,0 +1,7 @@
+<resources>
+    <string name="vendor_drawer_daily_work">Tâches du jour</string>
+    <string name="vendor_drawer_shortcuts">Raccourcis</string>
+    <string name="vendor_drawer_sales_payouts">Ventes et versements</string>
+    <string name="vendor_drawer_store_controls">Gestion de la boutique</string>
+    <string name="vendor_drawer_open_close">Statut d’ouverture</string>
+</resources>

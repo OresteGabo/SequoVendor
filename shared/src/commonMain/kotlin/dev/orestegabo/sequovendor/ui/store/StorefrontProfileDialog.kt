@@ -19,7 +19,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -188,7 +192,11 @@ internal fun StorefrontProfileDialog(
                                 onClick = { state.preview = !state.preview },
                                 enabled = !state.busy,
                                 modifier = Modifier.align(Alignment.End),
-                            ) { Text(appText(if (state.preview) Res.string.storefront_edit else Res.string.storefront_preview)) }
+                            ) {
+                                Icon(if (state.preview) Icons.Outlined.Edit else Icons.Outlined.Visibility,
+                                    contentDescription = null, modifier = Modifier.padding(end = 7.dp).size(18.dp))
+                                Text(appText(if (state.preview) Res.string.storefront_edit else Res.string.storefront_preview))
+                            }
                         }
                         if (!canEdit || state.preview) {
                             val fields = if (canEdit) draft else profile.fields
@@ -261,10 +269,11 @@ private fun ProfileFieldsCard(fields: StorefrontFields, enabled: Boolean, change
             ProfileField(fields.name, Res.string.storefront_name, enabled) { change(fields.copy(name = it.take(160))) }
             ProfileField(fields.area, Res.string.storefront_area, enabled) { change(fields.copy(area = it.take(160))) }
             ProfileField(fields.description, Res.string.storefront_description, enabled, multiline = true) { change(fields.copy(description = it.take(1000))) }
-            HorizontalDivider()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
             Text(
                 appText(Res.string.storefront_public_contact),
-                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             ProfileField(fields.contactEmail, Res.string.storefront_email, enabled, KeyboardType.Email,
@@ -308,16 +317,24 @@ private fun StorefrontPreview(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StorefrontImage(client, StorefrontImageKind.Logo, profile.logoUrl,
                     change?.takeIf { it.kind == StorefrontImageKind.Logo }, Modifier.size(56.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(fields.name, style = MaterialTheme.typography.titleLarge)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(fields.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                     if (fields.area.isNotBlank()) {
                         Text(fields.area, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             if (fields.description.isNotBlank()) Text(fields.description, style = MaterialTheme.typography.bodyMedium)
-            if (fields.contactEmail.isNotBlank()) Text(fields.contactEmail, style = MaterialTheme.typography.bodyMedium)
-            if (fields.contactPhone.isNotBlank()) Text(fields.contactPhone, style = MaterialTheme.typography.bodyMedium)
+            if (fields.contactEmail.isNotBlank() || fields.contactPhone.isNotBlank()) {
+                Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(appText(Res.string.storefront_public_contact), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (fields.contactEmail.isNotBlank()) Text(fields.contactEmail, style = MaterialTheme.typography.bodyMedium)
+                        if (fields.contactPhone.isNotBlank()) Text(fields.contactPhone, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
         }
     }
 }
@@ -344,11 +361,13 @@ private fun StorefrontMediaCard(
             StorefrontImage(client, kind, url, pending,
                 if (kind == StorefrontImageKind.Logo) Modifier.size(80.dp) else Modifier.fillMaxWidth().aspectRatio(StorefrontCoverAspectRatio))
             if (pending == null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SequoOutlineButton(onClick = choose, enabled = canChoose) {
+                        Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.padding(end = 7.dp).size(18.dp))
                         Text(appText(if (url == null) Res.string.storefront_choose_photo else Res.string.storefront_replace_photo))
                     }
-                    if (url != null) TextButton(onClick = remove, enabled = canRemove) {
+                    if (url != null) TextButton(onClick = remove, enabled = canRemove,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                         Text(appText(Res.string.storefront_remove_photo))
                     }
                 }
@@ -384,7 +403,7 @@ private fun StorefrontImage(
             // Show the same neutral shop mark as an empty image slot.
         }
     }
-    Surface(modifier.clip(SequoDesign.ControlShape), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(modifier.clip(MaterialTheme.shapes.medium), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Box(contentAlignment = Alignment.Center) {
             val photo = bitmap
             if (photo != null) Image(photo, appText(kind.label()), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

@@ -1,0 +1,7 @@
+<resources>
+    <string name="vendor_drawer_daily_work">Daily work</string>
+    <string name="vendor_drawer_shortcuts">Shortcuts</string>
+    <string name="vendor_drawer_sales_payouts">Sales &amp; payouts</string>
+    <string name="vendor_drawer_store_controls">Store controls</string>
+    <string name="vendor_drawer_open_close">Open/close status</string>
+</resources>
