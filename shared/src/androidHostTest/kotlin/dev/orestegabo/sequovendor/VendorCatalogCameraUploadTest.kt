@@ -2,6 +2,7 @@ package dev.orestegabo.sequovendor
 
 import com.sun.net.httpserver.HttpServer
 import dev.orestegabo.sequovendor.core.catalog.CatalogApiClient
+import dev.orestegabo.sequovendor.core.catalog.CatalogCameraUploadTarget
 import dev.orestegabo.sequovendor.core.catalog.NetworkVendorCatalogRepository
 import dev.orestegabo.sequovendor.core.catalog.requiresNewCatalogCapture
 import dev.orestegabo.sequovendor.core.network.ApiFailureKind
@@ -179,6 +180,66 @@ class VendorCatalogCameraUploadTest {
             assertEquals(8L, resumed.value.revision)
             assertEquals(capturedAt.toString(), resumed.value.capturedAtLabel)
             assertEquals(listOf(HttpMethod.Post, HttpMethod.Get, HttpMethod.Post, HttpMethod.Get), requests)
+        }
+    }
+
+    @Test
+    fun supplementalCaptureConfirmsItsOwnGalleryEntryAfterDroppedResponse(): Unit = runBlocking {
+        val addedAt = Instant.parse("2026-11-09T12:00:00.123456789Z")
+        val cover = requireNotNull(original.imageUrl)
+        val imageId = "11111111-1111-4111-8111-111111111111"
+        val supplemental = "/api/catalog/products/product-a/gallery/$imageId/image"
+        val gallery = """{"productId":"product-a","revision":8,"coverId":"primary","images":[
+            {"id":"primary","source":"LiveCamera","moderationStatus":"Approved","publicUrl":"$cover",
+             "cover":true,"cameraVerified":true,"capturedAt":"${original.capturedAtLabel}"},
+            {"id":"catalog:$imageId","source":"LiveCamera","moderationStatus":"Approved","publicUrl":"$supplemental",
+             "cameraVerified":true,"capturedAt":"$addedAt"}
+        ]}"""
+        val products = """[{"id":"product-a","merchantId":"shop-a","name":"Mangue","revision":9,
+            "imageUrl":"$cover","cameraVerified":true,"capturedAtLabel":"${original.capturedAtLabel}",
+            "imageUrls":["$cover","$supplemental"]}]"""
+        val paths = mutableListOf<String>()
+        val uploadPath = "/api/merchant/catalog/products/product-a/gallery/photos/camera"
+        val galleryPath = "/api/merchant/catalog/products/product-a/gallery"
+        val productsPath = "/api/merchant/catalog/products"
+        val previewPath = "$galleryPath/$imageId/image"
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            paths += path
+            assertEquals("shop-a", request.url.parameters["merchantId"])
+            when (path) {
+                uploadPath -> {
+                    assertEquals(HttpMethod.Post, request.method)
+                    assertEquals(addedAt.toString(), request.url.parameters["capturedAt"])
+                    assertEquals("device-a", request.url.parameters["deviceId"])
+                    assertEquals("7", request.url.parameters["expectedRevision"])
+                    respond("{}", HttpStatusCode.BadGateway, jsonHeaders)
+                }
+                galleryPath -> respond(gallery, HttpStatusCode.OK, jsonHeaders)
+                productsPath -> respond(products, HttpStatusCode.OK, jsonHeaders)
+                previewPath -> respond(jpeg, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "image/jpeg"))
+                else -> error("Unexpected catalog request $path")
+            }
+        }
+        createSequoVendorHttpClient(baseUrl, engine = engine).use { http ->
+            val repository = NetworkVendorCatalogRepository(CatalogApiClient(baseUrl, http))
+            val saved = assertIs<ApiResult.Success<CatalogProduct>>(
+                repository.attachCameraPhoto(
+                    "shop-a", original, jpeg, "device-a", addedAt, 7, CatalogCameraUploadTarget.Gallery,
+                ),
+            ).value
+            assertEquals(cover, saved.imageUrl)
+            assertEquals(original.capturedAtLabel, saved.capturedAtLabel)
+            assertEquals(listOf(cover, supplemental), saved.imageUrls)
+            val photo = assertIs<ApiResult.Success<ByteArray>>(
+                repository.confirmedPhoto("shop-a", saved, supplemental),
+            ).value
+            assertContentEquals(jpeg, photo)
+            val unauthorized = assertIs<ApiResult.Failure>(
+                repository.confirmedPhoto("another-shop", saved, supplemental),
+            )
+            assertEquals(ApiFailureKind.PermissionDenied, unauthorized.error.kind)
+            assertEquals(listOf(uploadPath, galleryPath, productsPath, previewPath), paths)
         }
     }
 

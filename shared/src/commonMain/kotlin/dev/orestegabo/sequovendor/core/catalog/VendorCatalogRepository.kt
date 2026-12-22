@@ -360,9 +360,17 @@ class NetworkVendorCatalogRepository internal constructor(
         }
     }
 
-    internal suspend fun confirmedPhoto(merchantId: String, product: CatalogProduct): ApiResult<ByteArray> {
+    internal suspend fun confirmedPhoto(
+        merchantId: String,
+        product: CatalogProduct,
+        source: String? = product.imageUrl,
+    ): ApiResult<ByteArray> {
         if (!owns(merchantId, product)) return permissionDenied()
-        return catalogMediaApiCall { apiClient.confirmedPhoto(merchantId, product.id) }
+        val galleryId = source.managedGalleryPhotoId(product.id)
+        return catalogMediaApiCall {
+            if (galleryId == null) apiClient.confirmedPhoto(merchantId, product.id)
+            else apiClient.confirmedGalleryPhoto(merchantId, product.id, galleryId)
+        }
     }
 
     internal suspend fun attachCameraPhoto(
@@ -372,14 +380,21 @@ class NetworkVendorCatalogRepository internal constructor(
         deviceId: String,
         capturedAt: Instant,
         expectedRevision: Long?,
+        target: CatalogCameraUploadTarget = CatalogCameraUploadTarget.Cover,
         onReadback: () -> Unit = {},
     ): ApiResult<CatalogProduct> {
         if (!owns(merchantId, product)) return permissionDenied()
         if (jpeg.size !in 1..MaxCatalogCameraPhotoBytes) {
             return ApiResult.Failure(ApiFailure(ApiFailureKind.Unexpected, 413))
         }
+        val append = target == CatalogCameraUploadTarget.Gallery
+        if (append && expectedRevision == null) return galleryConflict()
         val upload = catalogMediaApiCall {
-            val saved = apiClient.uploadCameraPhoto(merchantId, product, jpeg, deviceId, capturedAt, expectedRevision)
+            val saved = if (append) {
+                apiClient.appendCameraPhoto(merchantId, product, jpeg, deviceId, capturedAt, requireNotNull(expectedRevision))
+            } else {
+                apiClient.uploadCameraPhoto(merchantId, product, jpeg, deviceId, capturedAt, expectedRevision)
+            }
             check(saved.merchantId == merchantId && saved.id == product.id)
             saved
         }
@@ -387,16 +402,31 @@ class NetworkVendorCatalogRepository internal constructor(
 
         // A dropped response can follow a committed upload. Confirm from scoped server state.
         onReadback()
+        val galleryConfirmation = if (append) {
+            when (val loaded = gallery(merchantId, product)) {
+                is ApiResult.Success -> loaded.value
+                is ApiResult.Failure -> return (upload as? ApiResult.Failure) ?: loaded
+            }
+        } else null
+        val source = galleryConfirmation?.confirmedCameraPhotoUrl(product.id, capturedAt)
         val readback = catalogMediaApiCall {
             apiClient.listMerchantProducts(merchantId).single { it.id == product.id }
         }
-        return when {
-            readback is ApiResult.Success && readback.value.confirmsCameraCapture(capturedAt) &&
-                (expectedRevision == null || readback.value.revision?.let { it >= expectedRevision } == true) -> readback
-            upload is ApiResult.Failure -> upload
-            readback is ApiResult.Failure -> readback
-            else -> ApiResult.Failure(ApiFailure(ApiFailureKind.Unexpected, 409, code = "camera_photo_conflict"))
+        if (readback is ApiResult.Success) {
+            val saved = readback.value
+            val minimumRevision = galleryConfirmation?.revision ?: expectedRevision
+            val revisionConfirmed = minimumRevision == null ||
+                saved.revision?.let { it >= minimumRevision } == true
+            val captureConfirmed = if (append) {
+                source != null && (source == saved.imageUrl || source in saved.imageUrls)
+            } else {
+                saved.confirmsCameraCapture(capturedAt)
+            }
+            if (revisionConfirmed && captureConfirmed) return readback
         }
+        if (upload is ApiResult.Failure) return upload
+        if (readback is ApiResult.Failure) return readback
+        return ApiResult.Failure(ApiFailure(ApiFailureKind.Unexpected, 409, code = "camera_photo_conflict"))
     }
 
     override suspend fun listProducts(merchantId: String): ApiResult<List<CatalogProduct>> {

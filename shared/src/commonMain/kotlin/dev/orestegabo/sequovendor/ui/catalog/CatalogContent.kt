@@ -98,6 +98,8 @@ import sequovendor.shared.generated.resources.catalog_wizard_apply_reference_cat
 import dev.orestegabo.sequovendor.core.catalog.CatalogProductGallery
 import dev.orestegabo.sequovendor.core.catalog.filterCatalogProducts
 import dev.orestegabo.sequovendor.core.catalog.visibleCatalogProducts
+import dev.orestegabo.sequovendor.core.catalog.CatalogCameraUploadTarget
+import dev.orestegabo.sequovendor.core.catalog.managedGalleryPhotoId
 import sequovendor.shared.generated.resources.catalog_remove_offer
 import sequovendor.shared.generated.resources.catalog_remove_offer_title
 import sequovendor.shared.generated.resources.catalog_remove_offer_detail
@@ -329,7 +331,7 @@ internal fun CatalogContent(
     loadEssentialProducts: suspend () -> List<CatalogProductReference> = { emptyList() },
     loadCategories: suspend () -> List<CatalogCategory> = { emptyList() },
     onSaveOptions: ((CatalogProduct, Long, List<CatalogFoodOptionGroup>) -> Unit)?,
-    onAttachPhoto: ((CatalogProduct, CatalogCameraResult.Captured) -> Unit)?,
+    onAttachPhoto: ((CatalogProduct, CatalogCameraResult.Captured, CatalogCameraUploadTarget) -> Unit)?,
     photoUpload: CatalogPhotoUpload? = null,
     loadConfirmedPhoto: (suspend (CatalogProduct) -> ByteArray?)? = null,
     saveInProgress: Boolean,
@@ -880,7 +882,8 @@ private fun ProductCard(
                     CatalogAddPhotoTile(onAddPhoto)
                 } else {
                     val hasManagedCover = product.syncState == CatalogProductSyncState.SERVER_SYNCED &&
-                        product.imageUrl == "/api/catalog/products/${product.id}/image"
+                        (product.imageUrl == "/api/catalog/products/${product.id}/image" ||
+                            product.imageUrl.managedGalleryPhotoId(product.id) != null)
                     CatalogThumbnail(
                         requestKey = listOf(product.id, product.imageUrl, product.capturedAtLabel, hasManagedCover),
                         modifier = Modifier.size(78.dp),
@@ -1032,7 +1035,7 @@ private fun ProductEditorCard(
     onSetProductActive: ((CatalogProduct, Boolean) -> Unit)?,
     onSetProductAvailability: ((CatalogProduct, Boolean) -> Unit)?,
     availabilityWriteResult: CatalogAvailabilityWriteResult?,
-    onAttachPhoto: ((CatalogProduct, CatalogCameraResult.Captured) -> Unit)?,
+    onAttachPhoto: ((CatalogProduct, CatalogCameraResult.Captured, CatalogCameraUploadTarget) -> Unit)?,
     photoUpload: CatalogPhotoUpload?,
     loadConfirmedPhoto: (suspend (CatalogProduct) -> ByteArray?)?,
     galleryActions: CatalogGalleryActions?,
@@ -1643,9 +1646,9 @@ private fun ProductEditorCard(
                         upload = photoUpload,
                         loadConfirmedPhoto = previewLoader,
                         onSubmit = onAttachPhoto?.let { upload ->
-                            { capture ->
+                            { capture, destination ->
                                 offerBeforePhotoChange = currentOffer
-                                upload(currentOffer, capture)
+                                upload(currentOffer, capture, destination)
                             }
                         },
                         onManageGallery = galleryActions?.let { { galleryMode = CatalogGalleryMode.Gallery } },

@@ -111,6 +111,7 @@ import dev.orestegabo.sequovendor.core.auth.rememberAuthSessionStore
 import dev.orestegabo.sequovendor.core.auth.rememberBiometricAuthenticator
 import dev.orestegabo.sequovendor.core.auth.rememberSecureTokenStorage
 import dev.orestegabo.sequovendor.core.catalog.CatalogApiClient
+import dev.orestegabo.sequovendor.core.catalog.CatalogCameraUploadTarget
 import dev.orestegabo.sequovendor.core.catalog.CatalogDraftState
 import dev.orestegabo.sequovendor.core.catalog.CatalogGalleryPreviewClient
 import dev.orestegabo.sequovendor.core.catalog.CatalogOptionsWriteResult
@@ -128,6 +129,7 @@ import dev.orestegabo.sequovendor.core.catalog.VendorCatalogDraftResult
 import dev.orestegabo.sequovendor.core.catalog.VendorCatalogDraftScope
 import dev.orestegabo.sequovendor.core.catalog.rememberVendorCatalogDraftStore
 import dev.orestegabo.sequovendor.core.catalog.requiresNewCatalogCapture
+import dev.orestegabo.sequovendor.core.catalog.managedGalleryPhotoId
 import dev.orestegabo.sequovendor.core.fulfillment.FakeMerchantFulfillmentRepository
 import dev.orestegabo.sequovendor.core.fulfillment.MerchantCancellationAction
 import dev.orestegabo.sequovendor.core.fulfillment.MerchantCancellationAttempt
@@ -1848,7 +1850,11 @@ internal fun SequoVendorShell(
 
     suspend fun loadGalleryImage(product: CatalogProduct, source: String): ByteArray? {
         if (!sameMerchantSession() || product.merchantId != activeSession.merchantId) return null
-        if (source == "/api/catalog/products/${product.id}/image") return loadConfirmedProductPhoto(product)
+        if (source == "/api/catalog/products/${product.id}/image" || source.managedGalleryPhotoId(product.id) != null) {
+            val repository = catalogRepository as? NetworkVendorCatalogRepository ?: return null
+            return (repository.confirmedPhoto(activeSession.merchantId, product, source) as? ApiResult.Success)
+                ?.value?.takeIf { sameMerchantSession() }
+        }
         val result = catalogMediaApiCall { galleryPreviewClient?.load(source) }
         return (result as? ApiResult.Success)?.value?.takeIf { sameMerchantSession() }
     }
@@ -1884,7 +1890,11 @@ internal fun SequoVendorShell(
         }
     }
 
-    fun attachProductPhoto(product: CatalogProduct, capture: CatalogCameraResult.Captured) {
+    fun attachProductPhoto(
+        product: CatalogProduct,
+        capture: CatalogCameraResult.Captured,
+        destination: CatalogCameraUploadTarget,
+    ) {
         val repository = catalogRepository as? NetworkVendorCatalogRepository ?: return
         if (catalogSaveInProgress || !sameMerchantSession()) return
         val merchantId = activeSession.merchantId
@@ -1894,7 +1904,7 @@ internal fun SequoVendorShell(
             photoExpectedRevision = product.revision
         }
         val expectedRevision = photoExpectedRevision
-        val uploading = CatalogPhotoUpload(product.id, uploading = true, attemptedCaptureAt = capturedAt)
+        val uploading = CatalogPhotoUpload(product.id, uploading = true, attemptedCaptureAt = capturedAt, target = destination)
         photoUpload = uploading
         catalogSaveInProgress = true
         scope.launch {
@@ -1902,7 +1912,7 @@ internal fun SequoVendorShell(
             try {
                 catalogRequests.withLock {
                     if (!sameMerchantSession()) return@launch
-                    val result = repository.attachCameraPhoto(merchantId, product, capture.jpeg, deviceId, capturedAt, expectedRevision) {
+                    val result = repository.attachCameraPhoto(merchantId, product, capture.jpeg, deviceId, capturedAt, expectedRevision, destination) {
                         if (sameMerchantSession()) photoUpload = uploading.copy(confirming = true)
                     }
                     if (!sameMerchantSession()) return@launch
@@ -1923,7 +1933,7 @@ internal fun SequoVendorShell(
                                 failure = result.error,
                                 requiresNewCapture = result.error.requiresNewCatalogCapture(),
                             )
-                            refreshAfterConflict = result.error.code == "camera_photo_conflict"
+                            refreshAfterConflict = result.error.code in setOf("camera_photo_conflict", "catalog_gallery_stale")
                         }
                     }
                 }

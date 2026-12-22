@@ -67,6 +67,12 @@ import sequovendor.shared.generated.resources.catalog_camera_settings_unavailabl
 import sequovendor.shared.generated.resources.catalog_camera_too_large
 import sequovendor.shared.generated.resources.catalog_camera_unavailable
 import sequovendor.shared.generated.resources.catalog_capture_photo
+import dev.orestegabo.sequovendor.core.catalog.CatalogCameraUploadTarget
+import sequovendor.shared.generated.resources.catalog_add_gallery_photo
+import sequovendor.shared.generated.resources.catalog_photo_add_to_gallery
+import sequovendor.shared.generated.resources.catalog_photo_added_to_gallery
+import sequovendor.shared.generated.resources.catalog_gallery_photo_limit
+import sequovendor.shared.generated.resources.catalog_gallery_stale
 import sequovendor.shared.generated.resources.catalog_editor_photo_status
 import sequovendor.shared.generated.resources.catalog_generic_photo
 import sequovendor.shared.generated.resources.catalog_gallery_manage
@@ -99,6 +105,7 @@ internal data class CatalogPhotoUpload(
     val confirming: Boolean = false,
     val attemptedCaptureAt: Instant? = null,
     val confirmedRevision: Long? = null,
+    val target: CatalogCameraUploadTarget = CatalogCameraUploadTarget.Cover,
 )
 
 internal fun CatalogCameraResult.notice(): StringResource? = when (this) {
@@ -118,7 +125,7 @@ internal fun CatalogPhotoPanel(
     isSaving: Boolean,
     upload: CatalogPhotoUpload?,
     loadConfirmedPhoto: (suspend (CatalogProduct) -> ByteArray?)?,
-    onSubmit: ((CatalogCameraResult.Captured) -> Unit)?,
+    onSubmit: ((CatalogCameraResult.Captured, CatalogCameraUploadTarget) -> Unit)?,
     onManageGallery: (() -> Unit)? = null,
     onChooseApprovedReference: (() -> Unit)? = null,
 ) {
@@ -126,6 +133,8 @@ internal fun CatalogPhotoPanel(
     val isUploading = uploadForOffer?.uploading == true
     val canChangePhoto = onSubmit != null && !isSaving && !isUploading
     val isGeneric = product.kind == CatalogProductKind.GenericSealedItem
+    val hasCover = !product.imageUrl.isNullOrBlank()
+    var captureTarget by remember(product.id) { mutableStateOf(CatalogCameraUploadTarget.Cover) }
     var pending by remember(product.id) { mutableStateOf<CatalogCameraResult.Captured?>(null) }
     var captureNotice by remember(product.id) { mutableStateOf<StringResource?>(null) }
     var settingsUnavailable by remember(product.id) { mutableStateOf(false) }
@@ -215,18 +224,30 @@ internal fun CatalogPhotoPanel(
         }
 
         if (failedUpload != null) PhotoUploadFailure(failedUpload)
+        if (submittedCapture == null && completedCaptureAt != null && uploadForOffer.target == CatalogCameraUploadTarget.Gallery) {
+            Text(
+                appText(Res.string.catalog_photo_added_to_gallery),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         if (submittedCapture != null) {
             val preview = rememberPhotoPreview(submittedCapture) { submittedCapture.jpeg }
             PhotoPreview(Res.string.catalog_photo_pending_preview, preview)
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (failedUpload?.requiresNewCapture != true && onSubmit != null) {
                     SequoActionButton(
-                        onClick = { onSubmit(submittedCapture) },
+                        onClick = { onSubmit(submittedCapture, captureTarget) },
                         enabled = canChangePhoto && preview is PhotoPreviewState.Ready,
                         modifier = Modifier.weight(1f).widthIn(min = 128.dp),
                     ) {
                         Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
-                        Text(appText(if (failedUpload == null) Res.string.catalog_photo_upload else Res.string.catalog_photo_retry_upload))
+                        Text(appText(when {
+                            failedUpload != null -> Res.string.catalog_photo_retry_upload
+                            captureTarget == CatalogCameraUploadTarget.Gallery -> Res.string.catalog_photo_add_to_gallery
+                            else -> Res.string.catalog_photo_upload
+                        }))
                     }
                 }
                 SequoOutlineButton(
@@ -250,12 +271,16 @@ internal fun CatalogPhotoPanel(
         } else {
             if (onSubmit != null) {
                 SequoOutlineButton(
-                    onClick = { captureNotice = null; openCamera() },
+                    onClick = {
+                        captureNotice = null
+                        captureTarget = if (hasCover) CatalogCameraUploadTarget.Gallery else CatalogCameraUploadTarget.Cover
+                        openCamera()
+                    },
                     enabled = canChangePhoto,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
-                    Text(appText(Res.string.catalog_capture_photo))
+                    Text(appText(if (hasCover) Res.string.catalog_add_gallery_photo else Res.string.catalog_capture_photo))
                 }
             }
             if (isGeneric && onChooseApprovedReference != null) {
@@ -289,6 +314,8 @@ private fun PhotoUploadFailure(upload: CatalogPhotoUpload) {
         "camera_capture_stale" -> Res.string.catalog_photo_recapture_required
         "capture_time_in_future" -> Res.string.catalog_photo_time_invalid
         "camera_photo_conflict" -> Res.string.catalog_photo_conflict
+        "catalog_gallery_stale" -> Res.string.catalog_gallery_stale
+        "catalog_gallery_photo_limit" -> Res.string.catalog_gallery_photo_limit
         "camera_storage_unavailable" -> Res.string.catalog_photo_storage_unavailable
         "media_too_large" -> Res.string.catalog_camera_too_large
         else -> when {

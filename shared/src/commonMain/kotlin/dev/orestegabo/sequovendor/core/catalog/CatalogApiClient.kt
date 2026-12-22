@@ -115,6 +115,25 @@ class CatalogApiClient(
         deviceId: String,
         capturedAt: Instant,
         expectedRevision: Long? = product.revision,
+    ): CatalogProduct = sendCameraPhoto(merchantId, product, jpeg, deviceId, capturedAt, expectedRevision, gallery = false)
+
+    internal suspend fun appendCameraPhoto(
+        merchantId: String,
+        product: CatalogProduct,
+        jpeg: ByteArray,
+        deviceId: String,
+        capturedAt: Instant,
+        expectedRevision: Long,
+    ): CatalogProduct = sendCameraPhoto(merchantId, product, jpeg, deviceId, capturedAt, expectedRevision, gallery = true)
+
+    private suspend fun sendCameraPhoto(
+        merchantId: String,
+        product: CatalogProduct,
+        jpeg: ByteArray,
+        deviceId: String,
+        capturedAt: Instant,
+        expectedRevision: Long?,
+        gallery: Boolean,
     ): CatalogProduct {
         require(jpeg.size in 1..MaxCatalogCameraPhotoBytes)
         val multipart = MultiPartFormDataContent(formData {
@@ -123,7 +142,8 @@ class CatalogApiClient(
                 append(HttpHeaders.ContentDisposition, "filename=\"camera.jpg\"")
             })
         })
-        return httpClient.post(NetworkConfig.apiUrl("merchant/catalog/products/${product.id}/photos/camera", baseUrl)) {
+        val route = if (gallery) "gallery/photos/camera" else "photos/camera"
+        return httpClient.post(NetworkConfig.apiUrl("merchant/catalog/products/${product.id}/$route", baseUrl)) {
             parameter("merchantId", merchantId)
             parameter("deviceId", deviceId)
             parameter("capturedAt", capturedAt.toString())
@@ -135,7 +155,13 @@ class CatalogApiClient(
     }
 
     suspend fun confirmedPhoto(merchantId: String, productId: String): ByteArray =
-        httpClient.prepareGet(NetworkConfig.apiUrl("merchant/catalog/products/$productId/image", baseUrl)) {
+        loadCameraPhoto(merchantId, "merchant/catalog/products/$productId/image")
+
+    internal suspend fun confirmedGalleryPhoto(merchantId: String, productId: String, imageId: String): ByteArray =
+        loadCameraPhoto(merchantId, "merchant/catalog/products/$productId/gallery/$imageId/image")
+
+    private suspend fun loadCameraPhoto(merchantId: String, path: String): ByteArray =
+        httpClient.prepareGet(NetworkConfig.apiUrl(path, baseUrl)) {
             parameter("merchantId", merchantId)
             accept(ContentType.Image.JPEG)
         }.execute { response ->

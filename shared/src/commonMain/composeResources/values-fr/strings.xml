@@ -838,6 +838,10 @@
     <string name="catalog_add">Ajouter un produit</string>
     <string name="catalog_save_unconfirmed">Le serveur n’a pas confirmé l’enregistrement. Réessayez ici ou actualisez le catalogue pour vérifier son état.</string>
     <string name="catalog_standard_product">Produit standard scellé</string>
+    <string name="catalog_add_gallery_photo">Ajouter une autre photo</string>
+    <string name="catalog_photo_add_to_gallery">Ajouter à la galerie</string>
+    <string name="catalog_photo_added_to_gallery">Photo ajoutée à la galerie.</string>
+    <string name="catalog_gallery_photo_limit">La galerie est pleine. Retirez une photo avant d’en ajouter une autre.</string>
     <string name="catalog_capture_photo">Prendre une photo</string>
     <string name="catalog_generic_photo">Choisir une image approuvée</string>
     <string name="catalog_gallery_manage">Gérer la galerie</string>

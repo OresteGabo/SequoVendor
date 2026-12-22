@@ -838,6 +838,10 @@
     <string name="catalog_add">Add product</string>
     <string name="catalog_save_unconfirmed">The server did not confirm the save. Retry here or refresh the catalog to check its status.</string>
     <string name="catalog_standard_product">Standard sealed product</string>
+    <string name="catalog_add_gallery_photo">Add another photo</string>
+    <string name="catalog_photo_add_to_gallery">Add to gallery</string>
+    <string name="catalog_photo_added_to_gallery">Photo added to the gallery.</string>
+    <string name="catalog_gallery_photo_limit">The gallery is full. Remove a photo before adding another.</string>
     <string name="catalog_capture_photo">Take camera photo</string>
     <string name="catalog_generic_photo">Choose an approved image</string>
     <string name="catalog_gallery_manage">Manage gallery</string>
