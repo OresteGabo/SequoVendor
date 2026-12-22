@@ -1691,7 +1691,9 @@ internal fun SequoVendorShell(
                     when (result) {
                         is ApiResult.Success -> {
                             result.value.cleanupFailure?.let { catalogDraftReadFailure = it }
-                            if (result.value.state == CatalogDraftState.SERVER_SYNCED) {
+                            if (result.value.state == CatalogDraftState.SERVER_SYNCED ||
+                                result.value.state == CatalogDraftState.ARCHIVED
+                            ) {
                                 val saved = result.value.product
                                 val updated = catalogSnapshot.products.filterNot { it.id == saved.id } + saved
                                 catalogSnapshot = catalogSnapshot.copy(products = updated)
@@ -1712,6 +1714,10 @@ internal fun SequoVendorShell(
 
     fun saveProductDraft(product: CatalogProduct) = changeCatalogProduct {
         catalogRepository.saveDraftLocally(activeSession.merchantId, product)
+    }
+
+    fun archiveCatalogProduct(product: CatalogProduct) = changeCatalogProduct {
+        catalogRepository.archiveProduct(activeSession.merchantId, product)
     }
 
     fun retryProductCreate(product: CatalogProduct) = changeCatalogProduct {
@@ -3214,7 +3220,7 @@ internal fun SequoVendorShell(
                             detailHandoff = detailHandoff,
                         )
                         VendorSection.Catalog -> CatalogContent(
-                            products = catalogSnapshot.products,
+                            catalogProducts = catalogSnapshot.products,
                             isLoading = catalogLoading,
                             readFailure = catalogSnapshot.readFailure,
                             draftReadFailure = catalogDraftReadFailure,
@@ -3223,6 +3229,7 @@ internal fun SequoVendorShell(
                             onSaveProduct = ::saveProduct,
                             onSaveDraft = ::saveProductDraft,
                             onDiscardDraft = ::discardProductDraft,
+                            onArchiveProduct = ::archiveCatalogProduct,
                             onRetryCreate = ::retryProductCreate,
                             loadCategories = { catalogRepository.categories() },
                             loadProductSuggestions = { query -> catalogRepository.productSuggestions(query) },

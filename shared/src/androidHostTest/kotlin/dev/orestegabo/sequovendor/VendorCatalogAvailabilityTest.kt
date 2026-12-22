@@ -1,7 +1,10 @@
 package dev.orestegabo.sequovendor
 
 import dev.orestegabo.sequovendor.core.catalog.CatalogApiClient
+import dev.orestegabo.sequovendor.core.catalog.CatalogDraftState
 import dev.orestegabo.sequovendor.core.catalog.NetworkVendorCatalogRepository
+import dev.orestegabo.sequovendor.core.catalog.VendorCatalogDraftResult
+import dev.orestegabo.sequovendor.core.catalog.visibleCatalogProducts
 import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.core.network.ApiResult
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
@@ -96,6 +99,59 @@ class VendorCatalogAvailabilityTest {
             val stale = assertIs<ApiResult.Failure>(repository.setProductActive("shop-a", loaded, false))
             assertEquals(409, stale.error.statusCode)
             assertIs<ApiResult.Failure>(repository.setProductAvailability("shop-a", loaded, true))
+        }
+    }
+
+    @Test
+    fun removalSendsOnlyArchiveAndRevisionAndConfirmsAnInterruptedRequestByReadback(): Unit = runBlocking {
+        val requests = mutableListOf<HttpMethod>()
+        val engine = MockEngine { request ->
+            assertEquals("shop-a", request.url.parameters["merchantId"])
+            requests += request.method
+            when (request.method) {
+                HttpMethod.Patch -> {
+                    assertEquals("/api/merchant/catalog/products/shoes", request.url.encodedPath)
+                    val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                    assertEquals(setOf("status", "expectedRevision"), body.keys)
+                    assertEquals("ARCHIVED", body.getValue("status").jsonPrimitive.content)
+                    assertEquals(7L, body.getValue("expectedRevision").jsonPrimitive.long)
+                    respond("{}", HttpStatusCode.BadGateway, headers)
+                }
+                HttpMethod.Get -> respond("[${record("ARCHIVED", 8)}]", HttpStatusCode.OK, headers)
+                else -> error("Unexpected catalog route")
+            }
+        }
+        createSequoVendorHttpClient(origin, engine = engine).use { http ->
+            val repository = NetworkVendorCatalogRepository(CatalogApiClient(origin, http))
+            repository.saveDraftLocally("shop-a", offer)
+            repository.saveDraftLocally("shop-a", CatalogProduct("", "Another draft"))
+
+            val forbidden = assertIs<ApiResult.Failure>(repository.archiveProduct("shop-b", offer))
+            assertEquals(ApiFailureKind.PermissionDenied, forbidden.error.kind)
+            assertTrue(requests.isEmpty())
+
+            val result = assertIs<ApiResult.Success<VendorCatalogDraftResult>>(repository.archiveProduct("shop-a", offer)).value
+            assertEquals(CatalogDraftState.ARCHIVED, result.state)
+            assertEquals(CatalogProductStatus.ARCHIVED, result.product.status)
+            assertEquals(listOf(HttpMethod.Patch, HttpMethod.Get), requests)
+            assertEquals(listOf("Another draft"), repository.localDrafts("shop-a").map { it.name })
+        }
+    }
+
+    @Test
+    fun staleRemovalLeavesTheOfferAndItsDraftAvailable(): Unit = runBlocking {
+        val engine = MockEngine { request ->
+            assertEquals(HttpMethod.Patch, request.method)
+            respond("""{"code":"catalog_product_stale"}""", HttpStatusCode.Conflict, headers)
+        }
+        createSequoVendorHttpClient(origin, engine = engine).use { http ->
+            val repository = NetworkVendorCatalogRepository(CatalogApiClient(origin, http))
+            val draft = assertIs<ApiResult.Success<VendorCatalogDraftResult>>(repository.saveDraftLocally("shop-a", offer)).value.product
+            val result = assertIs<ApiResult.Failure>(repository.archiveProduct("shop-a", offer))
+            assertEquals(409, result.error.statusCode)
+            assertEquals(listOf(draft), repository.localDrafts("shop-a"))
+            assertEquals(listOf(offer, draft), listOf(offer, draft).visibleCatalogProducts())
+            assertEquals(emptyList(), listOf(offer.copy(status = CatalogProductStatus.ARCHIVED), draft).visibleCatalogProducts())
         }
     }
 

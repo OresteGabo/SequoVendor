@@ -198,19 +198,34 @@ private fun encodeCatalogCapture(file: File, capturedAt: Instant): CatalogCamera
             decodeLegacyCapture(file) ?: return CatalogCameraResult.ReadFailed
         }
         try {
+            val sourceEdge = maxOf(bitmap.width, bitmap.height)
             ByteArrayOutputStream().use { output ->
-                for (quality in intArrayOf(90, 77, 62)) {
-                    output.reset()
-                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)) return CatalogCameraResult.ReadFailed
-                    if (output.size() in 1..CatalogCameraMaxJpegBytes) {
-                        return CatalogCameraResult.Captured(output.toByteArray(), capturedAt)
-                    }
-                }
+                val jpeg = compactCatalogCameraJpeg(
+                    sourceEdge = sourceEdge,
+                    render = { edge ->
+                        if (edge == sourceEdge) bitmap else {
+                            val ratio = edge.toDouble() / sourceEdge
+                            Bitmap.createScaledBitmap(
+                                bitmap,
+                                (bitmap.width * ratio).roundToInt().coerceAtLeast(1),
+                                (bitmap.height * ratio).roundToInt().coerceAtLeast(1),
+                                true,
+                            )
+                        }
+                    },
+                    release = { frame -> if (frame !== bitmap) frame.recycle() },
+                    encode = { frame, quality ->
+                        output.reset()
+                        if (!frame.compress(Bitmap.CompressFormat.JPEG, quality, output)) return CatalogCameraResult.ReadFailed
+                        output
+                    },
+                    sizeInBytes = { it.size().toLong() },
+                ) ?: return CatalogCameraResult.TooLarge
+                CatalogCameraResult.Captured(jpeg.toByteArray(), capturedAt)
             }
         } finally {
             bitmap.recycle()
         }
-        CatalogCameraResult.TooLarge
     } catch (_: IOException) {
         CatalogCameraResult.ReadFailed
     } catch (_: IllegalArgumentException) {

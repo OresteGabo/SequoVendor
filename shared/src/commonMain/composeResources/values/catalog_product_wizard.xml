@@ -33,8 +33,5 @@
     <string name="catalog_wizard_photo_next">Save the offer first, then take a photo to make this item available for sale.</string>
     <string name="catalog_wizard_save_for_photo">Save and add photo</string>
     <string name="catalog_wizard_sealed_help">Use this for eligible factory-sealed or prepackaged items.</string>
-    <string name="catalog_wizard_grocery">Groceries</string>
-    <string name="catalog_wizard_food">Prepared food</string>
-    <string name="catalog_wizard_fashion">Fashion</string>
     <string name="catalog_wizard_hide_keyboard">Hide keyboard</string>
 </resources>

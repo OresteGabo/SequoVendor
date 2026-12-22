@@ -9,6 +9,9 @@ import dev.orestegabo.sequovendor.core.network.ApiFailure
 import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.core.network.ApiResult
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
+import dev.orestegabo.sequovendor.feature.settings.AppLanguage
+import dev.orestegabo.sequovendor.feature.settings.catalogCategoryLabel
+import dev.orestegabo.sequovendor.feature.settings.catalogCategorySummary
 import dev.orestegabo.sequovendor.model.CatalogFoodOption
 import dev.orestegabo.sequovendor.model.CatalogFoodOptionGroup
 import dev.orestegabo.sequovendor.model.CatalogProduct
@@ -48,6 +51,31 @@ class VendorCatalogListTest {
         assertEquals(listOf(draft), filterCatalogProducts(products, "", null, CatalogListFilter.Drafts))
         assertEquals(listOf(draft), filterCatalogProducts(products, "", null, CatalogListFilter.MissingPhoto))
         assertTrue(filterCatalogProducts(products, "mangue", "produce", CatalogListFilter.All).isEmpty())
+    }
+
+    @Test
+    fun localizedCategorySearchUsesTheSavedCategoryCodeForFiltering() {
+        val laptop = mango.copy(id = "laptop", name = "MacBook", category = "electronics", subcategory = "Laptop")
+        val products = listOf(mango, laptop)
+
+        listOf("electronique ordinateurs portables", "electronics laptop").forEach { query ->
+            val matches = filterCatalogProducts(products, query, "electronics", CatalogListFilter.All) {
+                catalogCategorySummary(it.category, it.subcategory, AppLanguage.French)
+            }
+            assertEquals(listOf(laptop), matches)
+        }
+    }
+
+    @Test
+    fun categoryLabelsFollowAppLanguageAndKeepUnrecognizedCatalogText() {
+        assertEquals("Épicerie · Boissons", catalogCategorySummary("grocery", "Beverages", AppLanguage.French))
+        assertEquals("Grocery · Beverages", catalogCategorySummary("grocery", "Beverages", AppLanguage.English))
+        assertEquals("Mode · Vêtements", catalogCategorySummary("fashion", "Clothes", AppLanguage.French))
+        assertEquals("Masques du Togo", catalogCategoryLabel("woodwork", AppLanguage.French, "Masques du Togo"))
+        assertEquals("Mode · wax cousu main", catalogCategorySummary("fashion", "wax cousu main", AppLanguage.French))
+        assertEquals("Mode · Laptop", catalogCategorySummary("fashion", "Laptop", AppLanguage.French))
+        assertEquals("Chaussures", catalogCategorySummary("footwear", "Shoes", AppLanguage.French))
+        assertEquals("Accessoires", catalogCategoryLabel("accessories", AppLanguage.French))
     }
 
     @Test

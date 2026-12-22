@@ -66,6 +66,11 @@ internal class VendorCatalogDrafts(
         if (remaining.size != entries.size) persist(remaining)
     }
 
+    suspend fun removeForOffer(merchantId: String, productId: String): ApiResult<Unit> = localOperation {
+        val remaining = entries.filterNot { it.product.merchantId == merchantId && it.product.draftTargetId == productId }
+        if (remaining.size != entries.size) persist(remaining)
+    }
+
     suspend fun removeConfirmedPatches(merchantId: String, products: List<CatalogProduct>): ApiResult<Unit> = localOperation {
         val confirmed = products.associateBy { it.id }
         val remaining = entries.filterNot { entry ->

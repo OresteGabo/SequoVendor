@@ -41,7 +41,11 @@ import dev.orestegabo.sequovendor.core.catalog.knownSubtype
 import dev.orestegabo.sequovendor.core.catalog.parseCatalogDraftVariantInput
 import dev.orestegabo.sequovendor.core.network.ApiFailure
 import dev.orestegabo.sequovendor.core.network.defaultNetworkJson
+import dev.orestegabo.sequovendor.feature.settings.LocalAppLanguage
 import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.feature.settings.catalogCategoryLabel
+import dev.orestegabo.sequovendor.feature.settings.catalogCategorySummary
+import dev.orestegabo.sequovendor.feature.settings.catalogSubcategoryLabel
 import dev.orestegabo.sequovendor.model.CatalogCategory
 import dev.orestegabo.sequovendor.model.CatalogDraftStep
 import dev.orestegabo.sequovendor.model.CatalogProduct
@@ -302,12 +306,8 @@ internal fun NewProductEditor(
         onSave(offer())
     }
 
-    val knownCategoryLabels = mapOf(
-        "grocery" to appText(Res.string.catalog_wizard_grocery),
-        "food" to appText(Res.string.catalog_wizard_food),
-        "fashion" to appText(Res.string.catalog_wizard_fashion),
-    )
-    fun label(key: String) = knownCategoryLabels[key] ?: categoryLabels[key]?.takeIf(String::isNotBlank) ?: key
+    val language = LocalAppLanguage.current
+    fun label(key: String) = catalogCategoryLabel(key, language, categoryLabels[key])
     if (showCategories && form.reference == null) {
         CatalogCategoryPicker(loadCategories, form.category, onDismiss = { showCategories = false }) { category ->
             form = form.copy(category = category, subtype = form.subtype.takeIf { category == form.category }.orEmpty())
@@ -375,8 +375,7 @@ internal fun NewProductEditor(
                             Text(appText(Res.string.catalog_essentials_choose))
                         }
                     }
-                    val categoryLine = listOf(label(form.category), displayProductSubtype(form.subtype))
-                        .filter(String::isNotBlank).joinToString(" · ")
+                    val categoryLine = catalogCategorySummary(form.category, form.subtype, language, categoryLabels[form.category])
                     if (reference == null) {
                         SequoOutlineButton(onClick = { focus.clearFocus(); showCategories = true }, Modifier.fillMaxWidth(), enabled = !isSaving) {
                             Text(categoryLine.ifEmpty { appText(Res.string.catalog_category_choose) })
@@ -535,11 +534,12 @@ private fun ProductTypePicker(form: ProductForm, enabled: Boolean, onSelect: (St
     var custom by rememberSaveable(form.category) {
         mutableStateOf(form.subtype.isNotBlank() && form.subtype !in presets)
     }
+    val language = LocalAppLanguage.current
     Text(appText(Res.string.catalog_wizard_product_type), style = MaterialTheme.typography.titleSmall)
     if (presets.isNotEmpty()) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             presets.forEach { preset ->
-                VendorChip(displayProductSubtype(preset), form.subtype == preset && !custom, {
+                VendorChip(catalogSubcategoryLabel(form.category, preset, language), form.subtype == preset && !custom, {
                     if (enabled) {
                         custom = false
                         onSelect(if (form.subtype == preset) "" else preset)
@@ -557,14 +557,6 @@ private fun ProductTypePicker(form: ProductForm, enabled: Boolean, onSelect: (St
     if (presets.isEmpty() || custom) {
         CatalogEditorInput(form.subtype, onSelect, Res.string.catalog_editor_subcategory, enabled = enabled)
     }
-}
-
-@Composable
-private fun displayProductSubtype(subtype: String): String = when (subtype.lowercase()) {
-    "beverages", "boissons" -> appText(Res.string.catalog_wizard_beverages)
-    "clothing", "vêtements" -> appText(Res.string.catalog_wizard_clothing)
-    "shoes", "chaussures" -> appText(Res.string.catalog_wizard_shoes)
-    else -> subtype
 }
 
 @Composable

@@ -33,8 +33,5 @@
     <string name="catalog_wizard_photo_next">Enregistrez l’offre, puis prenez une photo pour mettre cet article en vente.</string>
     <string name="catalog_wizard_save_for_photo">Enregistrer et ajouter une photo</string>
     <string name="catalog_wizard_sealed_help">Utilisez cette option pour les articles éligibles scellés ou préemballés.</string>
-    <string name="catalog_wizard_grocery">Épicerie</string>
-    <string name="catalog_wizard_food">Plats préparés</string>
-    <string name="catalog_wizard_fashion">Mode</string>
     <string name="catalog_wizard_hide_keyboard">Masquer le clavier</string>
 </resources>

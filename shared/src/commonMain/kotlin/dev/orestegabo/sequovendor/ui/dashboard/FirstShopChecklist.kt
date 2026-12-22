@@ -51,7 +51,9 @@ import dev.orestegabo.sequovendor.core.catalog.FirstShopPublicStorefront
 import dev.orestegabo.sequovendor.core.catalog.FirstShopReadiness
 import dev.orestegabo.sequovendor.core.catalog.FirstShopReadinessProduct
 import dev.orestegabo.sequovendor.core.network.ApiFailure
+import dev.orestegabo.sequovendor.feature.settings.LocalAppLanguage
 import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.feature.settings.catalogCategorySummary
 import dev.orestegabo.sequovendor.model.CatalogProduct
 import dev.orestegabo.sequovendor.model.formatCfa
 import dev.orestegabo.sequovendor.ui.catalog.PhotoPreviewState
@@ -319,10 +321,10 @@ private fun PublicProductDetails(
         Text(product.name, style = MaterialTheme.typography.headlineSmall)
         Text(product.priceCfa?.formatCfa() ?: appText(Res.string.first_shop_price_required),
             style = MaterialTheme.typography.titleLarge)
-        product.category?.let { category ->
-            KeyValueRow(appText(Res.string.catalog_editor_category), categoryLabel(category))
+        val category = catalogCategorySummary(product.category, product.subcategory, LocalAppLanguage.current)
+        if (category.isNotEmpty()) {
+            KeyValueRow(appText(Res.string.catalog_category_label), category)
         }
-        product.subcategory?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         product.detail?.let { Text(it) }
         product.optionHint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (product.cameraVerified) {
@@ -376,15 +378,4 @@ private fun shopStatus(status: String?, canAcceptOrders: Boolean): StringResourc
     "MERCHANT_INACTIVE" -> Res.string.store_state_inactive
     "NOT_CONFIGURED" -> if (canAcceptOrders) Res.string.store_state_open else Res.string.store_state_setup
     else -> if (canAcceptOrders) Res.string.store_state_open else Res.string.store_state_unavailable
-}
-
-@Composable
-private fun categoryLabel(category: String): String = when (category) {
-    "food" -> appText(Res.string.first_shop_category_food)
-    "grocery" -> appText(Res.string.first_shop_category_grocery)
-    "fashion" -> appText(Res.string.first_shop_category_fashion)
-    "electronics" -> appText(Res.string.first_shop_category_electronics)
-    "pharmacy" -> appText(Res.string.first_shop_category_pharmacy)
-    "home" -> appText(Res.string.first_shop_category_home)
-    else -> category
 }

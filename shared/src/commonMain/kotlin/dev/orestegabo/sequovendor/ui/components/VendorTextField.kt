@@ -25,6 +25,7 @@ internal fun VendorTextField(
     minLines: Int = 1,
     leadingIcon: @Composable (() -> Unit)? = null,
     shape: Shape = MaterialTheme.shapes.medium,
+    trailingIcon: @Composable (() -> Unit)? = null,
 ) {
     OutlinedTextField(
         value = value,
@@ -41,6 +42,7 @@ internal fun VendorTextField(
         minLines = minLines,
         shape = shape,
         leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surface,
             unfocusedContainerColor = MaterialTheme.colorScheme.surface,

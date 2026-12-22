@@ -17,16 +17,22 @@ internal enum class CatalogListFilter {
     Drafts,
 }
 
+internal fun List<CatalogProduct>.visibleCatalogProducts(): List<CatalogProduct> {
+    val archivedIds = filter { it.status == CatalogProductStatus.ARCHIVED }.mapTo(mutableSetOf()) { it.id }
+    return filterNot { it.id in archivedIds || it.draftTargetId in archivedIds }
+}
+
 internal fun filterCatalogProducts(
     products: List<CatalogProduct>,
     query: String,
     category: String?,
     filter: CatalogListFilter,
+    displayCategory: (CatalogProduct) -> String = { "" },
 ): List<CatalogProduct> {
     val terms = query.searchKey().split(searchWhitespace).filter(String::isNotBlank)
     return products.filter { product ->
-        (category == null || product.category == category) && product.matches(filter) &&
-            (terms.isEmpty() || product.matches(terms))
+        (category == null || product.category == category) && product.matchesCatalogFilter(filter) &&
+            (terms.isEmpty() || product.matches(terms, displayCategory(product)))
     }
 }
 
@@ -45,7 +51,7 @@ internal fun CatalogProduct.isDraft(): Boolean =
     status == CatalogProductStatus.DRAFT ||
         (status != CatalogProductStatus.ARCHIVED && syncState == CatalogProductSyncState.LOCAL_DRAFT)
 
-private fun CatalogProduct.matches(filter: CatalogListFilter): Boolean =
+internal fun CatalogProduct.matchesCatalogFilter(filter: CatalogListFilter): Boolean =
     when (filter) {
         CatalogListFilter.All -> true
         CatalogListFilter.Active -> status == CatalogProductStatus.ACTIVE && !isDraft()
@@ -55,9 +61,9 @@ private fun CatalogProduct.matches(filter: CatalogListFilter): Boolean =
         CatalogListFilter.Drafts -> isDraft()
     }
 
-private fun CatalogProduct.matches(terms: List<String>): Boolean {
+private fun CatalogProduct.matches(terms: List<String>, displayCategory: String): Boolean {
     val searchable = (
-        listOfNotNull(name, detail, category, subcategory, merchantReference, publicReference, productReference?.name) +
+        listOfNotNull(name, detail, category, subcategory, merchantReference, publicReference, productReference?.name, displayCategory) +
             productReference?.aliases.orEmpty()
         ).joinToString(" ").searchKey()
     return terms.all(searchable::contains)

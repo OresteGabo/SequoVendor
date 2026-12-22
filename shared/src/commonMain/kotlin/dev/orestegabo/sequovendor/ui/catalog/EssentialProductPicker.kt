@@ -28,7 +28,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequovendor.core.catalog.CatalogProductReference
 import dev.orestegabo.sequovendor.core.catalog.filterEssentials
+import dev.orestegabo.sequovendor.feature.settings.LocalAppLanguage
 import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.feature.settings.catalogCategoryLabel
 import kotlinx.coroutines.CancellationException
 import dev.orestegabo.sequovendor.ui.components.VendorTextField
 import sequovendor.shared.generated.resources.*
@@ -45,6 +47,7 @@ internal fun EssentialProductPicker(load: suspend () -> List<CatalogProductRefer
     var retry by remember { mutableStateOf(0) }
     val currentLoad by rememberUpdatedState(load)
     val focusManager = LocalFocusManager.current
+    val language = LocalAppLanguage.current
     LaunchedEffect(retry) {
         loading = true; failed = false
         try { products = currentLoad() }
@@ -84,8 +87,8 @@ internal fun EssentialProductPicker(load: suspend () -> List<CatalogProductRefer
                 if (!loading && !failed) item {
                     LazyRow(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item { VendorChip(appText(Res.string.catalog_essentials_all), category == null, { category = null }) }
-                        items(listOf("grocery", "home", "beauty", "baby").filter { key -> products.any { it.category == key } }) { key ->
-                            VendorChip(appText(essentialCategoryLabel(key)), category == key, { category = key })
+                        items(products.map { it.category }.filter(String::isNotBlank).distinct().sortedBy { catalogCategoryLabel(it, language) }) { key ->
+                            VendorChip(catalogCategoryLabel(key, language), category == key, { category = key })
                         }
                     }
                 }
@@ -109,7 +112,7 @@ internal fun EssentialProductPicker(load: suspend () -> List<CatalogProductRefer
                     else -> items(matches, key = { it.id }) { reference ->
                         ListItem(
                             headlineContent = { Text(reference.name) },
-                            supportingContent = { Text(appText(essentialCategoryLabel(reference.category))) },
+                            supportingContent = { Text(catalogCategoryLabel(reference.category, language)) },
                             modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) {
                                 focusManager.clearFocus()
                                 onSelected(reference)
@@ -124,12 +127,4 @@ internal fun EssentialProductPicker(load: suspend () -> List<CatalogProductRefer
             }
         }
     }
-}
-
-private fun essentialCategoryLabel(key: String) = when (key) {
-    "grocery" -> Res.string.catalog_essentials_grocery
-    "home" -> Res.string.catalog_essentials_home
-    "beauty" -> Res.string.catalog_essentials_care
-    "baby" -> Res.string.catalog_essentials_baby
-    else -> Res.string.catalog_essentials_all
 }

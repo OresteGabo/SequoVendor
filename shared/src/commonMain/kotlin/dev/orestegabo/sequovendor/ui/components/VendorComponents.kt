@@ -73,25 +73,24 @@ internal fun VendorChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     role: Role = Role.Tab,
+    compact: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val background = if (selected) colors.primary else colors.surface
     val border = if (selected) Color.Transparent else colors.outlineVariant
+    val decoration = Modifier.clip(CircleShape).background(background).border(1.dp, border, CircleShape)
+    val interaction = Modifier.selectable(selected = selected, onClick = onClick, role = role)
     Box(
-        modifier = modifier
-            .widthIn(min = 48.dp, max = 260.dp)
+        modifier = modifier.widthIn(min = 48.dp, max = 260.dp)
             .heightIn(min = maxOf(48.dp, SequoDesign.ControlHeight))
-            .clip(CircleShape)
-            .background(background)
-            .border(1.dp, border, CircleShape)
-            .selectable(selected = selected, onClick = onClick, role = role)
+            .then(if (compact) interaction.padding(vertical = 8.dp).then(decoration) else decoration.then(interaction))
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+            color = if (selected) colors.onPrimary else if (compact) colors.onSurface else colors.onSurfaceVariant,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             textAlign = TextAlign.Center,
         )

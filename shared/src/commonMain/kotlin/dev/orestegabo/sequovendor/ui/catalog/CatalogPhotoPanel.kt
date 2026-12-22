@@ -247,23 +247,26 @@ internal fun CatalogPhotoPanel(
                 Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
                 Text(appText(Res.string.catalog_photo_discard_capture))
             }
-        } else if (isGeneric && onChooseApprovedReference != null) {
-            SequoOutlineButton(
-                onClick = onChooseApprovedReference,
-                enabled = !isSaving,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
-                Text(appText(Res.string.catalog_generic_photo))
+        } else {
+            if (onSubmit != null) {
+                SequoOutlineButton(
+                    onClick = { captureNotice = null; openCamera() },
+                    enabled = canChangePhoto,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
+                    Text(appText(Res.string.catalog_capture_photo))
+                }
             }
-        } else if (!isGeneric && onSubmit != null) {
-            SequoOutlineButton(
-                onClick = { captureNotice = null; openCamera() },
-                enabled = canChangePhoto,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
-                Text(appText(Res.string.catalog_capture_photo))
+            if (isGeneric && onChooseApprovedReference != null) {
+                SequoOutlineButton(
+                    onClick = onChooseApprovedReference,
+                    enabled = !isSaving,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
+                    Text(appText(Res.string.catalog_generic_photo))
+                }
             }
         }
         if (onManageGallery != null) {

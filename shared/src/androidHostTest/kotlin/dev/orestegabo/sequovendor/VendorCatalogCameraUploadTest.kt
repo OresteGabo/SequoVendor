@@ -9,6 +9,8 @@ import dev.orestegabo.sequovendor.core.network.ApiResult
 import dev.orestegabo.sequovendor.core.network.VendorWorkspaceRequestPolicy
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
 import dev.orestegabo.sequovendor.model.CatalogProduct
+import dev.orestegabo.sequovendor.ui.catalog.CatalogCameraMaxJpegBytes
+import dev.orestegabo.sequovendor.ui.catalog.compactCatalogCameraJpeg
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
@@ -38,6 +40,40 @@ class VendorCatalogCameraUploadTest {
     )
     private val confirmed = """{"id":"product-a","merchantId":"shop-a","name":"Mangue","revision":8,
         "imageUrl":"/api/catalog/products/product-a/image","cameraVerified":true,"capturedAtLabel":"$capturedAt"}"""
+
+    @Test
+    fun compressionReducesResolutionWhenQualityAloneCannotFitTheUploadBudget() {
+        val attempts = mutableListOf<Pair<Int, Int>>()
+        val released = mutableListOf<Int>()
+        val jpeg = compactCatalogCameraJpeg(
+            sourceEdge = 4032,
+            render = { it },
+            release = { released += it },
+            encode = { edge, quality ->
+                attempts += edge to quality
+                if (edge == 1440 && quality == 76) CatalogCameraMaxJpegBytes else CatalogCameraMaxJpegBytes + 1
+            },
+            sizeInBytes = Int::toLong,
+        )
+
+        assertEquals(1024 * 1024, jpeg)
+        assertEquals(listOf(1920 to 88, 1920 to 76, 1920 to 64, 1440 to 88, 1440 to 76), attempts)
+        assertEquals(listOf(1920, 1440), released)
+    }
+
+    @Test
+    fun compressionLeavesSmallCapturesAtTheirOriginalSizeAndRejectsOversizeResults() {
+        val frames = mutableListOf<Int>()
+        val jpeg = compactCatalogCameraJpeg(
+            sourceEdge = 640,
+            render = { frames.add(it) },
+            encode = { _, _ -> CatalogCameraMaxJpegBytes + 1 },
+            sizeInBytes = Int::toLong,
+        )
+
+        assertEquals(null, jpeg)
+        assertEquals(listOf(640), frames)
+    }
 
     @Test
     fun droppedUploadResponseUsesIndependentMerchantReadback(): Unit = runBlocking {
