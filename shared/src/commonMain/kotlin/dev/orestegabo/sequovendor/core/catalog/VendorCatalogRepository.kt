@@ -86,6 +86,19 @@ class NetworkVendorCatalogRepository internal constructor(
 
     override suspend fun productSuggestions(query: String) = apiClient.productSuggestions(query)
 
+    internal suspend fun packagedItems(query: String, category: String?, page: Int): ApiResult<ProductLibraryPage> =
+        safeApiCall { apiClient.packagedItems(query, category, page) }
+
+    internal suspend fun packagedItemRequests(merchantId: String): ApiResult<List<ProductLibraryRequest>> {
+        if (!drafts.accepts(merchantId)) return permissionDenied()
+        return safeApiCall { apiClient.packagedItemRequests(merchantId) }
+    }
+
+    internal suspend fun requestPackagedItem(merchantId: String, input: ProductLibraryRequestInput): ApiResult<ProductLibraryRequest> {
+        if (!drafts.accepts(merchantId)) return permissionDenied()
+        return safeApiCall { apiClient.requestPackagedItem(merchantId, input) }
+    }
+
     override suspend fun listServerProducts(merchantId: String): ApiResult<List<CatalogProduct>> {
         if (!drafts.accepts(merchantId)) return permissionDenied()
         val result = safeApiCall { apiClient.listMerchantProducts(merchantId) }
@@ -135,7 +148,9 @@ class NetworkVendorCatalogRepository internal constructor(
             when (val current = readPatchedProduct(merchantId, targetId)) {
                 is ApiResult.Failure -> return current
                 is ApiResult.Success -> {
-                    if (request.confirmedBy(current.value)) return finishSave(merchantId, previous, current.value)
+                    if (current.value.productLibraryItemId == previous.product.productLibraryItemId && request.confirmedBy(current.value)) {
+                        return finishSave(merchantId, previous, current.value)
+                    }
                     if (current.value.revision != reviewedRevision) return productConflict()
                 }
             }
@@ -147,6 +162,7 @@ class NetworkVendorCatalogRepository internal constructor(
         val serverResult = safeApiCall {
             val saved = apiClient.patchMerchantProduct(targetId, merchantId, request)
             check(saved.merchantId == merchantId && saved.id == targetId)
+            check(saved.productLibraryItemId == product.productLibraryItemId)
             saved
         }
         return when (serverResult) {
@@ -154,7 +170,9 @@ class NetworkVendorCatalogRepository internal constructor(
             is ApiResult.Failure -> {
                 if (!serverResult.error.mayHaveSavedCatalogWrite()) return serverResult
                 val confirmed = (readPatchedProduct(merchantId, targetId) as? ApiResult.Success)?.value
-                if (confirmed != null && request.confirmedBy(confirmed)) finishSave(merchantId, entry, confirmed)
+                if (confirmed != null && confirmed.productLibraryItemId == product.productLibraryItemId && request.confirmedBy(confirmed)) {
+                    finishSave(merchantId, entry, confirmed)
+                }
                 else serverResult
             }
         }
@@ -203,15 +221,18 @@ class NetworkVendorCatalogRepository internal constructor(
 
     private suspend fun submitCreate(entry: VendorCatalogDraft): ApiResult<VendorCatalogDraftResult> {
         val request = requireNotNull(entry.createRequest)
-        val result = safeApiCall {
+        val result = catalogMediaApiCall {
             apiClient.createMerchantProduct(request).also { saved ->
                 check(saved.merchantId == request.merchantId && saved.id.isNotBlank())
+                check(saved.productLibraryItemId == request.productLibraryItemId)
             }
         }
         return when (result) {
             is ApiResult.Success -> finishSave(request.merchantId, entry, result.value)
             is ApiResult.Failure -> {
-                if (result.error.statusCode == 400 || result.error.statusCode == 422) {
+                if (result.error.statusCode == 400 || result.error.statusCode == 422 ||
+                    result.error.code == ProductLibraryOfferAlreadyLinked
+                ) {
                     val released = drafts.put(entry.copy(createRequest = null))
                     if (released is ApiResult.Failure) return released
                 }
@@ -288,7 +309,7 @@ class NetworkVendorCatalogRepository internal constructor(
         if (!owns(merchantId, product) || product.merchantId != merchantId) return permissionDenied()
         if (product.isLocalOnly) return productConflict()
         val revision = product.revision ?: return productConflict()
-        return safeApiCall {
+        return catalogMediaApiCall {
             write(revision).also { saved ->
                 check(saved.merchantId == merchantId && saved.id == product.id)
                 check(saved.revision != null && saved.revision >= revision)

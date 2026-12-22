@@ -46,6 +46,29 @@ class CatalogApiClient(
             parameter("q", query); parameter("limit", 6)
         }.body()
 
+    internal suspend fun packagedItems(query: String, category: String?, page: Int): ProductLibraryPage =
+        httpClient.get(NetworkConfig.apiUrl("catalog/packaged-items", baseUrl)) {
+            parameter("q", query.trim().takeIf(String::isNotEmpty))
+            parameter("category", category)
+            parameter("page", page)
+            parameter("limit", 20)
+        }.body<ProductLibraryPage>().also { result ->
+            check(result.page == page && result.items.all { it.status == "PUBLISHED" })
+        }
+
+    internal suspend fun packagedItemRequests(merchantId: String): List<ProductLibraryRequest> =
+        httpClient.get(NetworkConfig.apiUrl("merchant/catalog/packaged-item-requests", baseUrl)) {
+            parameter("merchantId", merchantId)
+        }.body<List<ProductLibraryRequest>>().also { requests ->
+            check(requests.all { it.merchantId == merchantId })
+        }
+
+    internal suspend fun requestPackagedItem(merchantId: String, input: ProductLibraryRequestInput): ProductLibraryRequest =
+        httpClient.post(NetworkConfig.apiUrl("merchant/catalog/packaged-item-requests", baseUrl)) {
+            parameter("merchantId", merchantId)
+            setBody(input)
+        }.body<ProductLibraryRequest>().also { check(it.merchantId == merchantId) }
+
     suspend fun listMerchantProducts(merchantId: String): List<CatalogProduct> {
         val products = httpClient.get(NetworkConfig.apiUrl("merchant/catalog/products", baseUrl)) {
             parameter("merchantId", merchantId)

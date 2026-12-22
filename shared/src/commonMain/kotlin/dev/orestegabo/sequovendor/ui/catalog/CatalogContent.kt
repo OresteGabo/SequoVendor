@@ -146,7 +146,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import sequovendor.shared.generated.resources.catalog_editor_name_required
 import sequovendor.shared.generated.resources.catalog_editor_price_required
+import dev.orestegabo.sequovendor.feature.settings.AppLanguage
 import dev.orestegabo.sequovendor.feature.settings.LocalAppLanguage
+import dev.orestegabo.sequovendor.core.catalog.ProductLibraryOfferAlreadyLinked
+import sequovendor.shared.generated.resources.catalog_library_managed
+import sequovendor.shared.generated.resources.catalog_library_already_linked
 import dev.orestegabo.sequovendor.feature.settings.appText
 import dev.orestegabo.sequovendor.feature.settings.catalogCategoryLabel
 import dev.orestegabo.sequovendor.feature.settings.catalogCategorySummary
@@ -324,6 +328,7 @@ internal fun CatalogContent(
     loadProductSuggestions: suspend (String) -> List<CatalogProductReference> = { emptyList() },
     loadEssentialProducts: suspend () -> List<CatalogProductReference> = { emptyList() },
     loadCategories: suspend () -> List<CatalogCategory> = { emptyList() },
+    libraryActions: ProductLibraryActions? = null,
     onSaveOptions: ((CatalogProduct, Long, List<CatalogFoodOptionGroup>) -> Unit)?,
     onAttachPhoto: ((CatalogProduct, CatalogCameraResult.Captured, CatalogCameraUploadTarget) -> Unit)?,
     photoUpload: CatalogPhotoUpload? = null,
@@ -466,7 +471,7 @@ internal fun CatalogContent(
         Column(modifier.imePadding()) {
             header(
                 appText(if (addingProduct || newProductDraft) Res.string.catalog_add else Res.string.catalog_edit),
-                product?.name?.takeIf(String::isNotBlank),
+                product?.let { it.productLibraryItem?.displayName(LocalAppLanguage.current) ?: it.name }?.takeIf(String::isNotBlank),
                 ::closeEditor,
                 !saveInProgress,
             )
@@ -535,9 +540,10 @@ internal fun CatalogContent(
                                 loadCategories = loadCategories,
                                 loadSuggestions = loadProductSuggestions,
                                 loadEssentials = loadEssentialProducts,
+                                libraryActions = libraryActions,
                                 onSave = {
                                     keepWizardOpen = false
-                                    jumpToSavedPhoto = onAttachPhoto != null
+                                    jumpToSavedPhoto = onAttachPhoto != null && it.productLibraryItemId == null
                                     onSaveProduct(it)
                                 },
                                 onSaveDraft = {
@@ -771,6 +777,7 @@ internal fun CatalogContent(
             items(filteredProducts, key = { "product-${it.id}" }) { product ->
                 val draft = products.firstOrNull { it.draftTargetId == product.id }
                 val canAddPhoto = !saveInProgress && onAttachPhoto != null &&
+                    product.productLibraryItemId == null &&
                     !product.isDraft() && product.syncState == CatalogProductSyncState.SERVER_SYNCED &&
                     product.status != CatalogProductStatus.ARCHIVED && product.isMissingPhoto()
                 ProductCard(
@@ -893,7 +900,8 @@ private fun ProductCard(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        product.name.ifBlank { appText(Res.string.catalog_wizard_untitled) },
+                        (product.productLibraryItem?.displayName(LocalAppLanguage.current) ?: product.name)
+                            .ifBlank { appText(Res.string.catalog_wizard_untitled) },
                         modifier = Modifier.semantics { heading() },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -1059,6 +1067,8 @@ private fun ProductEditorCard(
     modifier: Modifier = Modifier,
 ) {
     val isLocalDraft = product.syncState == CatalogProductSyncState.LOCAL_DRAFT
+    val linkedPack = (currentOffer?.productLibraryItemId ?: product.productLibraryItemId) != null
+    val libraryItem = currentOffer?.productLibraryItem ?: product.productLibraryItem
     var activeTabName by rememberSaveable(product.id) {
         mutableStateOf((if (showPhotosOnOpen) CatalogEditorTab.Photos else CatalogEditorTab.Basics).name)
     }
@@ -1180,11 +1190,11 @@ private fun ProductEditorCard(
     val unitWeight = weightInput.catalogWholeNumber()?.takeIf { it > 0 }
     val nameInvalid = name.catalogTextInvalid(180)
     val categoryInvalid = category.isNotBlank() && !categoryCode.matches(category.trim())
-    val linkedCategoryMismatch = sharedReference?.compatibleWith(category) == false
+    val linkedCategoryMismatch = !linkedPack && sharedReference?.compatibleWith(category) == false
     val originalOffer = currentOffer ?: product
     val changedLinkedClassification = category.trim() != originalOffer.category.orEmpty() ||
         sharedReference?.id != originalOffer.productReference?.id
-    val capacityAllowed = catalogProductCapabilities(category, subcategory, sharedReference).allowsPackagedVolume
+    val capacityAllowed = !linkedPack && catalogProductCapabilities(category, subcategory, sharedReference).allowsPackagedVolume
     var volumeUnit by rememberSaveable(product.id) { mutableStateOf(CatalogVolumeUnit.ML) }
     var volumeText by rememberSaveable(product.id) {
         mutableStateOf(catalogPackageVolumeInput(product.packageVolumeMl, CatalogVolumeUnit.ML))
@@ -1219,13 +1229,14 @@ private fun ProductEditorCard(
     val fieldFocus = remember(product.id) { CatalogEditorField.entries.associateWith { FocusRequester() } }
     val fieldErrors = mapOf(
         CatalogEditorField.Name to when {
+            linkedPack -> null
             name.isBlank() -> Res.string.catalog_editor_name_required
             nameInvalid -> Res.string.catalog_editor_name_invalid
             else -> null
         },
-        CatalogEditorField.Detail to Res.string.catalog_editor_description_invalid.takeIf { detailInvalid },
-        CatalogEditorField.Category to Res.string.catalog_editor_category_invalid.takeIf { categoryInvalid },
-        CatalogEditorField.Subcategory to Res.string.catalog_editor_subcategory_invalid.takeIf { subcategoryInvalid },
+        CatalogEditorField.Detail to Res.string.catalog_editor_description_invalid.takeIf { !linkedPack && detailInvalid },
+        CatalogEditorField.Category to Res.string.catalog_editor_category_invalid.takeIf { !linkedPack && categoryInvalid },
+        CatalogEditorField.Subcategory to Res.string.catalog_editor_subcategory_invalid.takeIf { !linkedPack && subcategoryInvalid },
         CatalogEditorField.OptionHint to Res.string.catalog_editor_option_hint_invalid.takeIf { optionHintInvalid },
         CatalogEditorField.Price to when {
             priceInvalid -> Res.string.catalog_editor_price_invalid
@@ -1278,6 +1289,7 @@ private fun ProductEditorCard(
     } == true
     val activationBlocker = shopPublicationBlocker
         ?: Res.string.catalog_wizard_category_mismatch.takeIf {
+            !linkedPack &&
             currentOffer?.let { it.productReference?.compatibleWith(it.category) == false } == true
         }
         ?: Res.string.vendor_help_catalog_cover_required.takeIf { missingRequiredPhoto || confirmedPhotoRequired }
@@ -1293,12 +1305,14 @@ private fun ProductEditorCard(
     }
 
     fun editedProduct() = product.copy(
-        name = name.trim(),
+        name = if (linkedPack) currentOffer?.name ?: product.name else name.trim(),
+        productLibraryItemId = currentOffer?.productLibraryItemId ?: product.productLibraryItemId,
+        productLibraryItem = libraryItem,
         productReference = sharedReference,
         sharedReferenceCleared = referenceCleared,
-        category = category.trim().ifBlank { null },
-        subcategory = subcategory.trim().ifBlank { null },
-        detail = detail.trim().ifBlank { null },
+        category = if (linkedPack) currentOffer?.category ?: product.category else category.trim().ifBlank { null },
+        subcategory = if (linkedPack) currentOffer?.subcategory ?: product.subcategory else subcategory.trim().ifBlank { null },
+        detail = if (linkedPack) currentOffer?.detail ?: product.detail else detail.trim().ifBlank { null },
         optionHint = optionHint.trim().ifBlank { null },
         priceCfa = parsedPrice,
         originalPriceCfa = parsedOriginalPrice,
@@ -1309,20 +1323,20 @@ private fun ProductEditorCard(
         bargainFloorCleared = bargainFloorInput.isBlank() &&
             (product.bargainFloorCleared || changedBargainFloor != null && initialBargainFloor != null),
         unitDeliveryWeightGrams = unitWeight,
-        packageVolumeMl = packageVolume,
-        packageVolumeCleared = packageVolume == null &&
+        packageVolumeMl = if (linkedPack) currentOffer?.packageVolumeMl ?: product.packageVolumeMl else packageVolume,
+        packageVolumeCleared = !linkedPack && packageVolume == null &&
             (product.packageVolumeCleared || originalOffer.packageVolumeMl != null),
         bulky = bulky,
         revision = expectedRevision,
     )
 
-    if (essentialsOpen) {
+    if (!linkedPack && essentialsOpen) {
         EssentialProductPicker(loadEssentialProducts, onDismiss = { essentialsOpen = false }) { reference ->
             chooseReference(reference)
             essentialsOpen = false
         }
     }
-    if (categoryPickerOpen) {
+    if (!linkedPack && categoryPickerOpen) {
         CatalogCategoryPicker(
             loadCategories,
             category.trim(),
@@ -1385,7 +1399,7 @@ private fun ProductEditorCard(
     }
 
     val mode = galleryMode
-    if (currentOffer != null && galleryActions != null && mode != null) {
+    if (!linkedPack && currentOffer != null && galleryActions != null && mode != null) {
         CatalogGallerySheet(
             product = currentOffer,
             actions = galleryActions,
@@ -1451,85 +1465,97 @@ private fun ProductEditorCard(
                             )
                         }
                         CatalogEditorSection {
-                            CatalogEditorInput(
-                                name, { name = it; showSuggestions = true }, Res.string.catalog_editor_name,
-                                modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Name)),
-                                error = fieldErrors[CatalogEditorField.Name].takeIf { nameInvalid || reviewRequiredName }, enabled = !isSaving,
-                            )
-                            sharedReference?.let { reference ->
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        appText(Res.string.catalog_shared_selected).replace("{name}", reference.name),
-                                        modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    TextButton(onClick = {
-                                        encodedReference = null
-                                        referenceCleared = true
-                                        showSuggestions = false
-                                    }, enabled = !isSaving) { Text(appText(Res.string.catalog_shared_unlink)) }
+                            if (linkedPack) {
+                                Text(appText(Res.string.catalog_library_managed), style = MaterialTheme.typography.labelLarge)
+                                if (libraryItem != null) {
+                                    ProductLibraryPackDetails(libraryItem)
+                                    val description = libraryItem.descriptionFr?.takeIf { language == AppLanguage.French }
+                                        ?: libraryItem.description
+                                    description?.takeIf(String::isNotBlank)?.let { Text(it) }
+                                } else {
+                                    Text(currentOffer?.name ?: product.name, style = MaterialTheme.typography.titleMedium)
                                 }
-                            }
-                            if (showSuggestions && name.trim().length >= 2 && !nameInvalid) {
-                                when {
-                                    suggestionsLoading -> Text(appText(Res.string.catalog_shared_loading), style = MaterialTheme.typography.bodySmall)
-                                    suggestionsFailed -> Text(appText(Res.string.catalog_shared_unavailable), style = MaterialTheme.typography.bodySmall)
-                                    suggestions.isEmpty() -> Text(appText(Res.string.catalog_shared_none), style = MaterialTheme.typography.bodySmall)
-                                    else -> suggestions.forEach { reference ->
-                                        OutlinedButton(onClick = { chooseReference(reference) }, enabled = !isSaving, modifier = Modifier.fillMaxWidth()) {
-                                            Column(Modifier.fillMaxWidth()) {
-                                                Text(reference.name, style = MaterialTheme.typography.titleSmall)
-                                                Text(catalogCategoryLabel(reference.category, language),
-                                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                CatalogEditorInput(
+                                    name, { name = it; showSuggestions = true }, Res.string.catalog_editor_name,
+                                    modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Name)),
+                                    error = fieldErrors[CatalogEditorField.Name].takeIf { nameInvalid || reviewRequiredName }, enabled = !isSaving,
+                                )
+                                sharedReference?.let { reference ->
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            appText(Res.string.catalog_shared_selected).replace("{name}", reference.name),
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        TextButton(onClick = {
+                                            encodedReference = null
+                                            referenceCleared = true
+                                            showSuggestions = false
+                                        }, enabled = !isSaving) { Text(appText(Res.string.catalog_shared_unlink)) }
+                                    }
+                                }
+                                if (showSuggestions && name.trim().length >= 2 && !nameInvalid) {
+                                    when {
+                                        suggestionsLoading -> Text(appText(Res.string.catalog_shared_loading), style = MaterialTheme.typography.bodySmall)
+                                        suggestionsFailed -> Text(appText(Res.string.catalog_shared_unavailable), style = MaterialTheme.typography.bodySmall)
+                                        suggestions.isEmpty() -> Text(appText(Res.string.catalog_shared_none), style = MaterialTheme.typography.bodySmall)
+                                        else -> suggestions.forEach { reference ->
+                                            OutlinedButton(onClick = { chooseReference(reference) }, enabled = !isSaving, modifier = Modifier.fillMaxWidth()) {
+                                                Column(Modifier.fillMaxWidth()) {
+                                                    Text(reference.name, style = MaterialTheme.typography.titleSmall)
+                                                    Text(catalogCategoryLabel(reference.category, language),
+                                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            }
-                            if (editCategoryCode || categoryInvalid) {
-                                CatalogEditorInput(
-                                    category, { category = it }, Res.string.catalog_editor_category,
-                                    modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Category)),
-                                    error = fieldErrors[CatalogEditorField.Category], enabled = !isSaving && sharedReference == null,
-                                )
-                            }
-                            if (sharedReference == null) {
-                                OutlinedButton(
-                                    onClick = { focusManager.clearFocus(); categoryPickerOpen = true },
-                                    enabled = !isSaving,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    if (category.isBlank() || editCategoryCode || categoryInvalid) {
-                                        Text(appText(Res.string.catalog_category_choose))
-                                    } else {
-                                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(appText(Res.string.catalog_category_label), style = MaterialTheme.typography.labelMedium)
-                                            Text(catalogCategoryLabel(category, language), style = MaterialTheme.typography.bodyLarge)
+                                if (editCategoryCode || categoryInvalid) {
+                                    CatalogEditorInput(
+                                        category, { category = it }, Res.string.catalog_editor_category,
+                                        modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Category)),
+                                        error = fieldErrors[CatalogEditorField.Category], enabled = !isSaving && sharedReference == null,
+                                    )
+                                }
+                                if (sharedReference == null) {
+                                    OutlinedButton(
+                                        onClick = { focusManager.clearFocus(); categoryPickerOpen = true },
+                                        enabled = !isSaving,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        if (category.isBlank() || editCategoryCode || categoryInvalid) {
+                                            Text(appText(Res.string.catalog_category_choose))
+                                        } else {
+                                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(appText(Res.string.catalog_category_label), style = MaterialTheme.typography.labelMedium)
+                                                Text(catalogCategoryLabel(category, language), style = MaterialTheme.typography.bodyLarge)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    if (!editCategoryCode && !categoryInvalid && category.isNotBlank()) {
+                                        KeyValueRow(appText(Res.string.catalog_category_label), catalogCategoryLabel(category, language))
+                                    }
+                                    Text(appText(Res.string.catalog_wizard_category_linked), style = MaterialTheme.typography.bodySmall)
+                                    if (linkedCategoryMismatch) {
+                                        OutlinedButton(onClick = { chooseReference(sharedReference) }, enabled = !isSaving) {
+                                            Text(appText(Res.string.catalog_wizard_apply_reference_category))
                                         }
                                     }
                                 }
-                            } else {
-                                if (!editCategoryCode && !categoryInvalid && category.isNotBlank()) {
-                                    KeyValueRow(appText(Res.string.catalog_category_label), catalogCategoryLabel(category, language))
-                                }
-                                Text(appText(Res.string.catalog_wizard_category_linked), style = MaterialTheme.typography.bodySmall)
-                                if (linkedCategoryMismatch) {
-                                    OutlinedButton(onClick = { chooseReference(sharedReference) }, enabled = !isSaving) {
-                                        Text(appText(Res.string.catalog_wizard_apply_reference_category))
-                                    }
-                                }
+                                CatalogEditorInput(
+                                    subcategory, { subcategory = it }, Res.string.catalog_editor_subcategory,
+                                    modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Subcategory)),
+                                    error = fieldErrors[CatalogEditorField.Subcategory], enabled = !isSaving,
+                                )
+                                CatalogEditorInput(
+                                    detail, { detail = it.catalogSingleParagraph() }, Res.string.catalog_editor_detail,
+                                    modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Detail)),
+                                    error = fieldErrors[CatalogEditorField.Detail], enabled = !isSaving, minLines = 3,
+                                )
                             }
-                            CatalogEditorInput(
-                                subcategory, { subcategory = it }, Res.string.catalog_editor_subcategory,
-                                modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Subcategory)),
-                                error = fieldErrors[CatalogEditorField.Subcategory], enabled = !isSaving,
-                            )
-                            CatalogEditorInput(
-                                detail, { detail = it.catalogSingleParagraph() }, Res.string.catalog_editor_detail,
-                                modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Detail)),
-                                error = fieldErrors[CatalogEditorField.Detail], enabled = !isSaving, minLines = 3,
-                            )
                             CatalogEditorInput(
                                 optionHint, { optionHint = it.catalogSingleParagraph() },
                                 if (preparationGuidance) Res.string.catalog_editor_preparation_guidance else Res.string.catalog_editor_option_hint,
@@ -1568,10 +1594,12 @@ private fun ProductEditorCard(
                                 }
                             }
                         }
-                        CatalogEditorSection {
-                            Text(appText(Res.string.catalog_shared_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            OutlinedButton(onClick = { focusManager.clearFocus(); essentialsOpen = true }, enabled = !isSaving, modifier = Modifier.fillMaxWidth()) {
-                                Text(appText(Res.string.catalog_essentials_choose))
+                        if (!linkedPack) {
+                            CatalogEditorSection {
+                                Text(appText(Res.string.catalog_shared_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(onClick = { focusManager.clearFocus(); essentialsOpen = true }, enabled = !isSaving, modifier = Modifier.fillMaxWidth()) {
+                                    Text(appText(Res.string.catalog_essentials_choose))
+                                }
                             }
                         }
                         if (onPreviewProduct != null) {
@@ -1637,7 +1665,9 @@ private fun ProductEditorCard(
                         }
                     }
                     CatalogEditorTab.Photos -> {
-                        if (currentOffer != null) {
+                        if (linkedPack) {
+                            CatalogEditorSection { PublishedPackPhotos(currentOffer, loadConfirmedPhoto) }
+                        } else if (currentOffer != null) {
                             if (readFailure != null && !isRefreshing &&
                                 (confirmedGallery?.revision ?: Long.MIN_VALUE) > (currentOffer.revision ?: Long.MIN_VALUE)
                             ) {
@@ -1694,7 +1724,8 @@ private fun ProductEditorCard(
                                 enabled = !isSaving && !isRefreshing,
                                 saving = isSaving && offerBeforeAvailabilityChange != null,
                                 failure = failure,
-                                awaitingRefresh = (failure?.statusCode == 409 || failure?.statusCode == 412) &&
+                                awaitingRefresh = failure?.code != ProductLibraryOfferAlreadyLinked &&
+                                    (failure?.statusCode == 409 || failure?.statusCode == 412) &&
                                     availabilityReceipt.reviewedRevision == currentOffer.revision,
                                 onSetActive = { active ->
                                     offerBeforeAvailabilityChange = currentOffer
@@ -1720,7 +1751,7 @@ private fun ProductEditorCard(
                         } else if (missingRequiredPhoto && currentOffer?.status != CatalogProductStatus.ACTIVE) {
                             Text(appText(Res.string.catalog_photo_pending), style = MaterialTheme.typography.bodySmall)
                         }
-                        if (!isLocalDraft && currentOffer != null && onSaveOptions != null) {
+                        if (!linkedPack && !isLocalDraft && currentOffer != null && onSaveOptions != null) {
                             CatalogEditorSection {
                                 FoodOptionsEditor(currentOffer, isSaving, isRefreshing, optionsWriteResult, onRefresh, onSaveOptions)
                             }
@@ -1882,6 +1913,7 @@ private fun CatalogAvailabilityPanel(
         if (saving) VendorLoadingIndicator(appText(Res.string.catalog_availability_saving))
         if (offer.revision == null || failure != null) {
             val label = when {
+                failure?.code == ProductLibraryOfferAlreadyLinked -> Res.string.catalog_library_already_linked
                 offer.revision == null || conflict -> Res.string.catalog_availability_stale
                 failure?.statusCode == 400 || failure?.statusCode == 422 -> Res.string.catalog_availability_invalid
                 else -> failure?.userMessage ?: Res.string.catalog_availability_invalid

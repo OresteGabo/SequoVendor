@@ -39,6 +39,8 @@ data class CatalogProductDto(
     val outOfStock: Boolean = false,
     val canAcceptOrders: Boolean? = null,
     val packageVolumeMl: Int? = null,
+    val productLibraryItemId: String? = null,
+    val productLibraryItem: ProductLibraryItem? = null,
 )
 
 @Serializable
@@ -64,6 +66,8 @@ data class ManageCatalogProductRequest(
     val bulky: Boolean? = null,
     val packageVolumeMl: Int? = null,
     val options: List<CatalogOptionGroupDto>? = null,
+    val productLibraryItemId: String? = null,
+    val outOfStock: Boolean? = null,
 )
 
 @Serializable
@@ -116,6 +120,8 @@ fun CatalogProductDto.toDomain(): CatalogProduct =
         photoRequired = photoRequired,
         imageUrl = imageUrl,
         productReference = productReference,
+        productLibraryItemId = productLibraryItemId ?: productLibraryItem?.id,
+        productLibraryItem = productLibraryItem,
         unitDeliveryWeightGrams = unitDeliveryWeightGrams,
         packageVolumeMl = packageVolumeMl,
         bulky = bulky,
@@ -148,30 +154,32 @@ fun CatalogProduct.toManageCatalogProductRequest(merchantId: String): ManageCata
         name = name,
         kind = kind.toApiValue(),
         status = status.toApiValue(),
-        category = category,
-        subcategory = subcategory,
-        detail = detail,
+        category = category.takeUnless { productLibraryItemId != null },
+        subcategory = subcategory.takeUnless { productLibraryItemId != null },
+        detail = detail.takeUnless { productLibraryItemId != null },
         basePriceCfa = priceCfa,
         optionHint = optionHint,
         originalPriceCfa = originalPriceCfa,
         bargainingEnabled = bargainingEnabled,
         bargainFloorCfa = bargainFloorCfa.takeUnless { bargainFloorCleared },
         idempotencyKey = id.takeIf { it.isNotBlank() },
-        productReferenceId = productReference?.id ?: if (sharedReferenceCleared) "" else null,
+        productReferenceId = (productReference?.id ?: "".takeIf { sharedReferenceCleared }).takeUnless { productLibraryItemId != null },
         unitDeliveryWeightGrams = unitDeliveryWeightGrams,
         bulky = bulky,
-        packageVolumeMl = packageVolumeMl.takeUnless { packageVolumeCleared },
-        options = foodOptionGroups.takeIf { it.isNotEmpty() }?.toOptionsRequest()?.groups,
+        packageVolumeMl = packageVolumeMl.takeUnless { packageVolumeCleared || productLibraryItemId != null },
+        options = foodOptionGroups.takeIf { productLibraryItemId == null && it.isNotEmpty() }?.toOptionsRequest()?.groups,
+        productLibraryItemId = productLibraryItemId,
+        outOfStock = outOfStock.takeIf { productLibraryItemId != null },
     )
 
 fun CatalogProduct.toPatchCatalogProductRequest(): PatchCatalogProductRequest =
     PatchCatalogProductRequest(
-        name = name,
-        productReferenceId = productReference?.id ?: if (sharedReferenceCleared) "" else null,
+        name = name.takeUnless { productLibraryItemId != null },
+        productReferenceId = (productReference?.id ?: "".takeIf { sharedReferenceCleared }).takeUnless { productLibraryItemId != null },
         status = status.toApiValue(),
-        category = category.orEmpty(),
-        subcategory = subcategory.orEmpty(),
-        detail = detail.orEmpty(),
+        category = category.orEmpty().takeUnless { productLibraryItemId != null },
+        subcategory = subcategory.orEmpty().takeUnless { productLibraryItemId != null },
+        detail = detail.orEmpty().takeUnless { productLibraryItemId != null },
         basePriceCfa = priceCfa,
         optionHint = optionHint.orEmpty(),
         originalPriceCfa = originalPriceCfa,
@@ -180,12 +188,12 @@ fun CatalogProduct.toPatchCatalogProductRequest(): PatchCatalogProductRequest =
         unitDeliveryWeightGrams = unitDeliveryWeightGrams,
         bulky = bulky,
         expectedRevision = revision,
-        packageVolumeMl = packageVolumeMl.takeUnless { packageVolumeCleared },
+        packageVolumeMl = packageVolumeMl.takeUnless { packageVolumeCleared || productLibraryItemId != null },
         clearFields = if (revision == null) emptyList() else buildList {
             if (originalPriceCfa == null) add("originalPriceCfa")
             if (bargainFloorCleared) add("bargainFloorCfa")
             if (unitDeliveryWeightGrams == null) add("unitDeliveryWeightGrams")
-            if (packageVolumeCleared) add("packageVolumeMl")
+            if (packageVolumeCleared && productLibraryItemId == null) add("packageVolumeMl")
         },
     )
 

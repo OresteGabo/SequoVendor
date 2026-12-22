@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,8 +30,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
+import dev.orestegabo.sequo.design.SequoActionButton
 import dev.orestegabo.sequo.design.SequoOutlineButton
 import dev.orestegabo.sequovendor.core.catalog.CatalogProductReference
+import dev.orestegabo.sequovendor.core.catalog.ProductLibraryItem
+import dev.orestegabo.sequovendor.core.catalog.ProductLibraryOfferAlreadyLinked
 import dev.orestegabo.sequovendor.core.catalog.catalogDraftVariantGroups
 import dev.orestegabo.sequovendor.core.catalog.catalogDraftVariantInput
 import dev.orestegabo.sequovendor.core.catalog.catalogPackageVolumeInput
@@ -64,6 +68,9 @@ import org.jetbrains.compose.resources.StringResource
 import sequovendor.shared.generated.resources.*
 
 @Serializable
+private enum class ProductSource { Library, Custom }
+
+@Serializable
 private data class ProductForm(
     val step: CatalogDraftStep,
     val name: String,
@@ -86,6 +93,9 @@ private data class ProductForm(
     val showVariants: Boolean,
     val sizes: String,
     val colors: String,
+    val source: ProductSource? = null,
+    val libraryItem: ProductLibraryItem? = null,
+    val outOfStock: Boolean = false,
 ) {
     companion object {
         fun from(product: CatalogProduct): ProductForm {
@@ -115,6 +125,14 @@ private data class ProductForm(
                 showVariants = sizes.isNotBlank() || colors.isNotBlank(),
                 sizes = sizes,
                 colors = colors,
+                source = when {
+                    product.productLibraryItemId != null -> ProductSource.Library
+                    product.name.isNotBlank() || !product.category.isNullOrBlank() ||
+                        product.draftEditorStep != CatalogDraftStep.BASICS -> ProductSource.Custom
+                    else -> null
+                },
+                libraryItem = product.productLibraryItem,
+                outOfStock = product.outOfStock,
             )
         }
     }
@@ -132,6 +150,7 @@ internal fun NewProductEditor(
     loadCategories: suspend () -> List<CatalogCategory>,
     loadSuggestions: suspend (String) -> List<CatalogProductReference>,
     loadEssentials: suspend () -> List<CatalogProductReference>,
+    libraryActions: ProductLibraryActions?,
     onSave: (CatalogProduct) -> Unit,
     onSaveDraft: (CatalogProduct) -> Unit,
     onSaveStep: (CatalogProduct) -> Unit,
@@ -145,6 +164,8 @@ internal fun NewProductEditor(
         mutableStateOf(ProductForm.from(product))
     }
     var showEssentials by rememberSaveable(product.id) { mutableStateOf(false) }
+    var showLibrary by rememberSaveable(product.id) { mutableStateOf(false) }
+    var chooseSource by rememberSaveable(product.id) { mutableStateOf(false) }
     var showCategories by rememberSaveable(product.id) { mutableStateOf(false) }
     var showSuggestions by rememberSaveable(product.id) { mutableStateOf(false) }
     var validation by rememberSaveable(product.id) { mutableStateOf(false) }
@@ -176,9 +197,14 @@ internal fun NewProductEditor(
         }
     }
 
+    val source = form.source ?: ProductSource.Custom.takeIf {
+        libraryActions == null || form.name.isNotBlank() || form.step != CatalogDraftStep.BASICS
+    }
+    val isLinked = source == ProductSource.Library
+    val selectedPack = form.libraryItem.takeIf { isLinked }
     val caps = catalogProductCapabilities(form.category, form.subtype, form.reference)
-    val allowSealed = form.category == "grocery" || form.category in setOf("home", "beauty", "baby", "pharmacy")
-    val sealed = form.sealed && allowSealed
+    val allowSealed = !isLinked && (form.category == "grocery" || form.category in setOf("home", "beauty", "baby", "pharmacy"))
+    val sealed = isLinked || form.sealed && allowSealed
     val needsPhoto = !sealed
     val publicationNote = when {
         publicationReadiness?.storeStatus == ModerationSuspendedStatus -> Res.string.vendor_moderation_shop_suspended
@@ -193,13 +219,18 @@ internal fun NewProductEditor(
     val deliveryWeight = form.deliveryWeight.catalogWholeNumber()?.takeIf { it > 0 }
     val sizes = parseCatalogDraftVariantInput(form.sizes)
     val colors = parseCatalogDraftVariantInput(form.colors)
-    val variantEligible = caps.allowsSizes || caps.allowsColors
+    val variantEligible = !isLinked && (caps.allowsSizes || caps.allowsColors)
     val variantsActive = variantEligible && form.showVariants
     val sizeGroupName = appText(if (caps.sizesAreForShoes) Res.string.catalog_wizard_shoe_sizes else Res.string.selling_type_size)
     val colorGroupName = appText(Res.string.selling_type_color)
 
     fun errorFor(step: CatalogDraftStep, required: Boolean): StringResource? = when (step) {
         CatalogDraftStep.BASICS -> when {
+            isLinked -> when {
+                selectedPack == null -> Res.string.catalog_library_choose_required
+                form.note.catalogTextInvalid(240) -> Res.string.catalog_editor_option_hint_invalid
+                else -> null
+            }
             form.name.catalogTextInvalid(180) -> Res.string.catalog_editor_name_invalid
             form.name.isBlank() && required -> Res.string.catalog_editor_name_required
             form.reference?.compatibleWith(form.category) == false && required -> Res.string.catalog_wizard_category_mismatch
@@ -219,7 +250,7 @@ internal fun NewProductEditor(
             else -> null
         }
         CatalogDraftStep.DELIVERY -> when {
-            caps.allowsPackagedVolume && form.volume.isNotBlank() && volume == null -> Res.string.catalog_wizard_capacity_invalid
+            !isLinked && caps.allowsPackagedVolume && form.volume.isNotBlank() && volume == null -> Res.string.catalog_wizard_capacity_invalid
             form.deliveryWeight.isNotBlank() && deliveryWeight == null -> Res.string.catalog_editor_weight_invalid
             variantsActive && ((caps.allowsSizes && sizes == null) || (caps.allowsColors && colors == null)) ->
                 Res.string.catalog_wizard_variant_invalid
@@ -234,12 +265,14 @@ internal fun NewProductEditor(
         val status = if (form.available && !needsPhoto && publicationNote == null) CatalogProductStatus.ACTIVE
             else CatalogProductStatus.INACTIVE
         return product.copy(
-            name = form.name.trim(),
-            productReference = form.reference,
-            sharedReferenceCleared = form.referenceCleared,
-            category = form.category.trim().ifBlank { null },
-            subcategory = form.subtype.trim().ifBlank { null },
-            detail = form.detail.trim().ifBlank { null },
+            name = if (isLinked) selectedPack?.name.orEmpty() else form.name.trim(),
+            productReference = form.reference.takeUnless { isLinked },
+            productLibraryItemId = selectedPack?.id,
+            productLibraryItem = selectedPack,
+            sharedReferenceCleared = !isLinked && form.referenceCleared,
+            category = if (isLinked) selectedPack?.category else form.category.trim().ifBlank { null },
+            subcategory = if (isLinked) selectedPack?.subcategory else form.subtype.trim().ifBlank { null },
+            detail = if (isLinked) selectedPack?.description else form.detail.trim().ifBlank { null },
             optionHint = form.note.trim().ifBlank { null },
             kind = if (sealed) CatalogProductKind.GenericSealedItem else CatalogProductKind.SellerSpecific,
             status = status,
@@ -250,11 +283,12 @@ internal fun NewProductEditor(
             bargainFloorCfa = minimumOffer.takeIf { form.bargaining },
             unitDeliveryWeightGrams = deliveryWeight,
             bulky = form.bulky,
-            packageVolumeMl = volume.takeIf { caps.allowsPackagedVolume },
-            draftPackageVolumeAmount = form.volume.takeIf { caps.allowsPackagedVolume }.orEmpty(),
+            packageVolumeMl = volume.takeIf { !isLinked && caps.allowsPackagedVolume },
+            draftPackageVolumeAmount = form.volume.takeIf { !isLinked && caps.allowsPackagedVolume }.orEmpty(),
             draftPackageVolumeUnit = form.volumeUnit,
             draftEditorStep = step,
-            foodOptionGroups = catalogDraftVariantGroups(
+            outOfStock = if (isLinked) form.outOfStock else product.outOfStock,
+            foodOptionGroups = if (isLinked) emptyList() else catalogDraftVariantGroups(
                 original = product.foodOptionGroups,
                 sizes = if (variantsActive && caps.allowsSizes) sizes else emptyList(),
                 colors = if (variantsActive && caps.allowsColors) colors else emptyList(),
@@ -308,13 +342,35 @@ internal fun NewProductEditor(
 
     val language = LocalAppLanguage.current
     fun label(key: String) = catalogCategoryLabel(key, language, categoryLabels[key])
-    if (showCategories && form.reference == null) {
+    if (showLibrary && libraryActions != null) {
+        ProductLibraryPicker(libraryActions, loadCategories, onDismiss = { showLibrary = false }) { pack ->
+            form = form.copy(source = ProductSource.Library, libraryItem = pack)
+            showLibrary = false
+            chooseSource = false
+        }
+    }
+    if (source == null || chooseSource) {
+        ProductSourceChoice(
+            enabled = !isSaving,
+            onLibrary = {
+                form = form.copy(source = ProductSource.Library)
+                showLibrary = true
+                chooseSource = false
+            },
+            onCustom = {
+                form = form.copy(source = ProductSource.Custom, libraryItem = null)
+                chooseSource = false
+            },
+        )
+        return
+    }
+    if (!isLinked && showCategories && form.reference == null) {
         CatalogCategoryPicker(loadCategories, form.category, onDismiss = { showCategories = false }) { category ->
             form = form.copy(category = category, subtype = form.subtype.takeIf { category == form.category }.orEmpty())
             showCategories = false
         }
     }
-    if (showEssentials) EssentialProductPicker(loadEssentials, onDismiss = { showEssentials = false }, onSelected = ::chooseReference)
+    if (!isLinked && showEssentials) EssentialProductPicker(loadEssentials, onDismiss = { showEssentials = false }, onSelected = ::chooseReference)
     if (confirmDiscard && onDiscardDraft != null) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmDiscard = false },
@@ -343,59 +399,84 @@ internal fun NewProductEditor(
         )
         when (form.step) {
             CatalogDraftStep.BASICS -> {
-                WizardPanel {
-                    CatalogEditorInput(form.name, {
-                        form = form.copy(name = it)
-                        showSuggestions = form.reference == null
-                    }, Res.string.catalog_editor_name, enabled = !isSaving)
-                    val reference = form.reference
-                    if (reference != null) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                appText(Res.string.catalog_shared_selected).replace("{name}", reference.name),
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            TextButton(
-                                onClick = {
-                                    form = form.copy(reference = null, referenceCleared = true)
-                                    showSuggestions = false
-                                },
-                                enabled = !isSaving,
-                            ) { Text(appText(Res.string.catalog_shared_unlink)) }
-                        }
-                    } else {
-                        suggestions.forEach { suggestion ->
-                            SequoOutlineButton(onClick = { chooseReference(suggestion) }, Modifier.fillMaxWidth(), enabled = !isSaving) {
-                                Text("${suggestion.name} · ${label(suggestion.category)}")
-                            }
-                        }
-                        SequoOutlineButton(onClick = { focus.clearFocus(); showEssentials = true }, Modifier.fillMaxWidth(), enabled = !isSaving) {
-                            Text(appText(Res.string.catalog_essentials_choose))
-                        }
+                if (libraryActions != null) {
+                    TextButton(onClick = { focus.clearFocus(); chooseSource = true }, enabled = !isSaving) {
+                        Text(appText(Res.string.catalog_library_change_source))
                     }
-                    val categoryLine = catalogCategorySummary(form.category, form.subtype, language, categoryLabels[form.category])
-                    if (reference == null) {
-                        SequoOutlineButton(onClick = { focus.clearFocus(); showCategories = true }, Modifier.fillMaxWidth(), enabled = !isSaving) {
-                            Text(categoryLine.ifEmpty { appText(Res.string.catalog_category_choose) })
-                        }
-                    } else {
-                        Text(categoryLine.ifEmpty { label(reference.category) }, style = MaterialTheme.typography.titleMedium)
-                        WizardHelp(Res.string.catalog_wizard_category_linked)
-                        if (!reference.compatibleWith(form.category)) {
-                            SequoOutlineButton(onClick = { chooseReference(reference) }, enabled = !isSaving) {
-                                Text(appText(Res.string.catalog_wizard_apply_reference_category))
-                            }
-                        }
-                    }
-                    ProductTypePicker(form, !isSaving) { form = form.copy(subtype = it) }
                 }
-                WizardPanel {
-                    CatalogEditorInput(form.detail, { form = form.copy(detail = it.catalogSingleParagraph()) },
-                        Res.string.catalog_wizard_description_optional, minLines = 2, enabled = !isSaving)
-                    CatalogEditorInput(form.note, { form = form.copy(note = it.catalogSingleParagraph()) },
-                        Res.string.catalog_wizard_note_optional, enabled = !isSaving)
+                if (isLinked) {
+                    WizardPanel {
+                        selectedPack?.let { pack ->
+                            val image = pack.imageUrl?.takeIf { it.startsWith("/api/catalog/packaged-items/${pack.id}/images/") }
+                            if (image != null && libraryActions != null) {
+                                CatalogThumbnail(image, Modifier.size(92.dp)) { libraryActions.loadImage(image) }
+                            }
+                            ProductLibraryPackDetails(pack)
+                            WizardHelp(Res.string.catalog_library_managed)
+                        }
+                        if (libraryActions != null) {
+                            SequoOutlineButton(onClick = { showLibrary = true }, Modifier.fillMaxWidth(), enabled = !isSaving) {
+                                Text(appText(if (selectedPack == null) Res.string.catalog_library_choose else Res.string.catalog_library_change))
+                            }
+                        }
+                        CatalogEditorInput(form.note, { form = form.copy(note = it.catalogSingleParagraph()) },
+                            Res.string.catalog_wizard_note_optional, enabled = !isSaving)
+                    }
+                } else {
+                    WizardPanel {
+                        CatalogEditorInput(form.name, {
+                            form = form.copy(name = it)
+                            showSuggestions = form.reference == null
+                        }, Res.string.catalog_editor_name, enabled = !isSaving)
+                        val reference = form.reference
+                        if (reference != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    appText(Res.string.catalog_shared_selected).replace("{name}", reference.name),
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                TextButton(
+                                    onClick = {
+                                        form = form.copy(reference = null, referenceCleared = true)
+                                        showSuggestions = false
+                                    },
+                                    enabled = !isSaving,
+                                ) { Text(appText(Res.string.catalog_shared_unlink)) }
+                            }
+                        } else {
+                            suggestions.forEach { suggestion ->
+                                SequoOutlineButton(onClick = { chooseReference(suggestion) }, Modifier.fillMaxWidth(), enabled = !isSaving) {
+                                    Text("${suggestion.name} · ${label(suggestion.category)}")
+                                }
+                            }
+                            SequoOutlineButton(onClick = { focus.clearFocus(); showEssentials = true }, Modifier.fillMaxWidth(), enabled = !isSaving) {
+                                Text(appText(Res.string.catalog_essentials_choose))
+                            }
+                        }
+                        val categoryLine = catalogCategorySummary(form.category, form.subtype, language, categoryLabels[form.category])
+                        if (reference == null) {
+                            SequoOutlineButton(onClick = { focus.clearFocus(); showCategories = true }, Modifier.fillMaxWidth(), enabled = !isSaving) {
+                                Text(categoryLine.ifEmpty { appText(Res.string.catalog_category_choose) })
+                            }
+                        } else {
+                            Text(categoryLine.ifEmpty { label(reference.category) }, style = MaterialTheme.typography.titleMedium)
+                            WizardHelp(Res.string.catalog_wizard_category_linked)
+                            if (!reference.compatibleWith(form.category)) {
+                                SequoOutlineButton(onClick = { chooseReference(reference) }, enabled = !isSaving) {
+                                    Text(appText(Res.string.catalog_wizard_apply_reference_category))
+                                }
+                            }
+                        }
+                        ProductTypePicker(form, !isSaving) { form = form.copy(subtype = it) }
+                    }
+                    WizardPanel {
+                        CatalogEditorInput(form.detail, { form = form.copy(detail = it.catalogSingleParagraph()) },
+                            Res.string.catalog_wizard_description_optional, minLines = 2, enabled = !isSaving)
+                        CatalogEditorInput(form.note, { form = form.copy(note = it.catalogSingleParagraph()) },
+                            Res.string.catalog_wizard_note_optional, enabled = !isSaving)
+                    }
                 }
             }
             CatalogDraftStep.PRICING -> {
@@ -418,7 +499,7 @@ internal fun NewProductEditor(
                 }
             }
             CatalogDraftStep.DELIVERY -> {
-                if (caps.allowsPackagedVolume) WizardPanel {
+                if (!isLinked && caps.allowsPackagedVolume) WizardPanel {
                     CatalogEditorInput(form.volume, { form = form.copy(volume = it) }, Res.string.catalog_wizard_capacity,
                         enabled = !isSaving, decimal = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -438,6 +519,11 @@ internal fun NewProductEditor(
                         Res.string.catalog_wizard_weight_optional, numeric = true,
                         help = Res.string.catalog_wizard_weight_details, enabled = !isSaving)
                     CatalogCheckbox(Res.string.catalog_editor_bulky, form.bulky, !isSaving) { form = form.copy(bulky = it) }
+                    if (isLinked) {
+                        CatalogSwitch(Res.string.catalog_out_of_stock, form.outOfStock, !isSaving) {
+                            form = form.copy(outOfStock = it)
+                        }
+                    }
                     if (allowSealed) {
                         CatalogCheckbox(Res.string.catalog_standard_product, sealed, !isSaving) {
                             form = form.copy(sealed = it, available = it && form.available)
@@ -486,8 +572,13 @@ internal fun NewProductEditor(
             error?.let { VendorInlineError(appText(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         }
         saveError?.let {
+            val label = when {
+                it.code == ProductLibraryOfferAlreadyLinked -> Res.string.catalog_library_already_linked
+                it.statusCode == 400 || it.statusCode == 422 -> Res.string.catalog_editor_invalid
+                else -> it.userMessage
+            }
             VendorInlineError(
-                appText(if (it.statusCode == 400 || it.statusCode == 422) Res.string.catalog_editor_invalid else it.userMessage),
+                appText(label),
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
@@ -518,6 +609,26 @@ internal fun NewProductEditor(
             TextButton(onClick = { confirmDiscard = true }, enabled = !isSaving) {
                 Text(appText(Res.string.catalog_editor_discard_draft))
             }
+        }
+    }
+}
+
+@Composable
+private fun ProductSourceChoice(enabled: Boolean, onLibrary: () -> Unit, onCustom: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(appText(Res.string.catalog_library_source_title), style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.semantics { heading() })
+        WizardPanel {
+            SequoActionButton(onClick = onLibrary, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text(appText(Res.string.catalog_library_source_library))
+            }
+            WizardHelp(Res.string.catalog_library_source_library_hint)
+        }
+        WizardPanel {
+            SequoOutlineButton(onClick = onCustom, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text(appText(Res.string.catalog_library_source_custom))
+            }
+            WizardHelp(Res.string.catalog_library_source_custom_hint)
         }
     }
 }

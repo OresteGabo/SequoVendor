@@ -62,8 +62,10 @@ internal fun CatalogProduct.matchesCatalogFilter(filter: CatalogListFilter): Boo
     }
 
 private fun CatalogProduct.matches(terms: List<String>, displayCategory: String): Boolean {
+    val pack = productLibraryItem
     val searchable = (
-        listOfNotNull(name, detail, category, subcategory, merchantReference, publicReference, productReference?.name, displayCategory) +
+        listOfNotNull(name, detail, category, subcategory, merchantReference, publicReference, productReference?.name,
+            displayCategory, pack?.nameFr, pack?.brand, pack?.variant, pack?.barcode, pack?.packSummary) +
             productReference?.aliases.orEmpty()
         ).joinToString(" ").searchKey()
     return terms.all(searchable::contains)

@@ -53,6 +53,8 @@ internal class CatalogGalleryPreviewClient(
         val Webp = ContentType("image", "webp")
         val LocalCatalogHosts = setOf("localhost", "127.0.0.1", "10.0.2.2")
         const val CatalogId = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"
-        val CatalogImagePath = Regex("/api/catalog/(products/$CatalogId/image|merchant-images/$CatalogId/(logo|cover)/$CatalogId)")
+        val CatalogImagePath = Regex(
+            "/api/catalog/(products/$CatalogId/image|merchant-images/$CatalogId/(logo|cover)/$CatalogId|packaged-items/$CatalogId/images/$CatalogId)",
+        )
     }
 }

@@ -257,6 +257,8 @@ data class CatalogProduct(
     val photoRequired: Boolean = false,
     val imageUrl: String? = null,
     val productReference: dev.orestegabo.sequovendor.core.catalog.CatalogProductReference? = null,
+    val productLibraryItemId: String? = null,
+    val productLibraryItem: dev.orestegabo.sequovendor.core.catalog.ProductLibraryItem? = null,
     val sharedReferenceCleared: Boolean = false,
     val unitDeliveryWeightGrams: Int? = null,
     val bulky: Boolean = false,

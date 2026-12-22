@@ -228,6 +228,7 @@ import dev.orestegabo.sequovendor.ui.catalog.CatalogEntryRequest
 import dev.orestegabo.sequovendor.ui.catalog.CatalogCameraResult
 import dev.orestegabo.sequovendor.ui.catalog.CatalogPhotoUpload
 import dev.orestegabo.sequovendor.ui.catalog.CatalogGalleryActions
+import dev.orestegabo.sequovendor.ui.catalog.ProductLibraryActions
 import dev.orestegabo.sequovendor.ui.components.VendorCard
 import dev.orestegabo.sequovendor.ui.components.VendorInlineError
 import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
@@ -3244,6 +3245,16 @@ internal fun SequoVendorShell(
                             loadCategories = { catalogRepository.categories() },
                             loadProductSuggestions = { query -> catalogRepository.productSuggestions(query) },
                             loadEssentialProducts = { catalogRepository.essentialProducts() },
+                            libraryActions = (catalogRepository as? NetworkVendorCatalogRepository)?.let { repository ->
+                                ProductLibraryActions(
+                                    find = repository::packagedItems,
+                                    requests = { repository.packagedItemRequests(activeSession.merchantId) },
+                                    submit = { repository.requestPackagedItem(activeSession.merchantId, it) },
+                                    loadImage = { source ->
+                                        if (sameMerchantSession()) galleryPreviewClient?.load(source) else null
+                                    },
+                                )
+                            },
                             onSaveOptions = if (activeSession.localMode) null else ::saveProductOptions,
                             optionsWriteResult = optionsWriteResult,
                             onSetProductActive = ::setProductActive,
