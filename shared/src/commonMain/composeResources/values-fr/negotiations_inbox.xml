@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="negotiations_inbox_subtitle">Offres des clients et contre-offres</string>
+    <string name="negotiations_count_action">{count} à traiter</string>
+    <string name="negotiations_count_waiting">{count} en attente</string>
+    <string name="negotiations_filter_action">À traiter</string>
+    <string name="negotiations_filter_waiting">En attente</string>
+    <string name="negotiations_filter_accepted">Acceptées</string>
+    <string name="negotiations_filter_all">Toutes</string>
+    <string name="negotiations_filter_count">{label} ({count})</string>
+    <string name="negotiations_empty_title">Aucune négociation active</string>
+    <string name="negotiations_empty_detail">Lorsqu’un client fait une offre sur un produit admissible, vous pouvez la consulter et y répondre ici.</string>
+    <string name="negotiations_empty_action">Aucune offre à traiter</string>
+    <string name="negotiations_empty_waiting">Aucune négociation en attente</string>
+    <string name="negotiations_empty_accepted">Aucune négociation acceptée</string>
+    <string name="negotiations_empty_filter_help">Choisissez un autre onglet pour voir vos autres négociations.</string>
+    <string name="negotiations_rules_open">Voir les règles de négociation</string>
+    <string name="negotiations_rules_title">Règles de négociation</string>
+    <string name="negotiations_rules_products">Produits admissibles</string>
+    <string name="negotiations_rules_products_detail">Les clients peuvent proposer un prix inférieur au prix affiché si la négociation est activée pour un produit admissible. Ce réglage se gère par produit dans votre catalogue.</string>
+    <string name="negotiations_minimum_title">Prix minimum privé</string>
+    <string name="negotiations_minimum_detail">Vous pouvez fixer un prix minimum dans la fiche du produit. Les clients ne voient pas ce montant et ne peuvent pas soumettre une offre inférieure.</string>
+    <string name="negotiations_rules_attempts">Nombre d’offres et de contre-offres limité</string>
+    <string name="negotiations_rules_attempts_detail">Chaque partie dispose d’un nombre limité de propositions pour le même client, la même boutique et le même produit. Ouvrez la négociation pour voir les tentatives restantes.</string>
+    <string name="negotiations_rules_agreement">Prix convenu au paiement</string>
+    <string name="negotiations_rules_agreement_detail">Une fois accepté, le prix convenu du produit est disponible pour ce client jusqu’à l’expiration affichée. Les options payantes et la livraison sont facturées séparément.</string>
+    <string name="negotiations_offer_received">Offre reçue</string>
+    <string name="negotiations_waiting_customer">En attente du client</string>
+    <string name="negotiations_agreed_price">Prix convenu</string>
+    <string name="negotiations_valid_until">Valable jusqu’au {time}</string>
+    <string name="negotiations_accept_price">Accepter {price}</string>
+    <string name="negotiations_accept_unavailable">Cette offre ne peut plus être acceptée avec les prix actuellement définis.</string>
+    <string name="negotiations_product_unavailable">Produit indisponible</string>
+    <string name="negotiations_close_rules">Fermer les règles</string>
+</resources>

@@ -45,11 +45,12 @@ internal fun VendorTopAppBar(
     backEnabled: Boolean = true,
     onRefresh: (() -> Unit)? = null,
     refreshEnabled: Boolean = true,
+    notificationsEnabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val isDetail = orderReference != null || sectionTitle != null
     val title = sectionTitle ?: if (orderReference != null) appText(Res.string.order_detail_title) else section.title()
-    val subtitle = if (sectionTitle != null) sectionSubtitle else orderReference ?: section.subtitle()
+    val subtitle = sectionSubtitle ?: if (sectionTitle != null) null else orderReference ?: section.subtitle()
 
     Surface(modifier = modifier.fillMaxWidth(), color = colors.background) {
         Row(
@@ -89,12 +90,17 @@ internal fun VendorTopAppBar(
             }
             if (onRefresh != null) {
                 IconButton(onClick = onRefresh, enabled = refreshEnabled) {
-                    val label = if (section == VendorSection.Returns) Res.string.returns_refresh else Res.string.store_refresh
+                    val label = when (section) {
+                        VendorSection.Returns -> Res.string.returns_refresh
+                        VendorSection.Negotiations -> Res.string.account_negotiation_refresh
+                        else -> Res.string.store_refresh
+                    }
                     Icon(Icons.Filled.Refresh, appText(label), modifier = Modifier.size(23.dp))
                 }
             }
-            if (section != VendorSection.Notifications && (onRefresh == null || section == VendorSection.Returns)) {
-                IconButton(onClick = onNotificationsClick) {
+            val keepsNotifications = section == VendorSection.Returns || section == VendorSection.Negotiations
+            if (section != VendorSection.Notifications && (onRefresh == null || keepsNotifications)) {
+                IconButton(onClick = onNotificationsClick, enabled = notificationsEnabled) {
                     BadgedBox(badge = {
                         if (unreadCount > 0) Badge { Text(if (unreadCount > 99) "99+" else unreadCount.toString()) }
                     }) {
@@ -124,6 +130,7 @@ internal fun VendorSection.title(): String = when (this) {
     VendorSection.Notifications -> appText(Res.string.nav_notifications)
     VendorSection.Account -> appText(Res.string.nav_account)
     VendorSection.Returns -> appText(Res.string.finance_returns)
+    VendorSection.Negotiations -> appText(Res.string.account_negotiations)
     VendorSection.AccountProfile -> appText(Res.string.vendor_settings_profile)
     VendorSection.StaffAccess -> appText(Res.string.vendor_settings_staff_roles)
     VendorSection.NotificationSettings -> appText(Res.string.account_notifications_entry)
@@ -141,5 +148,5 @@ private fun VendorSection.subtitle(): String = when (this) {
     VendorSection.Account -> appText(Res.string.vendor_settings_subtitle)
     VendorSection.Returns -> appText(Res.string.returns_subtitle)
     VendorSection.AccountProfile, VendorSection.StaffAccess, VendorSection.NotificationSettings,
-    VendorSection.SellerHelp, VendorSection.Moderation -> ""
+    VendorSection.SellerHelp, VendorSection.Moderation, VendorSection.Negotiations -> ""
 }

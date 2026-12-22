@@ -214,9 +214,12 @@ import dev.orestegabo.sequovendor.ui.account.AccountContent
 import dev.orestegabo.sequovendor.ui.account.SettingsHelpDetails
 import dev.orestegabo.sequovendor.ui.account.SettingsProfileDetails
 import dev.orestegabo.sequovendor.ui.account.SettingsStaffDetails
+import dev.orestegabo.sequovendor.ui.account.NegotiationActionSelection
 import dev.orestegabo.sequovendor.ui.account.NegotiationDrafts
 import dev.orestegabo.sequovendor.ui.account.NegotiationReply
-import dev.orestegabo.sequovendor.ui.account.NegotiationsDialog
+import dev.orestegabo.sequovendor.ui.account.NegotiationsContent
+import dev.orestegabo.sequovendor.ui.account.displayProductName
+import dev.orestegabo.sequovendor.ui.account.negotiationInboxSubtitle
 import dev.orestegabo.sequovendor.ui.navigation.VendorBackHandler
 import dev.orestegabo.sequovendor.ui.catalog.CatalogContent
 import dev.orestegabo.sequovendor.ui.catalog.CatalogEntryRequest
@@ -248,6 +251,7 @@ import dev.orestegabo.sequovendor.ui.store.StoreContent
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import sequovendor.shared.generated.resources.Res
+import sequovendor.shared.generated.resources.account_negotiation_thread
 import sequovendor.shared.generated.resources.store_sync_loading
 import sequovendor.shared.generated.resources.store_sync_conflict
 import sequovendor.shared.generated.resources.store_sync_invalid
@@ -1000,7 +1004,11 @@ internal fun SequoVendorShell(
     LaunchedEffect(workspaceKey) { reopenOrdersFor = null }
     var approvedShopSetup by remember(workspaceKey) { mutableStateOf<VendorApplicationStatus?>(null) }
     val currentSection = destinations.last()
+    fun isNegotiationsOpen() = destinations.last() == VendorSection.Negotiations
+    val negotiationsOpen = currentSection == VendorSection.Negotiations
+    var negotiationActionInProgressId by remember(workspaceKey) { mutableStateOf<String?>(null) }
     fun openSection(section: VendorSection) {
+        if (isNegotiationsOpen() && negotiationActionInProgressId != null) return
         val existingIndex = destinations.indexOf(section)
         destinations = if (existingIndex >= 0) destinations.take(existingIndex + 1) else destinations + section
     }
@@ -1087,9 +1095,8 @@ internal fun SequoVendorShell(
     var notificationTapUnavailable by remember(workspaceKey) { mutableStateOf(false) }
     var processingPushTap by remember(workspaceKey) { mutableStateOf(false) }
     var pushRetry by remember(workspaceKey) { mutableStateOf(0) }
-    var negotiationActionInProgressId by remember(workspaceKey) { mutableStateOf<String?>(null) }
-    var negotiationsOpen by remember(workspaceKey) { mutableStateOf(false) }
     var selectedNegotiationId by remember(workspaceKey) { mutableStateOf<String?>(null) }
+    var selectedNegotiationAction by remember(workspaceKey) { mutableStateOf<NegotiationActionSelection?>(null) }
     var negotiationDetail by remember(workspaceKey) { mutableStateOf<VendorNegotiationThread?>(null) }
     var negotiationDetailCurrent by remember(workspaceKey) { mutableStateOf(false) }
     var negotiationListFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
@@ -1540,9 +1547,11 @@ internal fun SequoVendorShell(
         }
     }
 
-    fun selectNegotiation(threadId: String?) {
+    fun selectNegotiation(threadId: String?, action: NegotiationActionSelection? = null) {
+        if (negotiationActionInProgressId != null) return
         negotiationReadGeneration++
         selectedNegotiationId = threadId
+        selectedNegotiationAction = action
         negotiationDetail = negotiations.firstOrNull { it.id == threadId }
         negotiationReplyPending = false
         negotiationDetailCurrent = false
@@ -1553,26 +1562,18 @@ internal fun SequoVendorShell(
     fun openNegotiations(threadId: String? = null) {
         if (!sameMerchantSession() || shopPickerOpen || negotiationActionInProgressId != null) return
         selectNegotiation(threadId)
-        negotiationsOpen = true
-    }
-
-    fun leaveNegotiations() {
-        if (negotiationActionInProgressId != null) return
-        if (selectedNegotiationId != null) selectNegotiation(null)
-        else {
-            negotiationsOpen = false
-            negotiationReadGeneration++
-            negotiationsLoading = false
+        if (!isNegotiationsOpen()) {
+            destinations = destinations.filterNot { it == VendorSection.Negotiations } + VendorSection.Negotiations
         }
     }
 
     suspend fun refreshNegotiations(includeInbox: Boolean = false, afterReply: Boolean = false) {
-        if (!sameMerchantSession() || !negotiationsOpen || !workspaceResumed ||
+        if (!sameMerchantSession() || !isNegotiationsOpen() || !workspaceResumed ||
             (!afterReply && negotiationActionInProgressId != null)
         ) return
         val threadId = selectedNegotiationId
         val generation = ++negotiationReadGeneration
-        fun current() = sameMerchantSession() && negotiationsOpen && workspaceResumed &&
+        fun current() = sameMerchantSession() && isNegotiationsOpen() && workspaceResumed &&
             negotiationReadGeneration == generation && selectedNegotiationId == threadId
         val readInbox = includeInbox || threadId == null
         negotiationsLoading = true
@@ -1630,7 +1631,7 @@ internal fun SequoVendorShell(
 
     fun submitNegotiationReply(reply: NegotiationReply?) {
         val thread = negotiationDetail ?: return
-        if (!sameMerchantSession() || !workspaceResumed || !negotiationsOpen || shopPickerOpen ||
+        if (!sameMerchantSession() || !workspaceResumed || !isNegotiationsOpen() || shopPickerOpen ||
             negotiationActionInProgressId != null || negotiationsLoading || selectedNegotiationId != thread.id ||
             thread.merchantId != activeSession.merchantId || !negotiationDetailCurrent
         ) return
@@ -2195,10 +2196,12 @@ internal fun SequoVendorShell(
     }
 
     fun openIncomingOrder(order: MerchantSubOrder, keepFocus: Boolean = false, verifyBeforeActions: Boolean = false): Boolean {
-        if (!sameMerchantSession() || !workspaceResumed || order.merchantId != activeSession.merchantId) return false
+        if (!sameMerchantSession() || !workspaceResumed || order.merchantId != activeSession.merchantId ||
+            negotiationActionInProgressId != null
+        ) return false
         publicPreviewOpen = false
-        if (negotiationsOpen) {
-            negotiationsOpen = false
+        if (isNegotiationsOpen()) {
+            destinations = destinations.dropLast(1)
             negotiationReadGeneration++
         }
         closeOrderDetail()
@@ -2679,6 +2682,7 @@ internal fun SequoVendorShell(
         !shopPickerOpen && !storefrontOpen && !processingPushTap &&
         !notificationPreferenceSaving && notificationPreference?.inAppEnabled == true &&
         dashboardConnectionState == DashboardConnectionState.Connected && orderActionInProgressId == null &&
+        negotiationActionInProgressId == null &&
         (focusedIncomingOrderId == null || focusedIncomingOrderId != detailOrder?.id)
     val currentIncomingVisualEnabled by rememberUpdatedState(incomingVisualEnabled)
     LaunchedEffect(workspaceKey, workspaceResumed, incomingOrders) {
@@ -2807,9 +2811,11 @@ internal fun SequoVendorShell(
     }
     LaunchedEffect(workspaceKey, pushActions.pendingTap, workspaceResumed, shopPickerOpen, pushRetry, negotiationActionInProgressId) {
         val id = pushActions.pendingTap ?: return@LaunchedEffect
-        if (activeSession.localMode || !workspaceResumed || shopPickerOpen || !sameMerchantSession()) return@LaunchedEffect
+        if (activeSession.localMode || !workspaceResumed || shopPickerOpen || !sameMerchantSession() ||
+            negotiationActionInProgressId != null
+        ) return@LaunchedEffect
         fun currentTap() = sameMerchantSession() && workspaceResumed && !shopPickerOpen &&
-            VendorPushBridge.notifications.value.pendingTap == id
+            negotiationActionInProgressId == null && VendorPushBridge.notifications.value.pendingTap == id
         fun settleTap(failure: ApiFailure? = null) {
             if (!currentTap()) return
             notificationTapOffline = failure?.canRetryPushRequest() == true
@@ -2844,7 +2850,7 @@ internal fun SequoVendorShell(
                                 }
                                 null -> if (destinations.last() != VendorSection.Notifications) settleTap()
                             }
-                        } else if (threadId == null || negotiationActionInProgressId == null) {
+                        } else {
                             if (threadId != null) openNegotiations(threadId)
                             settleTap()
                         }
@@ -2858,8 +2864,8 @@ internal fun SequoVendorShell(
     }
 
     LaunchedEffect(negotiationRepository, negotiationsOpen, selectedNegotiationId, workspaceResumed) {
-        if (!workspaceResumed) negotiationDetailCurrent = false
-        else if (negotiationsOpen) refreshNegotiations()
+        if (negotiationsOpen && workspaceResumed) refreshNegotiations()
+        else negotiationDetailCurrent = false
     }
     LaunchedEffect(negotiationEvents, workspaceResumed, activeSession.accessToken) {
         val events = negotiationEvents ?: return@LaunchedEffect
@@ -2867,24 +2873,35 @@ internal fun SequoVendorShell(
         if (!workspaceResumed) return@LaunchedEffect
         events.listen(workspaceKey, token) { signal ->
             if (!sameMerchantSession() || !workspaceResumed) return@listen
-            if (negotiationsOpen) refreshNegotiations(includeInbox = true)
+            if (isNegotiationsOpen()) refreshNegotiations(includeInbox = true)
             refreshNotifications(showLoading = false, expectedMessageId = (signal as? VendorNegotiationSignal.Updated)?.messageId)
         }
     }
-    val selectedNegotiationExpiry = negotiationDetail?.takeIf { it.status == VendorNegotiationStatus.ACCEPTED }?.lockExpiresAt
-    LaunchedEffect(negotiationsOpen, selectedNegotiationId, workspaceResumed, selectedNegotiationExpiry) {
-        if (!negotiationsOpen || !workspaceResumed || selectedNegotiationId == null) return@LaunchedEffect
-        val expiresAt = selectedNegotiationExpiry?.let { runCatching { Instant.parse(it) }.getOrNull() }
-            ?: return@LaunchedEffect
+    val nextNegotiationExpiry = remember(negotiationsOpen, selectedNegotiationId, negotiations, negotiationDetail) {
+        if (!negotiationsOpen) null
+        else {
+            val checkedAt = Clock.System.now()
+            val threads = if (selectedNegotiationId == null) negotiations else listOfNotNull(negotiationDetail)
+            threads.asSequence()
+                .filter { it.status == VendorNegotiationStatus.ACCEPTED }
+                .mapNotNull { it.lockExpiresAt?.let { deadline -> runCatching { Instant.parse(deadline) }.getOrNull() } }
+                .filter { selectedNegotiationId != null || it > checkedAt }
+                .minOrNull()
+        }
+    }
+    LaunchedEffect(negotiationsOpen, selectedNegotiationId, workspaceResumed, nextNegotiationExpiry) {
+        if (!negotiationsOpen || !workspaceResumed) return@LaunchedEffect
+        val expiresAt = nextNegotiationExpiry ?: return@LaunchedEffect
         delay((expiresAt - Clock.System.now()).inWholeMilliseconds.coerceAtLeast(0) + 1)
         refreshNegotiations(includeInbox = true)
     }
 
     fun navigateBack() {
-        if (currentSection == VendorSection.Orders && detailOrder != null) {
-            closeOrderDetail()
-        } else if (destinations.size > 1) {
-            destinations = destinations.dropLast(1)
+        if (isNegotiationsOpen() && negotiationActionInProgressId != null) return
+        when {
+            isNegotiationsOpen() && selectedNegotiationId != null -> selectNegotiation(null)
+            currentSection == VendorSection.Orders && detailOrder != null -> closeOrderDetail()
+            destinations.size > 1 -> destinations = destinations.dropLast(1)
         }
     }
     // Child editors and Material dialogs handle Back before the workspace history.
@@ -2950,6 +2967,7 @@ internal fun SequoVendorShell(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = negotiationActionInProgressId == null,
         drawerContent = {
             VendorDrawer(
                 drawerState = drawerState,
@@ -2980,21 +2998,37 @@ internal fun SequoVendorShell(
                         modifier = Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding(),
                         orderReference = orderReference,
                         onBack = if (showBack) ::navigateBack else null,
+                        backEnabled = negotiationActionInProgressId == null,
                         onMenuClick = { scope.launch { drawerState.open() } },
                         onNotificationsClick = { openSection(VendorSection.Notifications) },
                         unreadCount = notificationsUnread,
                         sectionTitle = when {
                             viewingStore -> appText(Res.string.vendor_settings_store_hours)
                             viewingHelp -> appText(Res.string.vendor_settings_help)
+                            negotiationsOpen && selectedNegotiationId != null -> appText(Res.string.account_negotiation_thread)
                             else -> null
                         },
-                        sectionSubtitle = if (viewingHelp) appText(Res.string.vendor_seller_help_subtitle) else storeSubtitle,
+                        sectionSubtitle = when {
+                            viewingHelp -> appText(Res.string.vendor_seller_help_subtitle)
+                            negotiationsOpen && selectedNegotiationId == null -> negotiationInboxSubtitle(negotiations)
+                            negotiationsOpen -> negotiationDetail?.let { it.displayProductName() }
+                            else -> storeSubtitle
+                        },
                         onRefresh = when {
                             viewingStore -> ::refreshStore
                             viewingReturns && !activeSession.localMode -> ({ returnsRefresh += 1 })
+                            negotiationsOpen -> ({
+                                scope.launch { refreshNegotiations(includeInbox = true) }
+                                Unit
+                            })
                             else -> null
                         },
-                        refreshEnabled = if (viewingReturns) !returnsLoading else !storeBusy,
+                        refreshEnabled = when {
+                            viewingReturns -> !returnsLoading
+                            negotiationsOpen -> !negotiationsLoading && negotiationActionInProgressId == null
+                            else -> !storeBusy
+                        },
+                        notificationsEnabled = negotiationActionInProgressId == null,
                     )
                     if (viewingStore) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -3021,7 +3055,7 @@ internal fun SequoVendorShell(
                     }),
                 verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
             ) {
-                if (activeSession.localMode && !catalogUsesOwnHeader) VendorDemoNotice()
+                if (activeSession.localMode && !catalogUsesOwnHeader && !negotiationsOpen) VendorDemoNotice()
                 val showSuspensionBanner = shopSuspended &&
                     (currentSection == VendorSection.Orders || currentSection == VendorSection.Store)
                 if ((currentSection == VendorSection.Dashboard || showSuspensionBanner) && openModeration != null) {
@@ -3293,6 +3327,30 @@ internal fun SequoVendorShell(
                             onRequestPushPermission = onRequestPushPermission,
                             modifier = Modifier.fillMaxSize(),
                         )
+                        VendorSection.Negotiations -> {
+                            val threadId = selectedNegotiationId
+                            val canRespond = workspaceResumed && negotiationDetailCurrent && !negotiationsLoading
+                            NegotiationsContent(
+                                threads = negotiations,
+                                selectedId = threadId,
+                                detail = negotiationDetail,
+                                loading = negotiationsLoading,
+                                failure = if (threadId == null) negotiationListFailure else negotiationDetailFailure,
+                                actionFailure = threadId?.let(negotiationActionFailures::get),
+                                submitting = negotiationActionInProgressId != null,
+                                actionsCurrent = canRespond,
+                                pendingReply = negotiationReplyPending,
+                                localMode = activeSession.localMode,
+                                timezone = store.editableStoreSettings().timezone,
+                                drafts = negotiationDrafts,
+                                selectedAction = selectedNegotiationAction,
+                                onOpenThread = ::selectNegotiation,
+                                onSubmit = { submitNegotiationReply(it) },
+                                onRetry = { submitNegotiationReply(null) },
+                                onReviewCurrent = { scope.launch { refreshNegotiations(includeInbox = true) } },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                         VendorSection.Returns -> ReturnsInboxContent(
                             returns = merchantReturns,
                             checkedAt = returnsCheckedAt,
@@ -3394,30 +3452,6 @@ internal fun SequoVendorShell(
             loadImage = { source -> galleryPreviewClient?.load(source)?.takeIf { sameMerchantSession() } },
             onRefresh = { firstShopRefresh++ },
             onClose = { publicPreviewOpen = false },
-        )
-    }
-    if (negotiationsOpen) {
-        val threadId = selectedNegotiationId
-        val canRespond = workspaceResumed && negotiationDetailCurrent && !negotiationsLoading
-        NegotiationsDialog(
-            threads = negotiations,
-            selectedId = threadId,
-            detail = negotiationDetail,
-            loading = negotiationsLoading,
-            failure = if (threadId == null) negotiationListFailure else negotiationDetailFailure,
-            actionFailure = threadId?.let(negotiationActionFailures::get),
-            submitting = negotiationActionInProgressId != null,
-            actionsCurrent = canRespond,
-            pendingReply = negotiationReplyPending,
-            localMode = activeSession.localMode,
-            timezone = store.editableStoreSettings().timezone,
-            drafts = negotiationDrafts,
-            onOpenThread = ::selectNegotiation,
-            onRefresh = { scope.launch { refreshNegotiations(includeInbox = true) } },
-            onBack = ::leaveNegotiations,
-            onSubmit = { submitNegotiationReply(it) },
-            onRetry = { submitNegotiationReply(null) },
-            onReviewCurrent = { scope.launch { refreshNegotiations(includeInbox = true) } },
         )
     }
     incomingPresentation?.takeIf { incomingVisualEnabled }?.let { incoming ->

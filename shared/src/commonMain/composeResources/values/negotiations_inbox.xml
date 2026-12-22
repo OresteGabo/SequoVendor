@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="negotiations_inbox_subtitle">Customer offers and counteroffers</string>
+    <string name="negotiations_count_action">{count} need action</string>
+    <string name="negotiations_count_waiting">{count} waiting</string>
+    <string name="negotiations_filter_action">Action needed</string>
+    <string name="negotiations_filter_waiting">Waiting</string>
+    <string name="negotiations_filter_accepted">Accepted</string>
+    <string name="negotiations_filter_all">All</string>
+    <string name="negotiations_filter_count">{label} ({count})</string>
+    <string name="negotiations_empty_title">No active negotiations</string>
+    <string name="negotiations_empty_detail">When a customer makes an offer on an eligible product, you can review it and respond here.</string>
+    <string name="negotiations_empty_action">No offers to respond to</string>
+    <string name="negotiations_empty_waiting">No negotiations waiting</string>
+    <string name="negotiations_empty_accepted">No accepted negotiations</string>
+    <string name="negotiations_empty_filter_help">Choose another tab to see your other negotiations.</string>
+    <string name="negotiations_rules_open">View negotiation rules</string>
+    <string name="negotiations_rules_title">Negotiation rules</string>
+    <string name="negotiations_rules_products">Eligible products</string>
+    <string name="negotiations_rules_products_detail">Customers can make an offer below the listed price when negotiation is enabled for an eligible product. You manage this per product in your catalog.</string>
+    <string name="negotiations_minimum_title">Private minimum price</string>
+    <string name="negotiations_minimum_detail">You can set a minimum price in the product editor. Customers cannot see it or submit an offer below it.</string>
+    <string name="negotiations_rules_attempts">Limited offers and counters</string>
+    <string name="negotiations_rules_attempts_detail">Each side has a limited number of offers for the same customer, shop and product. Open a negotiation to see the attempts remaining.</string>
+    <string name="negotiations_rules_agreement">Agreed price at checkout</string>
+    <string name="negotiations_rules_agreement_detail">Once accepted, the agreed product price is available to that customer until the expiry shown. Paid options and delivery are priced separately.</string>
+    <string name="negotiations_offer_received">Offer received</string>
+    <string name="negotiations_waiting_customer">Waiting for the customer</string>
+    <string name="negotiations_agreed_price">Agreed price</string>
+    <string name="negotiations_valid_until">Valid until {time}</string>
+    <string name="negotiations_accept_price">Accept {price}</string>
+    <string name="negotiations_accept_unavailable">This offer can no longer be accepted with the current price settings.</string>
+    <string name="negotiations_product_unavailable">Product unavailable</string>
+    <string name="negotiations_close_rules">Close rules</string>
+</resources>

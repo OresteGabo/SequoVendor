@@ -132,7 +132,9 @@ internal fun VendorDrawer(
                 DrawerRow(Icons.AutoMirrored.Outlined.Undo, Res.string.finance_returns, section == VendorSection.Returns) {
                     onOpenSection(VendorSection.Returns)
                 }
-                DrawerRow(Icons.Outlined.Forum, Res.string.account_negotiations, onClick = onOpenNegotiations)
+                DrawerRow(Icons.Outlined.Forum, Res.string.account_negotiations, section == VendorSection.Negotiations) {
+                    onOpenNegotiations()
+                }
                 DrawerRow(Icons.Outlined.CreditCard, Res.string.vendor_drawer_sales_payouts, onClick = onOpenPayouts)
                 HorizontalDivider(Modifier.padding(top = 12.dp), color = colors.outlineVariant)
                 DrawerGroupTitle(Res.string.vendor_drawer_shortcuts)

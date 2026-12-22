@@ -4,38 +4,44 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeContentPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import dev.orestegabo.sequo.design.SequoActionButton
 import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequo.design.SequoOutlineButton
-import dev.orestegabo.sequo.design.SequoPageHeader
 import dev.orestegabo.sequovendor.core.negotiation.VendorNegotiationPendingReply
 import dev.orestegabo.sequovendor.core.network.ApiFailure
 import dev.orestegabo.sequovendor.core.network.ApiFailureKind
@@ -57,6 +63,7 @@ import dev.orestegabo.sequovendor.ui.components.VendorTextField
 import dev.orestegabo.sequovendor.ui.components.VendorTitleStatusRow
 import org.jetbrains.compose.resources.StringResource
 import sequovendor.shared.generated.resources.*
+import kotlin.time.Clock
 
 internal data class NegotiationReply(
     val thread: VendorNegotiationThread,
@@ -94,7 +101,7 @@ internal class NegotiationDraft {
 }
 
 @Composable
-internal fun NegotiationsDialog(
+internal fun NegotiationsContent(
     threads: List<VendorNegotiationThread>,
     selectedId: String?,
     detail: VendorNegotiationThread?,
@@ -107,95 +114,127 @@ internal fun NegotiationsDialog(
     localMode: Boolean,
     timezone: String,
     drafts: NegotiationDrafts,
-    onOpenThread: (String) -> Unit,
-    onRefresh: () -> Unit,
-    onBack: () -> Unit,
+    selectedAction: NegotiationActionSelection?,
+    onOpenThread: (String, NegotiationActionSelection?) -> Unit,
     onSubmit: (NegotiationReply) -> Unit,
     onRetry: () -> Unit,
     onReviewCurrent: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val back = { if (!submitting) onBack() }
-    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().safeContentPadding()) {
-                SequoPageHeader(
-                    title = appText(if (selectedId == null) Res.string.account_negotiations else Res.string.account_negotiation_thread),
-                    navigationIcon = {
-                        IconButton(onClick = back, enabled = !submitting) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, appText(Res.string.cd_back))
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = onRefresh, enabled = !loading && !submitting) {
-                            Icon(Icons.Filled.Refresh, appText(Res.string.account_negotiation_refresh))
-                        }
-                    },
-                )
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = SequoDesign.ScreenGutter),
-                    contentPadding = PaddingValues(bottom = SequoDesign.SectionGap),
-                    verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
-                ) {
-                    if (localMode) item(key = "demo") {
-                        Text(appText(Res.string.account_negotiation_demo), style = MaterialTheme.typography.bodySmall)
+    var filterName by rememberSaveable { mutableStateOf(NegotiationInboxFilter.ActionNeeded.name) }
+    var showRules by rememberSaveable { mutableStateOf(false) }
+    val filter = NegotiationInboxFilter.valueOf(filterName)
+    val listState = rememberLazyListState()
+    LaunchedEffect(selectedId, filter) { listState.requestScrollToItem(0) }
+    val now = Clock.System.now()
+    val visible = if (selectedId == null) threads.filter { filter.includes(it, now) } else emptyList()
+    if (showRules) NegotiationRulesSheet(onDismiss = { showRules = false })
+
+    Column(modifier.imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (selectedId == null && (threads.isNotEmpty() || !loading && failure == null)) {
+            NegotiationFilters(filter, threads, now) { filterName = it.name }
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            state = listState,
+            contentPadding = PaddingValues(
+                start = SequoDesign.ScreenGutter,
+                end = SequoDesign.ScreenGutter,
+                bottom = SequoDesign.SectionGap,
+            ),
+            verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
+        ) {
+            if (localMode) item(key = "demo") {
+                Text(appText(Res.string.account_negotiation_demo), style = MaterialTheme.typography.bodySmall)
+            }
+            if (loading) item(key = "loading") {
+                VendorLoadingIndicator(appText(Res.string.account_negotiation_loading))
+            }
+            if (submitting) item(key = "submitting") {
+                VendorLoadingIndicator(appText(Res.string.account_negotiation_saving))
+            }
+            if (failure != null) item(key = "read-error") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    VendorInlineError(appText(failure.userMessage))
+                    if (detail != null || selectedId == null && threads.isNotEmpty()) {
+                        Text(appText(Res.string.account_negotiation_cached), style = MaterialTheme.typography.bodySmall)
                     }
-                    if (loading) item(key = "loading") {
-                        VendorLoadingIndicator(appText(Res.string.account_negotiation_loading))
-                    }
-                    if (submitting) item(key = "submitting") {
-                        VendorLoadingIndicator(appText(Res.string.account_negotiation_saving))
-                    }
-                    if (failure != null) item(key = "read-error") {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            VendorInlineError(appText(failure.userMessage))
-                            if (detail != null || selectedId == null && threads.isNotEmpty()) {
-                                Text(appText(Res.string.account_negotiation_cached), style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                    if (selectedId == null) {
-                        if (threads.isEmpty() && !loading && failure == null) item(key = "empty") {
-                            Text(appText(Res.string.account_negotiation_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        items(threads, key = { "negotiation-${it.id}" }) { thread ->
-                            NegotiationInboxItem(thread, onOpenThread)
-                        }
-                    } else {
-                        if (actionFailure != null || pendingReply) item(key = "response-error") {
-                            NegotiationRecovery(actionFailure, pendingReply, actionsCurrent, submitting || loading, onRetry, onReviewCurrent)
-                        }
-                        if (detail != null) {
-                            item(key = "summary-${detail.id}") { NegotiationOfferSummary(detail, timezone) }
-                            if (detail.allowedActions.isNotEmpty()) item(key = "reply-${detail.id}") {
-                                NegotiationActions(detail, drafts.forOffer(detail), actionsCurrent && !submitting && !pendingReply, onSubmit)
-                            }
-                            if (detail.messages.isNotEmpty()) item(key = "history-heading") {
-                                Text(appText(Res.string.account_negotiation_history), style = MaterialTheme.typography.titleMedium)
-                            }
-                            items(detail.messages, key = { "history-${it.id}" }) { entry ->
-                                NegotiationHistoryEntry(entry, timezone)
-                            }
+                }
+            }
+            if (selectedId == null) {
+                if (visible.isEmpty() && !loading && failure == null) {
+                    item(key = "empty") { NegotiationInboxEmpty(filter, threads.isNotEmpty()) { showRules = true } }
+                    if (threads.isEmpty() && !localMode) item(key = "private-price") { NegotiationPrivatePriceCard() }
+                } else if (visible.isNotEmpty()) {
+                    item(key = "rules-shortcut") {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                            TextButton(onClick = { showRules = true }) { Text(appText(Res.string.negotiations_rules_open)) }
                         }
                     }
                 }
+                items(visible, key = { "negotiation-${it.id}" }) { thread ->
+                    NegotiationInboxItem(thread, timezone, now, !loading && failure == null, onOpenThread)
+                }
+            } else {
+                if (actionFailure != null || pendingReply) item(key = "response-error") {
+                    NegotiationRecovery(actionFailure, pendingReply, actionsCurrent, submitting || loading, onRetry, onReviewCurrent)
+                }
+                if (detail != null) {
+                    item(key = "summary-${detail.id}") { NegotiationOfferSummary(detail, timezone) }
+                    if (detail.allowedActions.isNotEmpty()) item(key = "reply-${detail.id}") {
+                        NegotiationActions(detail, drafts.forOffer(detail), selectedAction,
+                            actionsCurrent && !submitting && !pendingReply, onSubmit)
+                    }
+                    if (detail.messages.isNotEmpty()) item(key = "history-heading") {
+                        Text(appText(Res.string.account_negotiation_history), Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.titleMedium)
+                    }
+                    items(detail.messages, key = { "history-${it.id}" }) { entry ->
+                        NegotiationHistoryEntry(entry, timezone)
+                    }
+                }
+            }
+        }
+        if (selectedId != null && WindowInsets.ime.getBottom(LocalDensity.current) > 0) {
+            val focus = LocalFocusManager.current
+            val keyboard = LocalSoftwareKeyboardController.current
+            Column(Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter), horizontalAlignment = Alignment.End) {
+                TextButton(onClick = {
+                    focus.clearFocus()
+                    keyboard?.hide()
+                }) { Text(appText(Res.string.catalog_wizard_hide_keyboard)) }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NegotiationInboxItem(thread: VendorNegotiationThread, onOpen: (String) -> Unit) {
-    VendorCard {
-        Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            VendorTitleStatusRow(thread.productName, appText(thread.status.label()), thread.status.tone())
-            thread.latestOfferCfa?.let { KeyValueRow(appText(Res.string.account_negotiation_latest), it.formatCfa()) }
-            NegotiationTurn(thread)
-            if (thread.nextActor == "MERCHANT" && thread.allowedActions.isEmpty()) {
-                Text(appText(Res.string.account_negotiation_replies_unavailable), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun NegotiationRulesSheet(onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(
+                start = SequoDesign.ScreenGutter, end = SequoDesign.ScreenGutter, bottom = 16.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(appText(Res.string.negotiations_rules_title), Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge)
+            val rules = listOf(
+                Res.string.negotiations_rules_products to Res.string.negotiations_rules_products_detail,
+                Res.string.negotiations_minimum_title to Res.string.negotiations_minimum_detail,
+                Res.string.negotiations_rules_attempts to Res.string.negotiations_rules_attempts_detail,
+                Res.string.negotiations_rules_agreement to Res.string.negotiations_rules_agreement_detail,
+            )
+            rules.forEach { (title, detail) ->
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(appText(title), style = MaterialTheme.typography.titleSmall)
+                    Text(appText(detail), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            SequoOutlineButton(onClick = { onOpen(thread.id) }, modifier = Modifier.fillMaxWidth()) {
-                Text(appText(Res.string.account_negotiation_open_thread))
+            SequoOutlineButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text(appText(Res.string.negotiations_close_rules))
             }
         }
     }
@@ -205,7 +244,8 @@ private fun NegotiationInboxItem(thread: VendorNegotiationThread, onOpen: (Strin
 private fun NegotiationOfferSummary(thread: VendorNegotiationThread, timezone: String) {
     VendorCard {
         Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            VendorTitleStatusRow(thread.productName, appText(thread.status.label()), thread.status.tone())
+            val status = thread.statusAt(Clock.System.now())
+            VendorTitleStatusRow(thread.displayProductName(), appText(status.label()), status.tone())
             thread.publicReference?.takeIf(String::isNotBlank)?.let {
                 SelectionContainer { KeyValueRow(appText(Res.string.account_negotiation_reference), it) }
             }
@@ -221,7 +261,7 @@ private fun NegotiationOfferSummary(thread: VendorNegotiationThread, timezone: S
             NegotiationTurn(thread)
             KeyValueRow(appText(Res.string.account_negotiation_customer_attempts), "${thread.customerAttemptsRemaining}/${thread.maxCustomerAttempts}")
             KeyValueRow(appText(Res.string.account_negotiation_attempts), "${thread.merchantAttemptsRemaining}/${thread.maxMerchantAttempts}")
-            thread.acceptedPriceCfa?.let { KeyValueRow(appText(Res.string.account_negotiation_accepted_price), it.formatCfa()) }
+            thread.acceptedPriceCfa?.let { KeyValueRow(appText(Res.string.negotiations_agreed_price), it.formatCfa()) }
             thread.acceptedAt?.let { KeyValueRow(appText(Res.string.account_negotiation_accepted_time), timeLabel(it, timezone)) }
             thread.lockExpiresAt?.let { KeyValueRow(appText(Res.string.account_negotiation_lock_expiry), timeLabel(it, timezone)) }
         }
@@ -278,13 +318,22 @@ private fun NegotiationRecovery(
 private fun NegotiationActions(
     thread: VendorNegotiationThread,
     draft: NegotiationDraft,
+    selectedAction: NegotiationActionSelection?,
     enabled: Boolean,
     onSubmit: (NegotiationReply) -> Unit,
 ) {
-    var action by remember(thread.id, thread.pendingOfferId) { mutableStateOf<VendorNegotiationAction?>(null) }
+    var action by remember(thread.id, thread.pendingOfferId, selectedAction) {
+        mutableStateOf(selectedAction?.takeIf { it.pendingOfferId == thread.pendingOfferId }?.action)
+    }
     val available = thread.allowedActions
     VendorCard {
         Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (enabled && thread.status == VendorNegotiationStatus.CUSTOMER_OFFERED && thread.merchantActionAllowed &&
+                VendorNegotiationAction.ACCEPT !in available
+            ) {
+                Text(appText(Res.string.negotiations_accept_unavailable), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error)
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 VendorNegotiationAction.entries.filter { it in available }.forEach { item ->
                     TextButton(onClick = { action = item }, enabled = enabled) { Text(appText(item.label())) }
@@ -292,8 +341,7 @@ private fun NegotiationActions(
             }
             when (action?.takeIf { it in available }) {
                 VendorNegotiationAction.ACCEPT -> {
-                    val amount = thread.messages.firstOrNull { it.id == thread.pendingOfferId }?.amountCfa
-                        ?: thread.latestOfferCfa
+                    val amount = thread.pendingBuyerPrice()
                     if (amount != null) {
                         Text(appText(Res.string.account_negotiation_accept_review).replace("{price}", amount.formatCfa()))
                         SequoActionButton(
@@ -393,17 +441,17 @@ private fun actorLabel(actor: String): StringResource = when (actor) {
     else -> Res.string.account_negotiation_platform
 }
 
-private fun timeLabel(iso: String, timezone: String): String =
+internal fun timeLabel(iso: String, timezone: String): String =
     storeLocalTimestamp(iso, timezone)?.let { "$it · $timezone" } ?: iso.formatIsoTimestampOrDash()
 
-private fun VendorNegotiationAction.label(): StringResource = when (this) {
+internal fun VendorNegotiationAction.label(): StringResource = when (this) {
     VendorNegotiationAction.ACCEPT -> Res.string.account_negotiation_accept
     VendorNegotiationAction.REJECT -> Res.string.account_negotiation_reject
     VendorNegotiationAction.COUNTER_OFFER -> Res.string.account_negotiation_counter
     VendorNegotiationAction.MESSAGE -> Res.string.account_negotiation_reply
 }
 
-private fun VendorNegotiationStatus.label(): StringResource = when (this) {
+internal fun VendorNegotiationStatus.label(): StringResource = when (this) {
     VendorNegotiationStatus.CUSTOMER_OFFERED -> Res.string.account_negotiation_status_customer_offer
     VendorNegotiationStatus.MERCHANT_COUNTERED -> Res.string.account_negotiation_status_countered
     VendorNegotiationStatus.ACCEPTED -> Res.string.account_negotiation_status_accepted
@@ -415,8 +463,9 @@ private fun VendorNegotiationStatus.label(): StringResource = when (this) {
     VendorNegotiationStatus.UNKNOWN -> Res.string.account_negotiation_status_unknown
 }
 
-private fun VendorNegotiationStatus.tone(): VendorStatusTone = when (this) {
+internal fun VendorNegotiationStatus.tone(): VendorStatusTone = when (this) {
     VendorNegotiationStatus.CUSTOMER_OFFERED -> VendorStatusTone.Attention
+    VendorNegotiationStatus.MERCHANT_COUNTERED -> VendorStatusTone.InTransit
     VendorNegotiationStatus.ACCEPTED -> VendorStatusTone.Active
     else -> VendorStatusTone.Neutral
 }

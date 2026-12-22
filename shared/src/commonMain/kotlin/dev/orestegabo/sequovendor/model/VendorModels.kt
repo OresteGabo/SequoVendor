@@ -24,6 +24,7 @@ enum class VendorSection {
     Notifications,
     Account,
     Returns,
+    Negotiations,
     AccountProfile,
     StaffAccess,
     NotificationSettings,

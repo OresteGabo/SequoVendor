@@ -60,7 +60,9 @@ internal data class NegotiationThreadDto(
         val state = when (status) {
             "OPEN" -> when (nextActor) {
                 "MERCHANT" -> VendorNegotiationStatus.CUSTOMER_OFFERED
-                "CUSTOMER" -> VendorNegotiationStatus.MERCHANT_COUNTERED
+                "CUSTOMER" -> if (latest?.actorType == "MERCHANT" && latest.offerType == "COUNTER_OFFER") {
+                    VendorNegotiationStatus.MERCHANT_COUNTERED
+                } else VendorNegotiationStatus.OPEN
                 else -> VendorNegotiationStatus.OPEN
             }
             "ACCEPTED" -> VendorNegotiationStatus.ACCEPTED

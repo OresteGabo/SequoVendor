@@ -778,7 +778,7 @@
     <string name="account_negotiation_product">Produit</string>
     <string name="account_negotiation_customer_offer">Offre client</string>
     <string name="account_negotiation_seller_counter">Contre-offre vendeur</string>
-    <string name="account_negotiation_attempts">Essais vendeur restants</string>
+    <string name="account_negotiation_attempts">Vos contre-offres restantes</string>
     <string name="account_negotiation_lock_expiry">Expiration du prix convenu</string>
     <string name="account_negotiation_status">Statut</string>
     <string name="account_negotiation_status_customer_offer">Offre client</string>
@@ -909,7 +909,7 @@
     <string name="account_negotiation_turn">Prochaine réponse</string>
     <string name="account_negotiation_turn_merchant">Votre boutique</string>
     <string name="account_negotiation_turn_customer">Client</string>
-    <string name="account_negotiation_customer_attempts">Tentatives client restantes</string>
+    <string name="account_negotiation_customer_attempts">Offres restantes pour le client</string>
     <string name="account_negotiation_reference">Référence de négociation</string>
     <string name="account_negotiation_open_thread">Voir la négociation</string>
     <string name="account_negotiation_accepted_time">Acceptation</string>
@@ -920,7 +920,7 @@
     <string name="account_negotiation_send_counter">Envoyer la contre-offre</string>
     <string name="account_negotiation_counter_invalid">Saisissez un montant entier positif en FCFA, inférieur au prix affiché.</string>
     <string name="account_negotiation_offer_changed">L’offre a changé. Vérifiez la négociation actualisée avant de répondre.</string>
-    <string name="account_negotiation_offer_invalid">Ce montant ou cette action dépasse les règles de négociation en vigueur. Vérifiez la négociation actualisée.</string>
+    <string name="account_negotiation_offer_invalid">Sequo n’a pas pu appliquer cette réponse. Vérifiez l’offre actuelle et les prix du produit avant de réessayer.</string>
     <string name="account_negotiation_reply_conflict">Sequo n’a pas pu rapprocher cette réponse. Vérifiez la négociation actualisée avant de répondre.</string>
     <string name="account_negotiation_replies_unavailable">Les réponses sont indisponibles avec les réglages de négociation actuels.</string>
     <string name="account_negotiation_uncertain">Sequo n’a pas encore confirmé cette réponse. Réessayez la même réponse ou vérifiez la négociation actuelle.</string>

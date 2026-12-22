@@ -61,6 +61,9 @@ class VendorNegotiationClientTest {
         val bodies = mutableListOf<String>()
         var token = "expired-fixture"
         val counter = pending.replace("\"nextActor\":\"MERCHANT\"", "\"nextActor\":\"CUSTOMER\"")
+            .replace("\"merchantAttemptsUsed\":1", "\"merchantAttemptsUsed\":2")
+            .removeSuffix("]}") +
+            """,{"id":"offer-m1","actorType":"MERCHANT","offerType":"COUNTER_OFFER","amountCfa":8000,"createdAt":"2026-11-08T12:05:00Z"}]}"""
         VendorNegotiationApiClient(baseUrl, createSequoVendorHttpClient(baseUrl, accessTokenProvider = { token }, refreshAccessToken = { token = "refreshed-fixture"; true }, engine = MockEngine { request ->
             when {
                 request.method == HttpMethod.Post -> {
@@ -76,6 +79,7 @@ class VendorNegotiationClientTest {
             val reviewed = assertIs<ApiResult.Success<List<VendorNegotiationThread>>>(repository.listThreads("merchant-1")).value.single()
             val saved = assertIs<ApiResult.Success<VendorNegotiationThread>>(repository.counter(reviewed, 8000)).value
             assertEquals(VendorNegotiationStatus.MERCHANT_COUNTERED, saved.status)
+            assertEquals(8000, saved.sellerCounterCfa)
             assertFalse(saved.merchantActionAllowed)
             assertEquals(bodies[0], bodies[1])
             val body = Json.parseToJsonElement(bodies[0]).jsonObject

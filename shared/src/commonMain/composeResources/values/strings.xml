@@ -778,7 +778,7 @@
     <string name="account_negotiation_product">Product</string>
     <string name="account_negotiation_customer_offer">Customer offer</string>
     <string name="account_negotiation_seller_counter">Seller counter</string>
-    <string name="account_negotiation_attempts">Seller attempts left</string>
+    <string name="account_negotiation_attempts">Your counteroffers remaining</string>
     <string name="account_negotiation_lock_expiry">Price lock expires</string>
     <string name="account_negotiation_status">Status</string>
     <string name="account_negotiation_status_customer_offer">Customer offer</string>
@@ -790,7 +790,7 @@
     <string name="account_negotiation_counter">Counter</string>
     <string name="account_negotiation_counter_placeholder">Counteroffer amount (CFA)</string>
     <string name="account_negotiation_reason">Reason</string>
-    <string name="account_negotiation_reject">Reject</string>
+    <string name="account_negotiation_reject">Decline</string>
     <string name="account_legal_privacy">Legal and privacy</string>
     <string name="account_open_notifications">Manage notifications</string>
     <string name="account_payments_accepted">Payments accepted</string>
@@ -909,7 +909,7 @@
     <string name="account_negotiation_turn">Next response</string>
     <string name="account_negotiation_turn_merchant">Your shop</string>
     <string name="account_negotiation_turn_customer">Customer</string>
-    <string name="account_negotiation_customer_attempts">Customer attempts remaining</string>
+    <string name="account_negotiation_customer_attempts">Customer offers remaining</string>
     <string name="account_negotiation_reference">Negotiation reference</string>
     <string name="account_negotiation_open_thread">View negotiation</string>
     <string name="account_negotiation_accepted_time">Accepted at</string>
@@ -920,9 +920,9 @@
     <string name="account_negotiation_send_counter">Send counteroffer</string>
     <string name="account_negotiation_counter_invalid">Enter a positive whole CFA amount below the listed price.</string>
     <string name="account_negotiation_offer_changed">The offer changed. Review the refreshed negotiation before responding.</string>
-    <string name="account_negotiation_offer_invalid">This amount or action is outside the current negotiation rules. Review the refreshed negotiation.</string>
+    <string name="account_negotiation_offer_invalid">Sequo could not apply this response. Review the current offer and the product’s price settings before trying again.</string>
     <string name="account_negotiation_reply_conflict">Sequo could not reconcile this response. Review the refreshed negotiation before responding again.</string>
-    <string name="account_negotiation_replies_unavailable">Responses are unavailable under the current negotiation settings.</string>
+    <string name="account_negotiation_replies_unavailable">Responses are unavailable for this product right now.</string>
     <string name="account_negotiation_uncertain">Sequo has yet to confirm this response. Retry the same response or review the current negotiation.</string>
     <string name="account_negotiation_retry_response">Retry the same response</string>
     <string name="account_negotiation_use_current">Use the refreshed negotiation</string>
