@@ -1,0 +1,7 @@
+<resources>
+    <string name="vendor_help_catalog_publish_title">Aide à la publication</string>
+    <string name="vendor_help_catalog_save_then_photo">Enregistrez l’offre en ligne. Ajoutez ensuite une photo du produit et activez la fiche.</string>
+    <string name="vendor_help_catalog_disable_then_photo">Désactivez la disponibilité et enregistrez l’offre en ligne. Ajoutez une photo du produit avant d’activer la fiche.</string>
+    <string name="vendor_help_catalog_cover_required">Ajoutez une photo de couverture admissible pour activer cette fiche.</string>
+    <string name="vendor_help_catalog_shop_hidden">Votre vitrine est masquée. Contactez Sequo avant de publier.</string>
+</resources>

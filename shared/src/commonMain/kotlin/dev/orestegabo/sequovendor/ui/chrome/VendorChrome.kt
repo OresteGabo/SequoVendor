@@ -126,6 +126,7 @@ internal fun VendorSection.title(): String = when (this) {
     VendorSection.StaffAccess -> appText(Res.string.vendor_settings_staff_roles)
     VendorSection.NotificationSettings -> appText(Res.string.account_notifications_entry)
     VendorSection.SellerHelp -> appText(Res.string.vendor_settings_help)
+    VendorSection.Moderation -> appText(Res.string.vendor_moderation_title)
 }
 
 @Composable
@@ -137,5 +138,5 @@ private fun VendorSection.subtitle(): String = when (this) {
     VendorSection.Notifications -> appText(Res.string.nav_notifications_subtitle)
     VendorSection.Account -> appText(Res.string.vendor_settings_subtitle)
     VendorSection.Returns, VendorSection.AccountProfile, VendorSection.StaffAccess,
-    VendorSection.NotificationSettings, VendorSection.SellerHelp -> ""
+    VendorSection.NotificationSettings, VendorSection.SellerHelp, VendorSection.Moderation -> ""
 }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_order_help_next">What to do next</string>
+    <string name="vendor_order_help_respond">Confirm if you can fulfill the order. Otherwise send a refusal with a reason.</string>
+    <string name="vendor_order_help_prepare">Start preparation, then follow the packing list below.</string>
+    <string name="vendor_order_help_pack">Check the packing list, enter the package count, then tap Mark ready.</string>
+    <string name="vendor_order_help_wait_update">Wait for the order to update before taking another action.</string>
+    <string name="vendor_order_help_refresh">Refresh the order before taking another action.</string>
+    <string name="vendor_order_help_expired">The response window closed. Refresh for the latest status.</string>
+    <string name="vendor_order_help_payment">Check the payment status before preparing this order.</string>
+    <string name="vendor_order_help_closed">No fulfillment action is needed.</string>
+    <string name="vendor_order_help_returns">Check Returns for any action Sequo needs from your shop.</string>
+    <string name="vendor_order_help_review">Wait for Sequo to review the order.</string>
+</resources>

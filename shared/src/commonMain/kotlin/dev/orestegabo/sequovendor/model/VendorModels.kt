@@ -28,6 +28,7 @@ enum class VendorSection {
     StaffAccess,
     NotificationSettings,
     SellerHelp,
+    Moderation,
 }
 
 @Serializable

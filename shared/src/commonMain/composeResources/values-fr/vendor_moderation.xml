@@ -1,0 +1,36 @@
+<resources>
+    <string name="vendor_moderation_global_title">Compte vendeur suspendu</string>
+    <string name="vendor_moderation_global_body">Contactez Sequo pour connaître le motif de la suspension et la marche à suivre. Indiquez la référence de votre boutique si vous la connaissez.</string>
+    <string name="vendor_moderation_back_signin">Retour à la connexion</string>
+    <string name="vendor_moderation_title">Avertissements et suspensions</string>
+    <string name="vendor_moderation_help">Consultez ici les avertissements et les demandes de Sequo. En cas de suspension, le motif et la date de fin sont affichés. Contactez Sequo en cas de difficulté, même si vous ne pouvez pas vous connecter.</string>
+    <string name="vendor_moderation_open">Voir les avis de la boutique</string>
+    <string name="vendor_moderation_overview">Les avertissements et les demandes de Sequo concernant cette boutique apparaissent ici.</string>
+    <string name="vendor_moderation_overview_pending">Sequo a publié un avis concernant cette boutique. Consultez les avis pour en savoir plus.</string>
+    <string name="vendor_moderation_shop_suspended">Boutique temporairement suspendue</string>
+    <string name="vendor_moderation_shop_effect">Pendant la suspension, les clients ne voient plus cette boutique et ne peuvent pas passer de nouvelles commandes. Vous pouvez toujours gérer les commandes existantes et les retours.</string>
+    <string name="vendor_moderation_ends">Fin de la suspension</string>
+    <string name="vendor_moderation_reason">Motif</string>
+    <string name="vendor_moderation_awaiting">Réponse demandée</string>
+    <string name="vendor_moderation_open_case">En cours</string>
+    <string name="vendor_moderation_resolved">Clos</string>
+    <string name="vendor_moderation_case_ref">Référence du dossier</string>
+    <string name="vendor_moderation_entry_request_explanation">Sequo demande des explications</string>
+    <string name="vendor_moderation_entry_warn">Avertissement</string>
+    <string name="vendor_moderation_entry_suspend">Suspension</string>
+    <string name="vendor_moderation_entry_lift_suspension">Suspension levée</string>
+    <string name="vendor_moderation_entry_vendor_reply">Réponse de la boutique</string>
+    <string name="vendor_moderation_entry_resolve">Dossier clos</string>
+    <string name="vendor_moderation_entry_update">Mise à jour du dossier</string>
+    <string name="vendor_moderation_reply">Votre réponse</string>
+    <string name="vendor_moderation_send">Envoyer la réponse</string>
+    <string name="vendor_moderation_sending">Envoi de la réponse…</string>
+    <string name="vendor_moderation_sent">Réponse envoyée.</string>
+    <string name="vendor_moderation_owner_reply">Le propriétaire de la boutique peut répondre à cette demande.</string>
+    <string name="vendor_moderation_conflict">Sequo a mis à jour ce dossier. Consultez le dernier avis avant de renvoyer votre réponse.</string>
+    <string name="vendor_moderation_load_error">Les avis de la boutique sont temporairement indisponibles. Actualisez la page ou contactez Sequo.</string>
+    <string name="vendor_moderation_empty">Aucun avertissement, aucune demande et aucune suspension pour cette boutique.</string>
+    <string name="vendor_moderation_refresh">Actualiser les avis</string>
+    <string name="vendor_moderation_loading">Vérification des avis de la boutique…</string>
+    <string name="vendor_moderation_details">Consultez les avis récents pour connaître les démarches possibles.</string>
+</resources>

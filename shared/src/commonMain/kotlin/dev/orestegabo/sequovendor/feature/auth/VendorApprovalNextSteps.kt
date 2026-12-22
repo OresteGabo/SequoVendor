@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -85,7 +86,7 @@ internal fun VendorApprovalNextSteps(
             }
 
             VendorApplicationCard {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         appText(Res.string.vendor_approval_next_heading),
                         modifier = Modifier.semantics { heading() },
@@ -95,6 +96,12 @@ internal fun VendorApprovalNextSteps(
                         Icons.Outlined.Inventory2,
                         Res.string.vendor_approval_next_products_title,
                         Res.string.vendor_approval_next_products_detail,
+                    )
+                    HorizontalDivider(color = colors.outlineVariant)
+                    ApprovalNextStep(
+                        Icons.Outlined.Schedule,
+                        Res.string.vendor_approval_next_hours_title,
+                        Res.string.vendor_approval_next_hours_detail,
                     )
                     HorizontalDivider(color = colors.outlineVariant)
                     ApprovalNextStep(

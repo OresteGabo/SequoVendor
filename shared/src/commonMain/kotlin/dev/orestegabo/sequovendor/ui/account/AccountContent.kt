@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.HorizontalDivider
@@ -80,6 +81,7 @@ internal fun AccountContent(
     onPublicProfileClick: (() -> Unit)?,
     onStaffClick: (() -> Unit)?,
     onHelpClick: () -> Unit,
+    onModerationClick: (() -> Unit)? = null,
     isStoreStatusCurrent: Boolean,
     modifier: Modifier = Modifier,
     shop: VendorShopMembership? = null,
@@ -142,6 +144,10 @@ internal fun AccountContent(
         }
         item(key = "support") {
             SettingsGroup(Res.string.vendor_settings_support_account) {
+                onModerationClick?.let { open ->
+                    SettingsRow(Icons.Filled.Shield, Res.string.vendor_moderation_title, onClick = open)
+                    SettingsDivider()
+                }
                 SettingsRow(
                     Icons.AutoMirrored.Outlined.HelpOutline,
                     Res.string.vendor_settings_help,

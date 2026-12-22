@@ -104,6 +104,9 @@ import dev.orestegabo.sequovendor.ui.navigation.VendorBackHandler
 import dev.orestegabo.sequovendor.core.catalog.CatalogDraftState
 import dev.orestegabo.sequovendor.core.catalog.CatalogAvailabilityWriteResult
 import dev.orestegabo.sequovendor.core.catalog.CatalogOptionsWriteResult
+import dev.orestegabo.sequovendor.core.catalog.FirstShopReadiness
+import dev.orestegabo.sequovendor.ui.moderation.ModerationSuspendedStatus
+import sequovendor.shared.generated.resources.vendor_moderation_shop_suspended
 import dev.orestegabo.sequovendor.core.network.ApiFailure
 import dev.orestegabo.sequovendor.core.network.ApiResult
 import dev.orestegabo.sequovendor.core.network.defaultNetworkJson
@@ -240,8 +243,14 @@ import sequovendor.shared.generated.resources.catalog_review_pending
 import sequovendor.shared.generated.resources.first_shop_cancel_jump
 import sequovendor.shared.generated.resources.dashboard_stock_pending
 import sequovendor.shared.generated.resources.first_shop_pending_editor
+import sequovendor.shared.generated.resources.first_shop_approval_pending
 import sequovendor.shared.generated.resources.first_shop_preview_product
 import sequovendor.shared.generated.resources.first_shop_product_missing
+import sequovendor.shared.generated.resources.vendor_help_catalog_cover_required
+import sequovendor.shared.generated.resources.vendor_help_catalog_disable_then_photo
+import sequovendor.shared.generated.resources.vendor_help_catalog_publish_title
+import sequovendor.shared.generated.resources.vendor_help_catalog_save_then_photo
+import sequovendor.shared.generated.resources.vendor_help_catalog_shop_hidden
 
 internal sealed interface CatalogEntryRequest {
     data object Add : CatalogEntryRequest
@@ -283,6 +292,7 @@ internal fun CatalogContent(
     onEntryRequestConsumed: (CatalogEntryRequest) -> Unit = {},
     publicPreviewProductIds: Set<String> = emptySet(),
     onPreviewProduct: ((String) -> Unit)? = null,
+    publicationReadiness: FirstShopReadiness? = null,
     header: @Composable (title: String?, subtitle: String?, onBack: (() -> Unit)?, backEnabled: Boolean) -> Unit = { _, _, _, _ -> },
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -409,6 +419,7 @@ internal fun CatalogContent(
                         ProductEditorCard(
                             product = product,
                             currentOffer = currentOffer,
+                            publicationReadiness = publicationReadiness,
                             loadProductSuggestions = loadProductSuggestions,
                             loadEssentialProducts = loadEssentialProducts,
                             loadCategories = loadCategories,
@@ -730,6 +741,7 @@ private enum class CatalogEditorField {
 private fun ProductEditorCard(
     product: CatalogProduct,
     currentOffer: CatalogProduct?,
+    publicationReadiness: FirstShopReadiness?,
     loadProductSuggestions: suspend (String) -> List<CatalogProductReference>,
     loadEssentialProducts: suspend () -> List<CatalogProductReference>,
     loadCategories: suspend () -> List<CatalogCategory>,
@@ -928,7 +940,27 @@ private fun ProductEditorCard(
     val statusAllowed = !editsListingWithDetails || !available || !missingRequiredPhoto ||
         currentOffer?.status == CatalogProductStatus.ACTIVE
     val canSaveOnline = !isSaving && statusAllowed && !mustReview && (isNewOffer || currentOffer != null)
-    val canToggleAvailability = !isSaving && (!missingRequiredPhoto || currentOffer?.status == CatalogProductStatus.ACTIVE)
+    val canToggleAvailability = !isSaving && (available || !missingRequiredPhoto || currentOffer?.status == CatalogProductStatus.ACTIVE)
+    val shopPublicationBlocker = when {
+        publicationReadiness?.storeStatus == ModerationSuspendedStatus -> Res.string.vendor_moderation_shop_suspended
+        publicationReadiness?.approvalStatus == "NOT_APPROVED" -> Res.string.first_shop_approval_pending
+        publicationReadiness?.requirements?.contains("STOREFRONT_HIDDEN") == true -> Res.string.vendor_help_catalog_shop_hidden
+        else -> null
+    }
+    val confirmedPhotoRequired = publicationReadiness?.products?.any { readiness ->
+        offerRevision != null && readiness.productId == currentOffer?.id && readiness.revision == offerRevision &&
+            readiness.photoRequired && !readiness.photoReady
+    } == true
+    val activationBlocker = shopPublicationBlocker
+        ?: Res.string.vendor_help_catalog_cover_required.takeIf { missingRequiredPhoto || confirmedPhotoRequired }
+    val newOfferHelp = if (isNewOffer) {
+        fieldErrors.values.firstOrNull { it != null } ?: when {
+            !statusAllowed -> Res.string.vendor_help_catalog_disable_then_photo
+            shopPublicationBlocker != null -> shopPublicationBlocker
+            missingRequiredPhoto -> Res.string.vendor_help_catalog_save_then_photo
+            else -> null
+        }
+    } else null
 
     fun chooseReference(reference: CatalogProductReference) {
         if (name.isBlank() || name == sharedReference?.name) name = reference.name
@@ -1017,6 +1049,7 @@ private fun ProductEditorCard(
                 val failure = availabilityReceipt?.error
                 CatalogAvailabilityPanel(
                     offer = currentOffer,
+                    publicationBlocker = activationBlocker,
                     enabled = !isSaving && !isRefreshing,
                     saving = isSaving && offerBeforeAvailabilityChange != null,
                     failure = failure,
@@ -1278,6 +1311,7 @@ private fun ProductEditorCard(
                 }
                 VendorInlineError(appText(label), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
             }
+            if (newOfferHelp != null && !isSaving) CatalogPublishingHelp(newOfferHelp)
             Button(onClick = { if (validate(forOnlineSave = true)) onSave(editedProduct()) },
                 enabled = canSaveOnline, modifier = Modifier.fillMaxWidth()) {
                 Text(appText(Res.string.catalog_editor_save))
@@ -1318,6 +1352,7 @@ private fun CatalogProduct.stockLabel() = if (outOfStock) Res.string.catalog_out
 @Composable
 private fun CatalogAvailabilityPanel(
     offer: CatalogProduct,
+    publicationBlocker: StringResource?,
     enabled: Boolean,
     saving: Boolean,
     failure: ApiFailure?,
@@ -1335,6 +1370,7 @@ private fun CatalogAvailabilityPanel(
             KeyValueRow(appText(Res.string.catalog_availability_listing), offer.status.label())
             Text(appText(Res.string.catalog_availability_listing_hint),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!active && !saving && publicationBlocker != null) CatalogPublishingHelp(publicationBlocker)
             OutlinedButton(
                 enabled = canChange && (active || !offer.photoRequired || !offer.imageUrl.isNullOrBlank()),
                 onClick = { onSetActive(!active) },
@@ -1364,6 +1400,17 @@ private fun CatalogAvailabilityPanel(
                 TextButton(onClick = onRefresh, enabled = enabled) { Text(appText(Res.string.catalog_editor_refresh_offer)) }
             }
         }
+    }
+}
+
+@Composable
+private fun CatalogPublishingHelp(detail: StringResource) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Text(appText(Res.string.vendor_help_catalog_publish_title), style = MaterialTheme.typography.labelLarge)
+        Text(appText(detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -34,6 +34,7 @@ internal fun OrderHandoffPanel(
     offline: Boolean,
     canRefresh: Boolean,
     timezone: String,
+    showNextStep: Boolean,
     onRefresh: () -> Unit,
 ) {
     val snapshot = (handoff as? ApiResult.Success)?.value?.takeUnless { offline }
@@ -47,7 +48,8 @@ internal fun OrderHandoffPanel(
             } else {
                 Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(appText(copy.title), style = MaterialTheme.typography.titleSmall)
-                    Text(appText(copy.detail), style = MaterialTheme.typography.bodyMedium)
+                    if (showNextStep) OrderNextStep(copy.detail)
+                    else Text(appText(copy.detail), style = MaterialTheme.typography.bodyMedium)
                 }
             }
             val count = snapshot?.packageCount ?: order.packageCount

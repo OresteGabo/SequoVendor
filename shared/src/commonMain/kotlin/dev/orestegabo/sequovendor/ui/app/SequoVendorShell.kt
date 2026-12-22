@@ -41,6 +41,12 @@ import dev.orestegabo.sequovendor.core.orders.rememberVendorIncomingOrderAlert
 import dev.orestegabo.sequovendor.core.orders.rememberVendorIncomingOrderReceiptStore
 import dev.orestegabo.sequovendor.core.network.NetworkConfig
 import dev.orestegabo.sequovendor.ui.orders.IncomingOrderDialog
+import dev.orestegabo.sequovendor.core.moderation.VendorModerationClient
+import dev.orestegabo.sequovendor.ui.moderation.VendorAccountSuspended
+import dev.orestegabo.sequovendor.ui.moderation.VendorModerationBanner
+import dev.orestegabo.sequovendor.ui.moderation.VendorModerationContent
+import dev.orestegabo.sequovendor.ui.moderation.VendorModerationState
+import dev.orestegabo.sequovendor.ui.moderation.showModerationSuspension
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
@@ -277,6 +283,7 @@ import sequovendor.shared.generated.resources.auth_account_inactive
 import sequovendor.shared.generated.resources.error_session_detail
 import sequovendor.shared.generated.resources.vendor_demo_notice
 import sequovendor.shared.generated.resources.vendor_seller_help_subtitle
+import sequovendor.shared.generated.resources.vendor_moderation_global_title
 import sequovendor.shared.generated.resources.vendor_settings_help
 import sequovendor.shared.generated.resources.vendor_application_changed
 import sequovendor.shared.generated.resources.onboarding_contact_required
@@ -339,6 +346,7 @@ internal fun SequoVendorShell(
     var showingApplicantSignIn by rememberSaveable { mutableStateOf(false) }
     var applicationFollowUp by remember { mutableStateOf<VendorApplicationFollowUp?>(null) }
     var authNotice by remember { mutableStateOf<String?>(null) }
+    var accountSuspended by remember { mutableStateOf(false) }
     var authActionInProgress by remember { mutableStateOf(false) }
     var googleSignInInProgress by remember { mutableStateOf(false) }
     var appleSignInInProgress by remember { mutableStateOf(false) }
@@ -373,6 +381,7 @@ internal fun SequoVendorShell(
     }
 
     fun hideAccess() {
+        accountSuspended = false
         VendorPushBridge.setSessionEligible(false)
         session = null
         accessUser = null
@@ -421,13 +430,19 @@ internal fun SequoVendorShell(
         if (authActionInProgress) return
         authActionInProgress = true
         authNotice = null
+        accountSuspended = false
         authScope.launch {
             try {
                 action()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                authNotice = authError(failure)
+                if ((failure as? AuthApiException)?.userMessage == AuthUserMessage.AccountSuspended) {
+                    hideAccess()
+                    accountSuspended = true
+                } else {
+                    authNotice = authError(failure)
+                }
             } finally {
                 authActionInProgress = false
             }
@@ -463,6 +478,7 @@ internal fun SequoVendorShell(
         if (!user.isActiveAccount()) {
             hideAccess()
             clearStoredAccount()
+            accountSuspended = user.status.equals("SUSPENDED", ignoreCase = true)
             authNotice = inactiveAccountMessage
             return
         }
@@ -640,6 +656,11 @@ internal fun SequoVendorShell(
         if (applicant != null && application?.state == VendorApplicationState.APPROVED) {
             verifySavedAccess(readApplicantStatus = false)
         }
+    }
+
+    if (session == null && accountSuspended) {
+        VendorAccountSuspended(onBack = { accountSuspended = false })
+        return
     }
 
     if (session == null) {
@@ -1090,6 +1111,21 @@ internal fun SequoVendorShell(
         )
     }
     DisposableEffect(workspaceClient) { onDispose { workspaceClient?.close() } }
+    val moderation = remember(workspaceKey, workspaceClient) {
+        workspaceClient?.let { VendorModerationState(VendorModerationClient(activeSession.merchantId, it)) }
+    }
+    LaunchedEffect(moderation, workspaceResumed, currentSection == VendorSection.Moderation) {
+        if (moderation == null || !workspaceResumed) return@LaunchedEffect
+        while (sameMerchantSession()) {
+            moderation.refresh()
+            delay(45_000)
+        }
+    }
+    val openModeration: (() -> Unit)? = moderation?.let { { openSection(VendorSection.Moderation) } }
+    val moderationTimeZone = store.timezone ?: "Africa/Lome"
+    val shopSuspended = moderation?.snapshot?.suspension != null
+    val displayedStore = if (shopSuspended) store.showModerationSuspension() else store
+    val displayedStoreCurrent = shopSuspended || (storeFailure == null && !storePendingRetry)
     val activityClient = remember(workspaceKey) {
         workspaceClient?.let { MerchantActivityApiClient(httpClient = it) }
     }
@@ -1103,6 +1139,7 @@ internal fun SequoVendorShell(
     }
     var firstShopReadiness by remember(workspaceKey) { mutableStateOf<FirstShopReadiness?>(null) }
     var firstShopFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    val displayedReadiness = if (shopSuspended) firstShopReadiness?.showModerationSuspension() else firstShopReadiness
     var firstShopLoading by remember(workspaceKey) { mutableStateOf(firstShopClient != null) }
     var firstShopRefresh by remember(workspaceKey) { mutableStateOf(0) }
     var readinessProfileRevision by remember(workspaceKey) { mutableStateOf<String?>(null) }
@@ -1110,7 +1147,7 @@ internal fun SequoVendorShell(
     var publicPreviewOpen by remember(workspaceKey) { mutableStateOf(false) }
     var publicPreviewProductId by remember(workspaceKey) { mutableStateOf<String?>(null) }
     fun openPublicPreview(productId: String? = null) {
-        if (!sameMerchantSession()) return
+        if (!sameMerchantSession() || shopSuspended) return
         publicPreviewProductId = productId
         publicPreviewOpen = true
     }
@@ -1176,7 +1213,7 @@ internal fun SequoVendorShell(
     val drawerVisible = drawerState.currentValue == DrawerValue.Open || drawerState.targetValue == DrawerValue.Open
     val storeSummaryVisible = currentSection == VendorSection.Store || currentSection == VendorSection.Dashboard ||
         currentSection == VendorSection.Account || drawerVisible
-    LaunchedEffect(storeRepository, storeSummaryVisible, workspaceResumed) {
+    LaunchedEffect(storeRepository, storeSummaryVisible, workspaceResumed, shopSuspended) {
         if (activeSession.localMode || !storeSummaryVisible || !workspaceResumed) return@LaunchedEffect
         if (store.openStatus == "UNAVAILABLE") delay(30_000)
         while (isActive) {
@@ -2503,7 +2540,7 @@ internal fun SequoVendorShell(
         VendorSection.Dashboard, VendorSection.Store, VendorSection.Catalog, VendorSection.Account,
     )
     LaunchedEffect(firstShopClient, currentSection, workspaceResumed, publicPreviewOpen, firstShopRefresh,
-        store.updatedAt, store.openStatus, readinessProductVersions) {
+        store.updatedAt, store.openStatus, readinessProductVersions, shopSuspended) {
         val client = firstShopClient ?: return@LaunchedEffect
         if ((!firstShopSection && !publicPreviewOpen) || !workspaceResumed || !sameMerchantSession()) return@LaunchedEffect
         firstShopLoading = true
@@ -2538,7 +2575,7 @@ internal fun SequoVendorShell(
         }
     }
 
-    val publicPreviewIds = firstShopReadiness?.takeIf { it.storefrontVisible }?.storefront?.products
+    val publicPreviewIds = displayedReadiness?.takeIf { it.storefrontVisible }?.storefront?.products
         ?.map { it.id }?.toSet().orEmpty()
 
     val notificationSection = currentSection.takeIf {
@@ -2700,7 +2737,7 @@ internal fun SequoVendorShell(
     val setupNotice = applicationFollowUp?.takeIf { followUp ->
         !activeSession.localMode && rememberedUser?.let(followUp::pendingSetupShop) == activeSession.merchantId
     }
-    if (setupNotice != null) {
+    if (setupNotice != null && moderation?.snapshot?.suspension == null && currentSection != VendorSection.Moderation) {
         fun proceedToShop(addProduct: Boolean) = launchAuthAction {
             if (!sameMerchantSession() || applicationFollowUp != setupNotice) return@launchAuthAction
             rememberApplicationFollowUp(setupNotice.copy(nextStepsOpened = true))
@@ -2742,8 +2779,8 @@ internal fun SequoVendorShell(
                 drawerState = drawerState,
                 session = activeSession,
                 shop = activeShop,
-                availability = store,
-                availabilityCurrent = storeFailure == null && !storePendingRetry,
+                availability = displayedStore,
+                availabilityCurrent = displayedStoreCurrent,
                 section = currentSection,
                 onOpenSection = { destination ->
                     afterDrawerCloses {
@@ -2805,6 +2842,13 @@ internal fun SequoVendorShell(
                 verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
             ) {
                 if (activeSession.localMode && !catalogUsesOwnHeader) VendorDemoNotice()
+                val showSuspensionBanner = shopSuspended &&
+                    (currentSection == VendorSection.Orders || currentSection == VendorSection.Store)
+                if ((currentSection == VendorSection.Dashboard || showSuspensionBanner) && openModeration != null) {
+                    moderation.snapshot?.let {
+                        VendorModerationBanner(it, moderationTimeZone, openModeration)
+                    }
+                }
                 if (showStoreStatus) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter)) {
                         if (storeBusy && storeShowLoading) VendorLoadingIndicator(appText(Res.string.store_sync_loading))
@@ -2846,8 +2890,8 @@ internal fun SequoVendorShell(
                             onRefreshOrders = { scope.launch { refreshMerchantOrders() } },
                             onOpenOrder = { openIncomingOrder(it, keepFocus = true, verifyBeforeActions = true) },
                             onOrdersClick = ::openOrdersInbox,
-                            store = store,
-                            storeStatusCurrent = storeFailure == null && !storePendingRetry,
+                            store = displayedStore,
+                            storeStatusCurrent = displayedStoreCurrent,
                             storeLoading = storeBusy && store.openStatus == "UNAVAILABLE",
                             storeFailure = storeFailure,
                             storePendingRetry = storePendingRetry,
@@ -2863,7 +2907,7 @@ internal fun SequoVendorShell(
                             openFinancialRecords = financialRecordsRequested,
                             onFinancialRecordsOpened = { financialRecordsRequested = false },
                             modifier = Modifier.fillMaxSize(),
-                            firstShop = if (firstShopClient != null) {
+                            firstShop = if (firstShopClient != null && !shopSuspended) {
                                 {
                                     FirstShopChecklist(
                                         readiness = firstShopReadiness,
@@ -2965,6 +3009,7 @@ internal fun SequoVendorShell(
                                 if (catalogEntryRequest == request) catalogEntryRequest = null
                             },
                             publicPreviewProductIds = publicPreviewIds,
+                            publicationReadiness = displayedReadiness.takeIf { shopSuspended || firstShopFailure == null },
                             onPreviewProduct = ::openPublicPreview,
                             onAttachPhoto = if (activeSession.localMode) null else ::attachProductPhoto,
                             photoUpload = photoUpload,
@@ -3012,13 +3057,14 @@ internal fun SequoVendorShell(
                         VendorSection.Store -> StoreContent(
                             status = store,
                             onSave = saveStoreSettings,
-                            changesEnabled = storeChangesEnabled,
+                            changesEnabled = storeChangesEnabled && !shopSuspended,
+                            isModerationSuspended = shopSuspended,
                             isStatusCurrent = storeFailure == null && !storePendingRetry,
                             modifier = Modifier.fillMaxSize(),
                             setupShopName = approvedShopSetup?.businessName?.takeUnless { store.configured },
                             setupShopArea = approvedShopSetup?.area,
                             onPublicProfile = storefrontClient?.let { { storefrontOpen = true } },
-                            onPublicPreview = if (firstShopReadiness?.storefrontVisible == true) {
+                            onPublicPreview = if (displayedReadiness?.storefrontVisible == true) {
                                 { openPublicPreview() }
                             } else null,
                         )
@@ -3063,8 +3109,8 @@ internal fun SequoVendorShell(
                         )
                         VendorSection.Account -> AccountContent(
                             session = activeSession,
-                            availability = store,
-                            isStoreStatusCurrent = storeFailure == null && !storePendingRetry,
+                            availability = displayedStore,
+                            isStoreStatusCurrent = displayedStoreCurrent,
                             language = language,
                             onLanguageChange = onLanguageChange,
                             themePreference = themePreference,
@@ -3075,12 +3121,13 @@ internal fun SequoVendorShell(
                             onStaffClick = if (activeShop?.isOwner == true) ({ openSection(VendorSection.StaffAccess) }) else null,
                             onNotificationsClick = { openSection(VendorSection.NotificationSettings) },
                             onHelpClick = { openSection(VendorSection.SellerHelp) },
+                            onModerationClick = openModeration,
                             onOpenNegotiations = { openNegotiations() },
                             onFinancialRecordsClick = ::openFinancialRecords,
                             shop = activeShop,
                             approvedShop = activeShop != null && !activeSession.localMode && !firstShopLoading &&
                                 firstShopFailure == null && firstShopReadiness?.approvalStatus == "APPROVED" &&
-                                store.openStatus != "MERCHANT_INACTIVE",
+                                (shopSuspended || store.openStatus != "MERCHANT_INACTIVE"),
                             pushPermission = pushPermission.takeUnless { activeSession.localMode },
                             onLogout = ::signOutWithAlertsStopped,
                             modifier = Modifier.fillMaxSize(),
@@ -3119,7 +3166,18 @@ internal fun SequoVendorShell(
                         VendorSection.SellerHelp -> SettingsHelpDetails(
                             shopReference = activeShop?.supportReference?.takeUnless { activeSession.localMode },
                             modifier = Modifier.fillMaxSize(),
+                            onOpenModeration = openModeration,
                         )
+                        VendorSection.Moderation -> moderation?.let { state ->
+                            VendorModerationContent(
+                                state = state,
+                                timeZone = moderationTimeZone,
+                                isOwner = activeShop?.isOwner == true,
+                                onRefresh = { scope.launch { state.refresh() } },
+                                onReply = { case -> scope.launch { state.reply(case) } },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                 }
             }
@@ -3134,7 +3192,7 @@ internal fun SequoVendorShell(
     }
     if (publicPreviewOpen && firstShopClient != null) {
         PublicStorefrontPreview(
-            readiness = firstShopReadiness,
+            readiness = displayedReadiness,
             initialProductId = publicPreviewProductId,
             loading = firstShopLoading,
             failure = firstShopFailure,
@@ -3313,4 +3371,5 @@ private fun AuthUserMessage.stringResource(): StringResource =
         AuthUserMessage.ProfileLoadFailed -> Res.string.auth_error_profile_load_failed
         AuthUserMessage.SessionRestoreFailed -> Res.string.auth_error_session_restore_failed
         AuthUserMessage.MerchantRoleRequired -> Res.string.auth_merchant_required
+        AuthUserMessage.AccountSuspended -> Res.string.vendor_moderation_global_title
     }

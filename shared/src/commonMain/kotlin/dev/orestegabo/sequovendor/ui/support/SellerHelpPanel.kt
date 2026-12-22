@@ -86,6 +86,7 @@ internal fun sellerShopSupportReference(value: String?): String? =
 @Composable
 internal fun SellerHelpPanel(
     shopReference: String?,
+    onOpenModeration: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val reference = sellerShopSupportReference(shopReference)
@@ -131,6 +132,23 @@ internal fun SellerHelpPanel(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    VendorCard {
+        Column(
+            Modifier.fillMaxWidth().padding(SequoDesign.CardPadding),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SupportCardTitle(Res.string.vendor_moderation_title)
+            Text(
+                appText(Res.string.vendor_moderation_help),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+            onOpenModeration?.let { open ->
+                TextButton(onClick = open) { Text(appText(Res.string.vendor_moderation_open)) }
             }
         }
     }

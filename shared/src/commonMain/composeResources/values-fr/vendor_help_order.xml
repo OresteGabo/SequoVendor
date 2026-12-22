@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_order_help_next">Que faire ensuite ?</string>
+    <string name="vendor_order_help_respond">Confirmez si vous pouvez préparer la commande. Sinon, indiquez le motif de votre refus.</string>
+    <string name="vendor_order_help_prepare">Lancez la préparation, puis suivez la liste des articles à emballer ci-dessous.</string>
+    <string name="vendor_order_help_pack">Vérifiez la liste des articles, saisissez le nombre de colis, puis indiquez qu’ils sont prêts.</string>
+    <string name="vendor_order_help_wait_update">Attendez la mise à jour de la commande avant toute autre action.</string>
+    <string name="vendor_order_help_refresh">Actualisez la commande avant toute autre action.</string>
+    <string name="vendor_order_help_expired">Le délai de réponse est dépassé. Actualisez la commande.</string>
+    <string name="vendor_order_help_payment">Vérifiez l’état du paiement avant de préparer cette commande.</string>
+    <string name="vendor_order_help_closed">Aucune action de préparation ou de remise n’est nécessaire.</string>
+    <string name="vendor_order_help_returns">Consultez les retours pour vérifier si Sequo attend une action de votre boutique.</string>
+    <string name="vendor_order_help_review">Attendez que Sequo examine la commande.</string>
+</resources>

@@ -76,6 +76,7 @@ import dev.orestegabo.sequovendor.ui.components.VendorCard
 import dev.orestegabo.sequovendor.ui.components.VendorTextField
 import dev.orestegabo.sequovendor.ui.components.VendorToggleRow
 import org.jetbrains.compose.resources.StringResource
+import dev.orestegabo.sequovendor.ui.moderation.showModerationSuspension
 import sequovendor.shared.generated.resources.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -93,6 +94,7 @@ internal fun StoreContent(
     onPublicProfile: (() -> Unit)? = null,
     isStatusCurrent: Boolean = true,
     onPublicPreview: (() -> Unit)? = null,
+    isModerationSuspended: Boolean = false,
 ) {
     val settings = status.editableStoreSettings()
     val revision = status.updatedAt
@@ -107,7 +109,13 @@ internal fun StoreContent(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "availability") {
-            AvailabilityCard(status, settings, isStatusCurrent, changesEnabled, requestReview)
+            AvailabilityCard(
+                status = if (isModerationSuspended) status.showModerationSuspension() else status,
+                settings = settings,
+                isStatusCurrent = isModerationSuspended || isStatusCurrent,
+                enabled = changesEnabled,
+                review = requestReview,
+            )
         }
         item(key = "weekly-hours") { WeeklyScheduleCard(settings, revision, changesEnabled, requestReview) }
         item(key = "closures") {

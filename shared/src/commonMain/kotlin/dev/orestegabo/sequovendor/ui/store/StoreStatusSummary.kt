@@ -12,9 +12,11 @@ import dev.orestegabo.sequovendor.feature.settings.appText
 import dev.orestegabo.sequovendor.model.StoreAvailabilityState
 import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
 import dev.orestegabo.sequovendor.ui.components.VendorTitleStatusRow
+import dev.orestegabo.sequovendor.ui.moderation.ModerationSuspendedStatus
 import sequovendor.shared.generated.resources.*
 
 private fun storeStatusResource(status: StoreAvailabilityState) = when {
+    status.openStatus == ModerationSuspendedStatus -> Res.string.vendor_moderation_shop_suspended
     status.openStatus == "UNAVAILABLE" -> Res.string.store_state_unavailable
     status.openStatus == "MERCHANT_INACTIVE" -> Res.string.store_state_inactive
     !status.configured || status.openStatus == "NOT_CONFIGURED" -> Res.string.store_state_setup
@@ -36,7 +38,8 @@ internal fun storeStatusText(status: StoreAvailabilityState, language: AppLangua
 internal fun storeStatusTone(status: StoreAvailabilityState, isCurrent: Boolean): VendorStatusTone {
     val resource = storeStatusResource(status)
     return when {
-        resource == Res.string.store_state_unavailable -> VendorStatusTone.Critical
+        resource == Res.string.store_state_unavailable ||
+            resource == Res.string.vendor_moderation_shop_suspended -> VendorStatusTone.Critical
         !isCurrent || resource == Res.string.store_state_setup -> VendorStatusTone.Neutral
         resource == Res.string.store_state_inactive -> VendorStatusTone.Critical
         resource == Res.string.store_state_open -> VendorStatusTone.Active

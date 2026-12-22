@@ -90,11 +90,13 @@ import dev.orestegabo.sequovendor.feature.settings.readableVendorTime
 import dev.orestegabo.sequovendor.feature.settings.spokenCfa
 import dev.orestegabo.sequovendor.core.fulfillment.VendorOrderAction
 import dev.orestegabo.sequovendor.core.fulfillment.MerchantCancellationAction
+import dev.orestegabo.sequovendor.core.fulfillment.MerchantCancellationOutcome
 import dev.orestegabo.sequovendor.core.fulfillment.MerchantHandoffSnapshot
 import dev.orestegabo.sequovendor.core.fulfillment.VendorOrderResponseFeedback
 import dev.orestegabo.sequovendor.core.fulfillment.VendorOrderResponseNotice
 import dev.orestegabo.sequovendor.core.fulfillment.canRespondToMerchantOrder
 import dev.orestegabo.sequovendor.core.fulfillment.hasClosedCustomerOrder
+import dev.orestegabo.sequovendor.core.fulfillment.hasExpiredMerchantResponse
 import dev.orestegabo.sequovendor.core.fulfillment.parsePackingPackageCount
 import dev.orestegabo.sequovendor.core.fulfillment.primaryVendorAction
 import dev.orestegabo.sequovendor.core.fulfillment.showsHandoff
@@ -608,6 +610,23 @@ private fun OrderDetailContent(
     val actionsEnabled = !actionInProgress && !isOffline && !isLoading
     val cancellationEnabled = actionsEnabled && !packing.holdsFulfillment
     val needsCancellationAttention = cancellation?.let { it.holdsFulfillment || it.statusChanged || it.failure != null } == true
+    val nextStep = when {
+        isOffline -> Res.string.vendor_order_help_refresh
+        orderRecoveryUnavailable -> Res.string.order_recovery_storage_failed
+        isLoading || responseInProgress || cancellation?.busy == true || packing.running ->
+            Res.string.vendor_order_help_wait_update
+        cancellation?.operation?.outcome == MerchantCancellationOutcome.REVIEW_REQUESTED ->
+            Res.string.order_cancel_review_pending_detail
+        cancellation?.operation?.outcome == MerchantCancellationOutcome.CANCELLED ->
+            Res.string.order_cancel_recorded_detail
+        cancellation?.holdsFulfillment == true -> Res.string.order_cancel_unconfirmed
+        packing.holdsFulfillment -> Res.string.order_packing_unconfirmed
+        action == VendorOrderAction.Accept && responseNotice?.feedback == VendorOrderResponseFeedback.Expired ->
+            Res.string.vendor_order_help_expired
+        action == VendorOrderAction.Accept && responseNotice.locksPendingResponse() -> Res.string.vendor_order_help_refresh
+        actionInProgress -> Res.string.vendor_order_help_wait_update
+        else -> order.fulfillmentNextStep()
+    }
     val cancellationPanel: @Composable () -> Unit = {
         if (cancellation != null) {
             OrderCancellationPanel(
@@ -669,6 +688,7 @@ private fun OrderDetailContent(
                         KeyValueRow(appText(Res.string.finance_order_state), appText(state))
                     }
                     OrderCurrentDeadline(order, sla, timezone)
+                    nextStep?.let { OrderNextStep(it) }
                     if (customerOrderState != Res.string.incoming_order_review) OrderResponseDisposition(order)
                     OrderResponseFeedbackContent(
                         notice = responseNotice,
@@ -690,7 +710,11 @@ private fun OrderDetailContent(
         }
 
         if (order.showsHandoff()) item(key = "detail-handoff") {
-            OrderHandoffPanel(order, handoff, isOffline, !responseInProgress && !isLoading, timezone, onRefresh)
+            OrderHandoffPanel(
+                order, handoff, isOffline, !responseInProgress && !isLoading, timezone,
+                showNextStep = nextStep == null,
+                onRefresh = onRefresh,
+            )
         }
 
         if (action != null && action != VendorOrderAction.MarkPacked) item(key = "detail-actions") {
@@ -791,6 +815,20 @@ private fun OrderDetailContent(
                 }
                 OrderSupportActions(supportReference)
             }
+        }
+    }
+}
+
+@Composable
+internal fun OrderNextStep(message: StringResource) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.small,
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(appText(Res.string.vendor_order_help_next), style = MaterialTheme.typography.titleSmall)
+            Text(appText(message), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -1157,6 +1195,24 @@ internal fun MerchantSubOrder.currentVendorAction(): VendorOrderAction? {
         responseState == "EXPIRED" || !responseExpiredAt.isNullOrBlank()
     ) return null
     return status.primaryVendorAction()
+}
+
+/** A null result delegates to the current handoff snapshot displayed below the order summary. */
+internal fun MerchantSubOrder.fulfillmentNextStep(): StringResource? {
+    val action = currentVendorAction()
+    return when {
+        orderStatus in setOf("RETURN_REQUESTED", "RETURNED") -> Res.string.vendor_order_help_returns
+        hasClosedCustomerOrder() || status in setOf(MerchantSubOrderStatus.REJECTED, MerchantSubOrderStatus.CANCELLED) ->
+            Res.string.vendor_order_help_closed
+        hasExpiredMerchantResponse() -> Res.string.vendor_order_help_expired
+        action == VendorOrderAction.Accept -> Res.string.vendor_order_help_respond
+        action == VendorOrderAction.StartPreparation -> Res.string.vendor_order_help_prepare
+        action == VendorOrderAction.MarkPacked -> Res.string.vendor_order_help_pack
+        orderPaymentStatus?.equals("Validated", ignoreCase = true) == false -> Res.string.vendor_order_help_payment
+        showsHandoff() -> null
+        customerOrderUnderReview() -> Res.string.vendor_order_help_review
+        else -> Res.string.vendor_order_help_refresh
+    }
 }
 
 private fun MerchantSubOrder.serverHasPassed(deadline: String): Boolean {

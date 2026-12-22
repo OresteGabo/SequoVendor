@@ -96,9 +96,13 @@ internal fun SettingsStaffDetails(shop: VendorShopMembership, modifier: Modifier
 }
 
 @Composable
-internal fun SettingsHelpDetails(shopReference: String?, modifier: Modifier = Modifier) {
+internal fun SettingsHelpDetails(
+    shopReference: String?,
+    modifier: Modifier = Modifier,
+    onOpenModeration: (() -> Unit)? = null,
+) {
     SettingsDetailPage(modifier) {
-        SellerHelpPanel(shopReference)
+        SellerHelpPanel(shopReference, onOpenModeration)
     }
 }
 

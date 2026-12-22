@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="vendor_approval_next_title">Votre candidature a été approuvée</string>
-    <string name="vendor_approval_next_detail">Vos produits seront disponibles sur Sequo une fois la boutique configurée et les fiches publiées.</string>
-    <string name="vendor_approval_next_heading">Prochaines étapes</string>
-    <string name="vendor_approval_next_products_title">Ajouter des produits et des photos</string>
-    <string name="vendor_approval_next_products_detail">Créez une fiche avec le nom du produit, son prix et des photos.</string>
-    <string name="vendor_approval_next_publish_title">Vérifier et publier</string>
-    <string name="vendor_approval_next_publish_detail">Terminez la configuration de la boutique dans le tableau de bord, puis vérifiez et publiez les fiches prêtes.</string>
+    <string name="vendor_approval_next_detail">Configurez votre boutique pour commencer à vendre sur Sequo.</string>
+    <string name="vendor_approval_next_heading">Étapes de configuration</string>
+    <string name="vendor_approval_next_products_title">Ajoutez votre premier produit</string>
+    <string name="vendor_approval_next_products_detail">Indiquez son nom et son prix, puis ajoutez les photos requises.</string>
+    <string name="vendor_approval_next_hours_title">Réglez les horaires de la boutique</string>
+    <string name="vendor_approval_next_hours_detail">Ouvrez Horaires depuis le tableau de bord.</string>
+    <string name="vendor_approval_next_publish_title">Vérifiez et publiez</string>
+    <string name="vendor_approval_next_publish_detail">Vérifiez la fiche, puis publiez-la depuis le catalogue.</string>
     <string name="vendor_approval_next_add_products">Ajouter des produits</string>
     <string name="vendor_approval_next_dashboard">Ouvrir le tableau de bord</string>
     <string name="vendor_approval_next_reconnect">Utilisez le compte avec lequel vous avez postulé pour poursuivre la configuration de votre boutique.</string>

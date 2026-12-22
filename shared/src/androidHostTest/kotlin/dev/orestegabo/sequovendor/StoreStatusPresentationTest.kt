@@ -3,6 +3,7 @@ package dev.orestegabo.sequovendor
 import dev.orestegabo.sequovendor.feature.settings.AppLanguage
 import dev.orestegabo.sequovendor.model.StoreAvailabilityState
 import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
+import dev.orestegabo.sequovendor.ui.moderation.showModerationSuspension
 import dev.orestegabo.sequovendor.ui.store.storeStatusText
 import dev.orestegabo.sequovendor.ui.store.storeStatusTone
 import kotlin.test.*
@@ -10,6 +11,23 @@ import kotlin.test.*
 class StoreStatusPresentationTest {
     private fun state(raw: String?, configured: Boolean = true, open: Boolean = false) =
         StoreAvailabilityState(open = open, openStatus = raw, weekdayHours = "", weekendHours = "", configured = configured)
+
+    @Test fun activeSuspensionOverridesStaleOpenAvailabilityWithoutChangingSettings() {
+        val stale = state("OPEN", open = true).copy(
+            acceptingOrders = true,
+            canAcceptOrders = true,
+            updatedAt = "2026-12-22T10:00:00Z",
+        )
+        val displayed = stale.showModerationSuspension()
+        assertEquals(false, displayed.canAcceptOrders)
+        assertTrue(displayed.open)
+        assertTrue(displayed.acceptingOrders)
+        assertEquals(stale.updatedAt, displayed.updatedAt)
+        assertEquals("Shop temporarily suspended", storeStatusText(displayed, AppLanguage.English))
+        assertEquals("Boutique temporairement suspendue", storeStatusText(displayed, AppLanguage.French))
+        assertEquals(VendorStatusTone.Critical, storeStatusTone(displayed, true))
+        assertEquals("Open", storeStatusText(stale, AppLanguage.English))
+    }
 
     @Test fun legacySetupIsExplicitEvenWhenServerAllowsExistingOrders() {
         val legacy = state("NOT_CONFIGURED", configured = false).copy(canAcceptOrders = true)

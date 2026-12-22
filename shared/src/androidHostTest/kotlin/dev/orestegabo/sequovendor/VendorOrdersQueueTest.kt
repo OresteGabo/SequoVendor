@@ -10,6 +10,7 @@ import dev.orestegabo.sequovendor.ui.orders.VendorOrdersTab
 import dev.orestegabo.sequovendor.ui.orders.currentVendorAction
 import dev.orestegabo.sequovendor.ui.orders.customerOrderStateResource
 import dev.orestegabo.sequovendor.ui.orders.filterByReference
+import dev.orestegabo.sequovendor.ui.orders.fulfillmentNextStep
 import dev.orestegabo.sequovendor.ui.orders.queueStage
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,6 +23,13 @@ import sequovendor.shared.generated.resources.finance_order_cancelled
 import sequovendor.shared.generated.resources.finance_order_delivered
 import sequovendor.shared.generated.resources.finance_order_refunded
 import sequovendor.shared.generated.resources.incoming_order_review
+import sequovendor.shared.generated.resources.vendor_order_help_closed
+import sequovendor.shared.generated.resources.vendor_order_help_expired
+import sequovendor.shared.generated.resources.vendor_order_help_pack
+import sequovendor.shared.generated.resources.vendor_order_help_payment
+import sequovendor.shared.generated.resources.vendor_order_help_prepare
+import sequovendor.shared.generated.resources.vendor_order_help_respond
+import sequovendor.shared.generated.resources.vendor_order_help_returns
 
 class VendorOrdersQueueTest {
     private val pending = MerchantSubOrder(
@@ -80,6 +88,25 @@ class VendorOrdersQueueTest {
         assertEquals(VendorOrderAction.StartPreparation, pending.copy(status = MerchantSubOrderStatus.ACCEPTED).currentVendorAction())
         assertEquals(VendorOrderAction.MarkPacked, pending.copy(status = MerchantSubOrderStatus.PREPARING).currentVendorAction())
         assertNull(pending.copy(status = MerchantSubOrderStatus.PACKED_READY, fulfillmentMode = "CUSTOMER_PICKUP").currentVendorAction())
+    }
+
+    @Test
+    fun contextualHelpSeparatesCurrentActionsFromExpiredUnpaidAndClosedOrders() {
+        assertEquals(Res.string.vendor_order_help_respond, pending.fulfillmentNextStep())
+        val expired = pending.copy(responseDeadlineAt = "2026-11-07T10:15:00Z", serverNow = "2026-11-07T10:15:00Z")
+        assertEquals(Res.string.vendor_order_help_expired, expired.fulfillmentNextStep())
+        assertEquals(Res.string.vendor_order_help_payment, pending.copy(orderPaymentStatus = "Pending").fulfillmentNextStep())
+        assertEquals(Res.string.vendor_order_help_closed, pending.copy(orderStatus = "CANCELLED").fulfillmentNextStep())
+        assertEquals(Res.string.vendor_order_help_returns, pending.copy(orderStatus = "RETURN_REQUESTED").fulfillmentNextStep())
+    }
+
+    @Test
+    fun contextualHelpFollowsPreparationThenDefersToAuthoritativeHandoff() {
+        val accepted = pending.copy(status = MerchantSubOrderStatus.ACCEPTED, orderUnderReview = true)
+        assertEquals(Res.string.vendor_order_help_prepare, accepted.fulfillmentNextStep())
+        assertEquals(Res.string.vendor_order_help_pack, accepted.copy(status = MerchantSubOrderStatus.PREPARING).fulfillmentNextStep())
+        assertNull(accepted.copy(status = MerchantSubOrderStatus.PACKED_READY).fulfillmentNextStep())
+        assertNull(accepted.copy(status = MerchantSubOrderStatus.HANDED_TO_COURIER).fulfillmentNextStep())
     }
 
     @Test

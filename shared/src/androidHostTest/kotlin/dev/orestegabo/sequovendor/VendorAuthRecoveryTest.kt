@@ -406,6 +406,34 @@ class VendorAuthRecoveryTest {
     }
 
     @Test
+    fun onlyExplicitSuspensionErrorsShowTheSupportScreen() = runBlocking {
+        var responseBody = """{"code":"account_suspended"}"""
+        val repository = repository(Store(), Tokens(), MockEngine { request ->
+            assertTrue(request.url.encodedPath in setOf("/api/auth/social/APPLE", "/api/auth/social/GOOGLE"))
+            respond(responseBody, HttpStatusCode.Forbidden, jsonHeaders)
+        })
+
+        try {
+            val google = assertFailsWith<AuthApiException> {
+                repository.loginWithGoogle("fixture-google-credential")
+            }
+            assertEquals(AuthUserMessage.AccountSuspended, google.userMessage)
+            val apple = assertFailsWith<AuthApiException> {
+                repository.loginWithApple("fixture-apple-credential", "fixture-challenge")
+            }
+            assertEquals(AuthUserMessage.AccountSuspended, apple.userMessage)
+
+            responseBody = """{"code":"access_denied"}"""
+            val unrelatedForbidden = assertFailsWith<AuthApiException> {
+                repository.loginWithApple("fixture-apple-credential", "fixture-challenge")
+            }
+            assertEquals(AuthUserMessage.SocialSignInUnavailable, unrelatedForbidden.userMessage)
+        } finally {
+            repository.close()
+        }
+    }
+
+    @Test
     fun rejectedAppleExchangesLeaveExistingCredentialsIntact() = runBlocking {
         val store = Store(expiredSession, merchant)
         val tokens = Tokens(expiredSession.refreshToken)

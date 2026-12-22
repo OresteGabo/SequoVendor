@@ -240,7 +240,13 @@ private fun sessionFailureMessage(statusCode: Int, fallback: AuthUserMessage): A
     else -> fallback
 }
 
-private fun emailAuthFailureMessage(statusCode: Int, @Suppress("UNUSED_PARAMETER") responseBody: String?): AuthUserMessage {
+private fun isSuspendedAccountError(statusCode: Int, responseBody: String?): Boolean =
+    statusCode == 403 && responseBody?.let {
+        runCatching { defaultNetworkJson.decodeFromString<GoogleLoginErrorResponse>(it).code }.getOrNull()
+    } == "account_suspended"
+
+private fun emailAuthFailureMessage(statusCode: Int, responseBody: String?): AuthUserMessage {
+    if (isSuspendedAccountError(statusCode, responseBody)) return AuthUserMessage.AccountSuspended
     return when (statusCode) {
         400 -> AuthUserMessage.EmailFormatInvalid
         401 -> AuthUserMessage.EmailPasswordIncorrect
@@ -251,6 +257,7 @@ private fun emailAuthFailureMessage(statusCode: Int, @Suppress("UNUSED_PARAMETER
 }
 
 private fun socialLoginFailureMessage(provider: SocialLoginProvider, statusCode: Int, responseBody: String?): AuthUserMessage {
+    if (isSuspendedAccountError(statusCode, responseBody)) return AuthUserMessage.AccountSuspended
     if (provider != SocialLoginProvider.Google) {
         return when (statusCode) {
             401 -> AuthUserMessage.SocialSignInFailed
@@ -374,6 +381,7 @@ enum class AuthUserMessage {
     ProfileLoadFailed,
     SessionRestoreFailed,
     MerchantRoleRequired,
+    AccountSuspended,
 }
 
 @Serializable

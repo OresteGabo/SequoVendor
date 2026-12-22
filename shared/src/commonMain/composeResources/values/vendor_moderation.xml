@@ -1,0 +1,36 @@
+<resources>
+    <string name="vendor_moderation_global_title">Vendor account suspended</string>
+    <string name="vendor_moderation_global_body">Contact Sequo to find out why your account was suspended and what to do next. Include your shop reference if you have it.</string>
+    <string name="vendor_moderation_back_signin">Back to sign-in</string>
+    <string name="vendor_moderation_title">Warnings and suspensions</string>
+    <string name="vendor_moderation_help">View warnings and requests from Sequo here. If your shop is suspended, you can see the reason and end date. Contact Sequo for help, even if you cannot sign in.</string>
+    <string name="vendor_moderation_open">View shop notices</string>
+    <string name="vendor_moderation_overview">Warnings and requests from Sequo about this shop appear here.</string>
+    <string name="vendor_moderation_overview_pending">Sequo posted a notice about this shop. Open the notices for details.</string>
+    <string name="vendor_moderation_shop_suspended">Shop temporarily suspended</string>
+    <string name="vendor_moderation_shop_effect">Customers cannot see this shop or place new orders during suspension. You can still manage existing orders and returns.</string>
+    <string name="vendor_moderation_ends">Suspension ends</string>
+    <string name="vendor_moderation_reason">Reason</string>
+    <string name="vendor_moderation_awaiting">Response requested</string>
+    <string name="vendor_moderation_open_case">Open</string>
+    <string name="vendor_moderation_resolved">Closed</string>
+    <string name="vendor_moderation_case_ref">Case reference</string>
+    <string name="vendor_moderation_entry_request_explanation">Sequo requested an explanation</string>
+    <string name="vendor_moderation_entry_warn">Warning</string>
+    <string name="vendor_moderation_entry_suspend">Suspension</string>
+    <string name="vendor_moderation_entry_lift_suspension">Suspension lifted</string>
+    <string name="vendor_moderation_entry_vendor_reply">Shop response</string>
+    <string name="vendor_moderation_entry_resolve">Case closed</string>
+    <string name="vendor_moderation_entry_update">Case update</string>
+    <string name="vendor_moderation_reply">Your response</string>
+    <string name="vendor_moderation_send">Send response</string>
+    <string name="vendor_moderation_sending">Sending response…</string>
+    <string name="vendor_moderation_sent">Response sent.</string>
+    <string name="vendor_moderation_owner_reply">A shop owner can respond to this request.</string>
+    <string name="vendor_moderation_conflict">Sequo updated this case. Review the latest notice before sending your response again.</string>
+    <string name="vendor_moderation_load_error">Shop notices are temporarily unavailable. Try refreshing or contact Sequo for help.</string>
+    <string name="vendor_moderation_empty">No warnings, requests, or suspensions have been recorded for this shop.</string>
+    <string name="vendor_moderation_refresh">Refresh notices</string>
+    <string name="vendor_moderation_loading">Checking shop notices…</string>
+    <string name="vendor_moderation_details">Review recent notices for any actions you can take.</string>
+</resources>

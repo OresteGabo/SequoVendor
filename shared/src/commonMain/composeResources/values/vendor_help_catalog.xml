@@ -1,0 +1,7 @@
+<resources>
+    <string name="vendor_help_catalog_publish_title">Publishing help</string>
+    <string name="vendor_help_catalog_save_then_photo">Save the offer online. Then add a product photo and activate the listing.</string>
+    <string name="vendor_help_catalog_disable_then_photo">Turn off availability and save the offer online. Add a product photo before activating the listing.</string>
+    <string name="vendor_help_catalog_cover_required">Add an eligible cover photo to activate this listing.</string>
+    <string name="vendor_help_catalog_shop_hidden">Your storefront is hidden. Contact Sequo before publishing.</string>
+</resources>
