@@ -16,7 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -39,7 +42,9 @@ import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoActionButton
 import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequo.design.SequoOutlineButton
+import dev.orestegabo.sequovendor.core.catalog.ProductLibraryBarcodeLookup
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryItem
+import dev.orestegabo.sequovendor.core.catalog.ProductLibraryPackLevel
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryPage
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryRequest
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryRequestInput
@@ -66,6 +71,7 @@ import kotlin.uuid.Uuid
 
 internal data class ProductLibraryActions(
     val find: suspend (String, String?, Int) -> ApiResult<ProductLibraryPage>,
+    val lookupBarcode: suspend (String) -> ApiResult<ProductLibraryBarcodeLookup>,
     val requests: suspend () -> ApiResult<List<ProductLibraryRequest>>,
     val submit: suspend (ProductLibraryRequestInput) -> ApiResult<ProductLibraryRequest>,
     val loadImage: suspend (String) -> ByteArray?,
@@ -98,7 +104,7 @@ internal fun ProductLibraryItem.displayOfferTitle(language: AppLanguage): String
 }
 
 @Composable
-internal fun ProductLibraryPackDetails(item: ProductLibraryItem) {
+internal fun ProductLibraryPackDetails(item: ProductLibraryItem, showBarcode: Boolean = true) {
     val language = LocalAppLanguage.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(item.displayName(language), style = MaterialTheme.typography.titleMedium)
@@ -109,11 +115,13 @@ internal fun ProductLibraryPackDetails(item: ProductLibraryItem) {
         ).distinct().forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
         val category = catalogCategorySummary(item.category, item.subcategory, language)
         if (category.isNotBlank()) Text(category, style = MaterialTheme.typography.bodySmall)
-        item.barcode?.let { barcode ->
+        item.barcode?.takeIf { showBarcode }?.let { barcode ->
             Text(appText(Res.string.catalog_library_barcode_value).replace("{barcode}", barcode), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
+
+private enum class LibraryBarcodeEntry { Camera, Typed }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,6 +138,10 @@ internal fun ProductLibraryPicker(
     var sendingRequest by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
+    var barcodeEntry by rememberSaveable { mutableStateOf<LibraryBarcodeEntry?>(null) }
+    var barcodeFromSearch by rememberSaveable { mutableStateOf("") }
+    var requestedBarcode by rememberSaveable { mutableStateOf("") }
+    var requestedPackLevel by rememberSaveable { mutableStateOf<ProductLibraryPackLevel?>(null) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = { if (!sendingRequest) onDismiss() }, sheetState = sheet) {
         Column(
@@ -158,8 +170,10 @@ internal fun ProductLibraryPicker(
                     }
                 }
                 requestProduct -> LibraryRequestForm(
-                    initialName = query.takeUnless { value -> value.all(Char::isDigit) }.orEmpty(),
-                    category = category,
+                    initialName = query.takeUnless { requestedBarcode.isNotEmpty() || it.all(Char::isDigit) }.orEmpty(),
+                    initialBarcode = requestedBarcode,
+                    packLevel = requestedPackLevel,
+                    category = category.takeIf { requestedBarcode.isEmpty() },
                     actions = actions,
                     sending = sendingRequest,
                     onSending = { sendingRequest = it },
@@ -170,6 +184,19 @@ internal fun ProductLibraryPicker(
                     },
                 )
                 history -> LibraryRequestHistory(actions, requestSent)
+                barcodeEntry != null -> ProductLibraryBarcodeFlow(
+                    actions = actions,
+                    initialCode = barcodeFromSearch,
+                    startWithCamera = barcodeEntry == LibraryBarcodeEntry.Camera,
+                    onBack = { barcodeEntry = null },
+                    onConfirm = onConfirm,
+                    onRequest = { code, level ->
+                        requestedBarcode = code
+                        requestedPackLevel = level
+                        barcodeEntry = null
+                        requestProduct = true
+                    },
+                )
                 else -> ProductLibraryBrowse(
                     actions = actions,
                     loadCategories = loadCategories,
@@ -178,7 +205,19 @@ internal fun ProductLibraryPicker(
                     category = category,
                     onCategory = { category = it },
                     onChoose = { selectedPack = it },
-                    onRequest = { requestProduct = true },
+                    onRequest = {
+                        requestedBarcode = ""
+                        requestedPackLevel = null
+                        requestProduct = true
+                    },
+                    onScan = {
+                        barcodeFromSearch = ""
+                        barcodeEntry = LibraryBarcodeEntry.Camera
+                    },
+                    onEnterBarcode = { code ->
+                        barcodeFromSearch = code
+                        barcodeEntry = LibraryBarcodeEntry.Typed
+                    },
                     onHistory = { history = true },
                 )
             }
@@ -196,6 +235,8 @@ private fun ColumnScope.ProductLibraryBrowse(
     onCategory: (String?) -> Unit,
     onChoose: (ProductLibraryItem) -> Unit,
     onRequest: () -> Unit,
+    onScan: () -> Unit,
+    onEnterBarcode: (String) -> Unit,
     onHistory: () -> Unit,
 ) {
     var categories by remember { mutableStateOf<List<CatalogCategory>>(emptyList()) }
@@ -211,7 +252,9 @@ private fun ColumnScope.ProductLibraryBrowse(
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { emptyList() }
     }
+    val barcodeQuery = query.trim().takeIf { it.length >= 8 && it.all { digit -> digit in '0'..'9' } }
     LaunchedEffect(query, category, page, reload) {
+        if (barcodeQuery != null) return@LaunchedEffect
         loading = true
         failure = null
         if (page == 0 && query.isNotBlank()) delay(250)
@@ -226,6 +269,19 @@ private fun ColumnScope.ProductLibraryBrowse(
     }
     LibraryHeading(appText(Res.string.catalog_library_title))
     CatalogEditorInput(query, { onQuery(it.take(160)) }, Res.string.catalog_library_search, enabled = true)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SequoOutlineButton(onClick = onScan, modifier = Modifier.weight(1f)) {
+            Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(appText(Res.string.catalog_library_scan_barcode), Modifier.padding(start = 6.dp))
+        }
+        SequoOutlineButton(onClick = { onEnterBarcode(barcodeQuery.orEmpty()) }, modifier = Modifier.weight(1f)) {
+            Text(appText(Res.string.catalog_library_enter_barcode))
+        }
+    }
+    if (barcodeQuery != null) {
+        Text(appText(Res.string.catalog_library_barcode_exact_hint), style = MaterialTheme.typography.bodyMedium)
+        return
+    }
     if (categories.isNotEmpty()) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             item { VendorChip(appText(Res.string.catalog_essentials_all), category == null, { onCategory(null) }) }
@@ -260,12 +316,17 @@ private fun ColumnScope.ProductLibraryBrowse(
 }
 
 @Composable
-private fun LibraryPackCard(item: ProductLibraryItem, loadImage: suspend (String) -> ByteArray?, onClick: (() -> Unit)? = null) {
+internal fun LibraryPackCard(
+    item: ProductLibraryItem,
+    loadImage: suspend (String) -> ByteArray?,
+    showBarcode: Boolean = true,
+    onClick: (() -> Unit)? = null,
+) {
     VendorCard(Modifier.then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)) {
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             val image = item.imageUrl?.takeIf { it.startsWith("/api/catalog/packaged-items/${item.id}/images/") }
             if (image != null) CatalogThumbnail(image, Modifier.size(72.dp)) { loadImage(image) }
-            ProductLibraryPackDetails(item)
+            ProductLibraryPackDetails(item, showBarcode)
         }
     }
 }
@@ -274,6 +335,8 @@ private fun LibraryPackCard(item: ProductLibraryItem, loadImage: suspend (String
 @Composable
 private fun LibraryRequestForm(
     initialName: String,
+    initialBarcode: String,
+    packLevel: ProductLibraryPackLevel?,
     category: String?,
     actions: ProductLibraryActions,
     sending: Boolean,
@@ -283,18 +346,19 @@ private fun LibraryRequestForm(
     val scope = rememberCoroutineScope()
     var name by rememberSaveable { mutableStateOf(initialName) }
     var brand by rememberSaveable { mutableStateOf("") }
-    var barcode by rememberSaveable { mutableStateOf("") }
+    var barcode by rememberSaveable { mutableStateOf(initialBarcode) }
     var netQuantity by rememberSaveable { mutableStateOf("") }
     var netUnit by rememberSaveable { mutableStateOf<String?>(null) }
-    var packCount by rememberSaveable { mutableStateOf("") }
+    var packCount by rememberSaveable { mutableStateOf(if (packLevel == ProductLibraryPackLevel.Single) "1" else "") }
     val requestId = rememberSaveable { Uuid.random().toString() }
     var showValidation by rememberSaveable { mutableStateOf(false) }
     var failure by remember { mutableStateOf<ApiFailure?>(null) }
     val quantity = netQuantity.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
     val count = packCount.trim().toIntOrNull()?.takeIf { it > 0 }
     val barcodeValid = barcode.isBlank() || barcode.isProductLibraryBarcode()
-    val valid = name.isNotBlank() && barcodeValid &&
-        (packCount.isBlank() || count != null) && (netQuantity.isBlank() && netUnit == null || quantity != null && netUnit != null)
+    val packCountValid = if (packLevel == null) packCount.isBlank() || count != null else count?.let(packLevel::matches) == true
+    val valid = name.isNotBlank() && barcodeValid && packCountValid &&
+        (netQuantity.isBlank() && netUnit == null || quantity != null && netUnit != null)
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { LibraryHeading(appText(Res.string.catalog_library_request)) }
         item { Text(appText(Res.string.catalog_library_request_help)) }
@@ -314,7 +378,14 @@ private fun LibraryRequestForm(
                 }
             }
         }
-        item { CatalogEditorInput(packCount, { packCount = it.take(5) }, Res.string.catalog_library_pack_count, enabled = !sending, numeric = true) }
+        item {
+            CatalogEditorInput(
+                packCount, { packCount = it.take(5) },
+                if (packLevel == null) Res.string.catalog_library_pack_count else Res.string.catalog_library_barcode_pack_count,
+                enabled = !sending, numeric = true,
+                error = Res.string.catalog_library_barcode_pack_count_invalid.takeIf { showValidation && !packCountValid && packLevel != null },
+            )
+        }
         if (showValidation && !valid) item { VendorInlineError(appText(Res.string.catalog_library_request_invalid)) }
         failure?.let { error -> item { VendorInlineError(appText(error.userMessage)) } }
         item {
@@ -387,7 +458,7 @@ private fun LibraryRequestHistory(actions: ProductLibraryActions, sent: Boolean)
 }
 
 @Composable
-private fun LibraryHeading(title: String) {
+internal fun LibraryHeading(title: String) {
     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
 }
 

@@ -56,6 +56,13 @@ class CatalogApiClient(
             check(result.page == page && result.items.all { it.status == "PUBLISHED" })
         }
 
+    internal suspend fun lookupPackagedItemBarcode(code: String): ProductLibraryBarcodeLookup =
+        httpClient.get(NetworkConfig.apiUrl("catalog/packaged-items/barcode", baseUrl)) {
+            parameter("code", code)
+        }.body<ProductLibraryBarcodeLookup>().also { result ->
+            check(result.isValidFor(code))
+        }
+
     internal suspend fun packagedItemRequests(merchantId: String): List<ProductLibraryRequest> =
         httpClient.get(NetworkConfig.apiUrl("merchant/catalog/packaged-item-requests", baseUrl)) {
             parameter("merchantId", merchantId)

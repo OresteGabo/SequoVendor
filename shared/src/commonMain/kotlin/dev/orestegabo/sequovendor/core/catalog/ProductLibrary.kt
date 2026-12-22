@@ -40,6 +40,32 @@ internal data class ProductLibraryPage(
 )
 
 @Serializable
+internal enum class ProductLibraryBarcodeStatus { MATCHED, NOT_FOUND, CONFLICT }
+
+@Serializable
+internal data class ProductLibraryBarcodeLookup(
+    val status: ProductLibraryBarcodeStatus,
+    val item: ProductLibraryItem? = null,
+) {
+    fun isValidFor(code: String): Boolean {
+        if (status != ProductLibraryBarcodeStatus.MATCHED) return item == null
+        val verifiedCode = item?.barcode ?: return false
+        return item.status == "PUBLISHED" && verifiedCode.isProductLibraryBarcode() &&
+            verifiedCode.padStart(14, '0') == code.padStart(14, '0') &&
+            item.packCount?.let { it > 0 } == true
+    }
+}
+
+internal enum class ProductLibraryPackLevel {
+    Single, Multipack;
+
+    fun matches(count: Int): Boolean = when (this) {
+        Single -> count == 1
+        Multipack -> count > 1
+    }
+}
+
+@Serializable
 internal data class ProductLibraryRequestInput(
     val name: String,
     val idempotencyKey: String,
@@ -64,7 +90,7 @@ internal data class ProductLibraryRequest(
 )
 
 internal fun String.isProductLibraryBarcode(): Boolean {
-    if (length !in setOf(8, 12, 13, 14) || any { it !in '0'..'9' }) return false
+    if (length !in setOf(8, 12, 13, 14) || any { it !in '0'..'9' } || all { it == '0' }) return false
     val sum = dropLast(1).reversed().mapIndexed { index, digit ->
         digit.digitToInt() * if (index % 2 == 0) 3 else 1
     }.sum()

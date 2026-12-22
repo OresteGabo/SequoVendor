@@ -3248,6 +3248,7 @@ internal fun SequoVendorShell(
                             libraryActions = (catalogRepository as? NetworkVendorCatalogRepository)?.let { repository ->
                                 ProductLibraryActions(
                                     find = repository::packagedItems,
+                                    lookupBarcode = repository::lookupPackagedItemBarcode,
                                     requests = { repository.packagedItemRequests(activeSession.merchantId) },
                                     submit = { repository.requestPackagedItem(activeSession.merchantId, it) },
                                     loadImage = { source ->

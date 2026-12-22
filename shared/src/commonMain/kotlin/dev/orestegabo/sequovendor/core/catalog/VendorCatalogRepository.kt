@@ -90,6 +90,9 @@ class NetworkVendorCatalogRepository internal constructor(
     internal suspend fun packagedItems(query: String, category: String?, page: Int): ApiResult<ProductLibraryPage> =
         safeApiCall { apiClient.packagedItems(query, category, page) }
 
+    internal suspend fun lookupPackagedItemBarcode(code: String): ApiResult<ProductLibraryBarcodeLookup> =
+        safeApiCall { apiClient.lookupPackagedItemBarcode(code) }
+
     internal suspend fun packagedItemRequests(merchantId: String): ApiResult<List<ProductLibraryRequest>> {
         if (!drafts.accepts(merchantId)) return permissionDenied()
         return safeApiCall { apiClient.packagedItemRequests(merchantId) }

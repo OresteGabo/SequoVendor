@@ -2,12 +2,15 @@ package dev.orestegabo.sequovendor
 
 import dev.orestegabo.sequovendor.core.catalog.CatalogApiClient
 import dev.orestegabo.sequovendor.core.catalog.NetworkVendorCatalogRepository
+import dev.orestegabo.sequovendor.core.catalog.ProductLibraryBarcodeStatus
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryItem
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryItemUnavailable
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryOfferAlreadyLinked
+import dev.orestegabo.sequovendor.core.catalog.ProductLibraryPackLevel
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryRequestInput
 import dev.orestegabo.sequovendor.core.catalog.VendorCatalogDraftResult
 import dev.orestegabo.sequovendor.core.catalog.isProductLibraryBarcode
+import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.core.network.ApiResult
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
 import dev.orestegabo.sequovendor.feature.settings.AppLanguage
@@ -19,6 +22,7 @@ import dev.orestegabo.sequovendor.model.CatalogProductSyncState
 import dev.orestegabo.sequovendor.ui.catalog.displayOfferTitle
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -133,6 +137,58 @@ class VendorProductLibraryTest {
             assertEquals("PENDING", request.status)
             assertEquals(request, api.packagedItemRequests("shop-1").single())
         }
+    }
+
+    @Test
+    fun exactBarcodeLookupSeparatesSinglesAndOuterPacksAndPreservesLeadingZeros(): Unit = runBlocking {
+        val singleCode = "0036000291452"
+        val caseCode = "10036000291459"
+        val single = item.replace("water-six", "water-single").replaceFirst("{", """{"packCount":1,""")
+        val outer = item.replace("036000291452", caseCode).replaceFirst("{", """{"packCount":6,""")
+        val responses = mapOf(
+            singleCode to """{"status":"MATCHED","item":$single}""",
+            caseCode to """{"status":"MATCHED","item":$outer}""",
+            "96385074" to """{"status":"NOT_FOUND"}""",
+            "012345678905" to """{"status":"CONFLICT"}""",
+            "00000000000000" to """{"status":"MATCHED","item":$single}""",
+        )
+        val engine = MockEngine { request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/api/catalog/packaged-items/barcode", request.url.encodedPath)
+            val code = requireNotNull(request.url.parameters["code"])
+            assertEquals(setOf("code"), request.url.parameters.names())
+            if (code == "12345670") throw HttpRequestTimeoutException(request)
+            respond(responses.getValue(code), HttpStatusCode.OK, headers)
+        }
+        createSequoVendorHttpClient(baseUrl, engine = engine).use { client ->
+            val api = CatalogApiClient(baseUrl, client)
+            val repo = NetworkVendorCatalogRepository(api)
+            val singlePack = assertNotNull(api.lookupPackagedItemBarcode(singleCode).item)
+            assertEquals("water-single", singlePack.id)
+            assertEquals("036000291452", singlePack.barcode)
+            assertTrue(ProductLibraryPackLevel.Single.matches(assertNotNull(singlePack.packCount)))
+            assertFalse(ProductLibraryPackLevel.Multipack.matches(assertNotNull(singlePack.packCount)))
+
+            val outerPack = assertNotNull(api.lookupPackagedItemBarcode(caseCode).item)
+            assertEquals("water-six", outerPack.id)
+            assertEquals(caseCode, outerPack.barcode)
+            assertTrue(ProductLibraryPackLevel.Multipack.matches(assertNotNull(outerPack.packCount)))
+
+            val missing = api.lookupPackagedItemBarcode("96385074")
+            assertEquals(ProductLibraryBarcodeStatus.NOT_FOUND, missing.status)
+            assertNull(missing.item)
+            val conflict = api.lookupPackagedItemBarcode("012345678905")
+            assertEquals(ProductLibraryBarcodeStatus.CONFLICT, conflict.status)
+            assertNull(conflict.item)
+
+            assertIs<ApiResult.Failure>(repo.lookupPackagedItemBarcode("00000000000000"))
+            val unavailable = assertIs<ApiResult.Failure>(repo.lookupPackagedItemBarcode("12345670"))
+            assertEquals(ApiFailureKind.NetworkUnavailable, unavailable.error.kind)
+        }
+        assertTrue(singleCode.isProductLibraryBarcode())
+        assertTrue(caseCode.isProductLibraryBarcode())
+        assertFalse("00000000".isProductLibraryBarcode())
+        assertFalse("https://example.test/pack".isProductLibraryBarcode())
     }
 
     @Test
