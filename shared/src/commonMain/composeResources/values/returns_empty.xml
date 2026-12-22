@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="returns_subtitle">Customer return and refund requests</string>
+    <string name="returns_refresh">Refresh returns</string>
+    <string name="returns_empty_title">No return requests yet</string>
+    <string name="returns_empty_detail">Return requests for your shop will appear here. You can follow their progress and see when you need to act.</string>
+    <string name="returns_guide_title">How returns work</string>
+    <string name="returns_guide_request">Customer requests a return</string>
+    <string name="returns_guide_request_detail">Customers can request a return for an eligible order within 72 hours of receiving it.</string>
+    <string name="returns_guide_track">Follow the return</string>
+    <string name="returns_guide_track_detail">Track collection, receipt and inspection. We’ll show you what to do if your shop needs to coordinate the return.</string>
+    <string name="returns_guide_refund">Check the refund status</string>
+    <string name="returns_guide_refund_detail">A refund is complete when the payment provider confirms it.</string>
+    <string name="returns_search_empty_title">No matching returns</string>
+</resources>

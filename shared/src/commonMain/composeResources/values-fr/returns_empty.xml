@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="returns_subtitle">Demandes de retour et de remboursement</string>
+    <string name="returns_refresh">Actualiser les retours</string>
+    <string name="returns_empty_title">Aucune demande de retour pour l’instant</string>
+    <string name="returns_empty_detail">Les demandes de retour de votre boutique apparaîtront ici. Vous pourrez suivre leur progression et voir quand intervenir.</string>
+    <string name="returns_guide_title">Comment fonctionnent les retours</string>
+    <string name="returns_guide_request">Le client demande un retour</string>
+    <string name="returns_guide_request_detail">Le client dispose de 72 heures après réception pour demander le retour d’une commande admissible.</string>
+    <string name="returns_guide_track">Suivez le retour</string>
+    <string name="returns_guide_track_detail">Suivez la collecte, la réception et l’inspection. Vous verrez la marche à suivre si votre boutique doit coordonner le retour.</string>
+    <string name="returns_guide_refund">Vérifiez le statut du remboursement</string>
+    <string name="returns_guide_refund_detail">Le remboursement est terminé lorsque le prestataire de paiement le confirme.</string>
+    <string name="returns_search_empty_title">Aucun retour correspondant</string>
+</resources>

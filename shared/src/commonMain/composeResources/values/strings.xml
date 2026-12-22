@@ -1016,7 +1016,7 @@
     <string name="finance_open_dashboard">View sales, returns and settlements</string>
     <string name="returns_loading">Loading returns…</string>
     <string name="returns_search">Search by return or order reference</string>
-    <string name="returns_no_matches">No returns match this reference.</string>
+    <string name="returns_no_matches">Check the return or order reference and try again.</string>
     <string name="returns_last_checked">Last confirmed</string>
     <string name="returns_details">Return details</string>
     <string name="returns_hide_details">Hide return details</string>

@@ -1016,7 +1016,7 @@
     <string name="finance_open_dashboard">Voir les ventes, retours et règlements</string>
     <string name="returns_loading">Chargement des retours…</string>
     <string name="returns_search">Rechercher par référence de retour ou de commande</string>
-    <string name="returns_no_matches">Aucun retour ne correspond à cette référence.</string>
+    <string name="returns_no_matches">Vérifiez la référence du retour ou de la commande, puis réessayez.</string>
     <string name="returns_last_checked">Dernière confirmation</string>
     <string name="returns_details">Détails du retour</string>
     <string name="returns_hide_details">Masquer les détails du retour</string>

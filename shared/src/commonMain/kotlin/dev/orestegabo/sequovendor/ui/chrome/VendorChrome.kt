@@ -89,9 +89,11 @@ internal fun VendorTopAppBar(
             }
             if (onRefresh != null) {
                 IconButton(onClick = onRefresh, enabled = refreshEnabled) {
-                    Icon(Icons.Filled.Refresh, appText(Res.string.store_refresh), modifier = Modifier.size(23.dp))
+                    val label = if (section == VendorSection.Returns) Res.string.returns_refresh else Res.string.store_refresh
+                    Icon(Icons.Filled.Refresh, appText(label), modifier = Modifier.size(23.dp))
                 }
-            } else if (section != VendorSection.Notifications) {
+            }
+            if (section != VendorSection.Notifications && (onRefresh == null || section == VendorSection.Returns)) {
                 IconButton(onClick = onNotificationsClick) {
                     BadgedBox(badge = {
                         if (unreadCount > 0) Badge { Text(if (unreadCount > 99) "99+" else unreadCount.toString()) }
@@ -137,6 +139,7 @@ private fun VendorSection.subtitle(): String = when (this) {
     VendorSection.Store -> appText(Res.string.nav_store_subtitle)
     VendorSection.Notifications -> appText(Res.string.nav_notifications_subtitle)
     VendorSection.Account -> appText(Res.string.vendor_settings_subtitle)
-    VendorSection.Returns, VendorSection.AccountProfile, VendorSection.StaffAccess,
-    VendorSection.NotificationSettings, VendorSection.SellerHelp, VendorSection.Moderation -> ""
+    VendorSection.Returns -> appText(Res.string.returns_subtitle)
+    VendorSection.AccountProfile, VendorSection.StaffAccess, VendorSection.NotificationSettings,
+    VendorSection.SellerHelp, VendorSection.Moderation -> ""
 }

@@ -2895,6 +2895,7 @@ internal fun SequoVendorShell(
     val notificationsUnread = notifications.count { it.unread && !it.archived }
     val showBack = orderReference != null || currentSection !in VendorPrimarySections
     val viewingStore = currentSection == VendorSection.Store
+    val viewingReturns = currentSection == VendorSection.Returns
     val viewingHelp = currentSection == VendorSection.SellerHelp
     val showStoreStatus = viewingStore && ((storeBusy && storeShowLoading) || storeFailure != null || storePendingRetry || storeMayDiscardPending)
     val storeSubtitle = if (viewingStore) {
@@ -2988,8 +2989,12 @@ internal fun SequoVendorShell(
                             else -> null
                         },
                         sectionSubtitle = if (viewingHelp) appText(Res.string.vendor_seller_help_subtitle) else storeSubtitle,
-                        onRefresh = if (viewingStore) ::refreshStore else null,
-                        refreshEnabled = !storeBusy,
+                        onRefresh = when {
+                            viewingStore -> ::refreshStore
+                            viewingReturns && !activeSession.localMode -> ({ returnsRefresh += 1 })
+                            else -> null
+                        },
+                        refreshEnabled = if (viewingReturns) !returnsLoading else !storeBusy,
                     )
                     if (viewingStore) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -3295,7 +3300,6 @@ internal fun SequoVendorShell(
                             failure = returnsFailure,
                             localMode = activeSession.localMode,
                             timezone = store.editableStoreSettings().timezone,
-                            onRefresh = { returnsRefresh++ },
                             modifier = Modifier.fillMaxSize(),
                         )
                         VendorSection.Account -> AccountContent(

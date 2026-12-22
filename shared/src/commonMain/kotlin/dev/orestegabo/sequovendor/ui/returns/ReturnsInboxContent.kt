@@ -1,5 +1,6 @@
 package dev.orestegabo.sequovendor.ui.returns
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -18,10 +20,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.automirrored.outlined.AssignmentReturn
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -37,12 +40,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
@@ -50,16 +57,18 @@ import dev.orestegabo.sequovendor.core.activity.MerchantReturnEligibility
 import dev.orestegabo.sequovendor.core.activity.MerchantReturnSnapshot
 import dev.orestegabo.sequovendor.core.network.ApiFailure
 import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.ui.components.EmptyStateVisual
 import dev.orestegabo.sequovendor.ui.components.KeyValueRow
+import dev.orestegabo.sequovendor.ui.components.SequoEmptyState
 import dev.orestegabo.sequovendor.ui.components.VendorCard
 import dev.orestegabo.sequovendor.ui.components.VendorInlineError
 import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
 import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
-import dev.orestegabo.sequovendor.ui.orders.VendorInboxIconButton
 import dev.orestegabo.sequovendor.ui.orders.VendorInboxSearch
 import dev.orestegabo.sequovendor.ui.orders.VendorInboxTile
 import dev.orestegabo.sequovendor.ui.orders.orderTimeLabel
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.painterResource
 import sequovendor.shared.generated.resources.*
 
 @Composable
@@ -70,10 +79,10 @@ internal fun ReturnsInboxContent(
     failure: ApiFailure?,
     localMode: Boolean,
     timezone: String,
-    onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    val focusManager = LocalFocusManager.current
     val search = query.trim()
     val matches = returns.orEmpty().filter {
         it.displayReference.contains(search, ignoreCase = true) ||
@@ -88,13 +97,12 @@ internal fun ReturnsInboxContent(
             Text(appText(Res.string.finance_local))
             return@Column
         }
-        VendorInboxSearch(
-            query = query,
-            onQueryChange = { query = it },
-            searchLabel = appText(Res.string.returns_search),
-            searchAvailable = !returns.isNullOrEmpty(),
-        ) {
-            VendorInboxIconButton(Icons.Filled.Refresh, appText(Res.string.orders_refresh), onRefresh, enabled = !loading)
+        if (!returns.isNullOrEmpty()) {
+            VendorInboxSearch(
+                query = query,
+                onQueryChange = { query = it },
+                searchLabel = appText(Res.string.returns_search),
+            ) {}
         }
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -112,17 +120,115 @@ internal fun ReturnsInboxContent(
                     }
                 }
             }
-            if (!loading && failure == null && matches.isEmpty() && returns != null) item(key = "returns-empty") {
-                VendorCard {
-                    Text(
-                        appText(if (returns.isEmpty()) Res.string.finance_empty_returns else Res.string.returns_no_matches),
-                        modifier = Modifier.padding(SequoDesign.CardPadding),
-                    )
+            if (!loading && failure == null && returns != null) {
+                if (returns.isEmpty()) {
+                    item(key = "returns-empty") { ReturnsEmptyCard() }
+                    item(key = "returns-guide") { ReturnsGuideCard() }
+                } else if (matches.isEmpty()) {
+                    item(key = "returns-no-matches") {
+                        SequoEmptyState(
+                            visual = EmptyStateVisual.Search,
+                            title = appText(Res.string.returns_search_empty_title),
+                            detail = appText(Res.string.returns_no_matches),
+                            actionLabel = appText(Res.string.inbox_clear_search),
+                            onAction = {
+                                query = ""
+                                focusManager.clearFocus()
+                            },
+                        )
+                    }
                 }
             }
             items(matches, key = { it.id }) { item ->
                 MerchantReturnCard(item, timezone, showSellerAction = !loading && failure == null)
             }
+        }
+    }
+}
+
+@Composable
+private fun ReturnsEmptyCard() {
+    VendorCard {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Image(
+                painter = painterResource(Res.drawable.vendor_returns_parcel),
+                contentDescription = null,
+                modifier = Modifier.size(width = 164.dp, height = 126.dp),
+            )
+            Text(
+                appText(Res.string.returns_empty_title),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                appText(Res.string.returns_empty_detail),
+                modifier = Modifier.widthIn(max = 320.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReturnsGuideCard() {
+    VendorCard {
+        Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding)) {
+            Text(
+                appText(Res.string.returns_guide_title),
+                modifier = Modifier.padding(bottom = 4.dp).semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            ReturnGuideRow(
+                Icons.AutoMirrored.Outlined.AssignmentReturn,
+                Res.string.returns_guide_request,
+                Res.string.returns_guide_request_detail,
+            )
+            HorizontalDivider(Modifier.padding(start = 44.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            ReturnGuideRow(
+                Icons.Outlined.Inventory2,
+                Res.string.returns_guide_track,
+                Res.string.returns_guide_track_detail,
+            )
+            HorizontalDivider(Modifier.padding(start = 44.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            ReturnGuideRow(
+                Icons.Outlined.AccountBalanceWallet,
+                Res.string.returns_guide_refund,
+                Res.string.returns_guide_refund_detail,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReturnGuideRow(icon: ImageVector, title: StringResource, detail: StringResource) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Surface(
+            modifier = Modifier.size(32.dp),
+            shape = CircleShape,
+            color = colors.primaryContainer,
+            contentColor = colors.onPrimaryContainer,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(appText(title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(appText(detail), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
     }
 }
