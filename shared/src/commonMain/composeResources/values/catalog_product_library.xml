@@ -20,6 +20,7 @@
     <string name="catalog_library_back">Back to Product Library</string>
     <string name="catalog_library_no_results">No packaged items match your search.</string>
     <string name="catalog_library_already_linked">Your shop already sells this exact pack. Edit its offer in Catalog or go back to choose another pack.</string>
+    <string name="catalog_library_item_unavailable">This pack is no longer available. Choose another pack. Your offer details are saved.</string>
     <string name="catalog_library_more">Load more products</string>
     <string name="catalog_library_unbranded">Unbranded</string>
     <string name="catalog_library_barcode_value">Barcode · {barcode}</string>

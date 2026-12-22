@@ -3,6 +3,7 @@ package dev.orestegabo.sequovendor.core.catalog
 import kotlinx.serialization.Serializable
 
 internal const val ProductLibraryOfferAlreadyLinked = "catalog_library_offer_already_linked"
+internal const val ProductLibraryItemUnavailable = "catalog_library_item_unavailable"
 
 @Serializable
 data class ProductLibraryItem(

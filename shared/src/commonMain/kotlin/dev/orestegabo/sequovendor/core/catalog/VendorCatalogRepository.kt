@@ -5,6 +5,7 @@ import dev.orestegabo.sequovendor.core.network.ApiFailure
 import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.core.network.safeApiCall
 import dev.orestegabo.sequovendor.model.CatalogCategory
+import dev.orestegabo.sequovendor.model.CatalogDraftStep
 import dev.orestegabo.sequovendor.model.CatalogProduct
 import dev.orestegabo.sequovendor.model.CatalogFoodOptionGroup
 import dev.orestegabo.sequovendor.model.CatalogProductSyncState
@@ -230,10 +231,16 @@ class NetworkVendorCatalogRepository internal constructor(
         return when (result) {
             is ApiResult.Success -> finishSave(request.merchantId, entry, result.value)
             is ApiResult.Failure -> {
+                val packUnavailable = result.error.code == ProductLibraryItemUnavailable
                 if (result.error.statusCode == 400 || result.error.statusCode == 422 ||
-                    result.error.code == ProductLibraryOfferAlreadyLinked
+                    result.error.code == ProductLibraryOfferAlreadyLinked || packUnavailable
                 ) {
-                    val released = drafts.put(entry.copy(createRequest = null))
+                    // Keep the link type and seller fields, but a rejected pack must be selected again.
+                    val product = if (packUnavailable) entry.product.copy(
+                        productLibraryItem = null,
+                        draftEditorStep = CatalogDraftStep.BASICS,
+                    ) else entry.product
+                    val released = drafts.put(entry.copy(product = product, createRequest = null))
                     if (released is ApiResult.Failure) return released
                 }
                 result

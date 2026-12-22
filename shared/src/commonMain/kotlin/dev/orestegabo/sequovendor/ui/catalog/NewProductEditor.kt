@@ -34,6 +34,7 @@ import dev.orestegabo.sequo.design.SequoActionButton
 import dev.orestegabo.sequo.design.SequoOutlineButton
 import dev.orestegabo.sequovendor.core.catalog.CatalogProductReference
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryItem
+import dev.orestegabo.sequovendor.core.catalog.ProductLibraryItemUnavailable
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryOfferAlreadyLinked
 import dev.orestegabo.sequovendor.core.catalog.catalogDraftVariantGroups
 import dev.orestegabo.sequovendor.core.catalog.catalogDraftVariantInput
@@ -202,6 +203,16 @@ internal fun NewProductEditor(
     }
     val isLinked = source == ProductSource.Library
     val selectedPack = form.libraryItem.takeIf { isLinked }
+    val unavailablePack = isLinked && selectedPack == null &&
+        (product.productLibraryItemId != null || saveError?.code == ProductLibraryItemUnavailable)
+    LaunchedEffect(saveError?.code) {
+        if (isLinked && saveError?.code == ProductLibraryItemUnavailable) {
+            focus.clearFocus()
+            form = form.copy(step = CatalogDraftStep.BASICS, libraryItem = null)
+            validation = false
+            onStepChanged()
+        }
+    }
     val caps = catalogProductCapabilities(form.category, form.subtype, form.reference)
     val allowSealed = !isLinked && (form.category == "grocery" || form.category in setOf("home", "beauty", "baby", "pharmacy"))
     val sealed = isLinked || form.sealed && allowSealed
@@ -227,7 +238,7 @@ internal fun NewProductEditor(
     fun errorFor(step: CatalogDraftStep, required: Boolean): StringResource? = when (step) {
         CatalogDraftStep.BASICS -> when {
             isLinked -> when {
-                selectedPack == null -> Res.string.catalog_library_choose_required
+                selectedPack == null && (required || product.productLibraryItemId == null) -> Res.string.catalog_library_choose_required
                 form.note.catalogTextInvalid(240) -> Res.string.catalog_editor_option_hint_invalid
                 else -> null
             }
@@ -265,9 +276,9 @@ internal fun NewProductEditor(
         val status = if (form.available && !needsPhoto && publicationNote == null) CatalogProductStatus.ACTIVE
             else CatalogProductStatus.INACTIVE
         return product.copy(
-            name = if (isLinked) selectedPack?.name.orEmpty() else form.name.trim(),
+            name = if (isLinked) selectedPack?.name ?: product.name else form.name.trim(),
             productReference = form.reference.takeUnless { isLinked },
-            productLibraryItemId = selectedPack?.id,
+            productLibraryItemId = if (isLinked) selectedPack?.id ?: product.productLibraryItemId else null,
             productLibraryItem = selectedPack,
             sharedReferenceCleared = !isLinked && form.referenceCleared,
             category = if (isLinked) selectedPack?.category else form.category.trim().ifBlank { null },
@@ -406,6 +417,9 @@ internal fun NewProductEditor(
                 }
                 if (isLinked) {
                     WizardPanel {
+                        if (unavailablePack) {
+                            VendorInlineError(appText(Res.string.catalog_library_item_unavailable), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        }
                         selectedPack?.let { pack ->
                             val image = pack.imageUrl?.takeIf { it.startsWith("/api/catalog/packaged-items/${pack.id}/images/") }
                             if (image != null && libraryActions != null) {
@@ -571,7 +585,7 @@ internal fun NewProductEditor(
                 ?: CatalogDraftStep.entries.firstNotNullOfOrNull { errorFor(it, required = false) }
             error?.let { VendorInlineError(appText(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         }
-        saveError?.let {
+        saveError?.takeUnless { it.code == ProductLibraryItemUnavailable }?.let {
             val label = when {
                 it.code == ProductLibraryOfferAlreadyLinked -> Res.string.catalog_library_already_linked
                 it.statusCode == 400 || it.statusCode == 422 -> Res.string.catalog_editor_invalid

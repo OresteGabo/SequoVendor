@@ -471,7 +471,7 @@ internal fun CatalogContent(
         Column(modifier.imePadding()) {
             header(
                 appText(if (addingProduct || newProductDraft) Res.string.catalog_add else Res.string.catalog_edit),
-                product?.let { it.productLibraryItem?.displayName(LocalAppLanguage.current) ?: it.name }?.takeIf(String::isNotBlank),
+                product?.let { it.productLibraryItem?.displayOfferTitle(LocalAppLanguage.current) ?: it.name }?.takeIf(String::isNotBlank),
                 ::closeEditor,
                 !saveInProgress,
             )
@@ -900,7 +900,7 @@ private fun ProductCard(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        (product.productLibraryItem?.displayName(LocalAppLanguage.current) ?: product.name)
+                        (product.productLibraryItem?.displayOfferTitle(LocalAppLanguage.current) ?: product.name)
                             .ifBlank { appText(Res.string.catalog_wizard_untitled) },
                         modifier = Modifier.semantics { heading() },
                         style = MaterialTheme.typography.titleMedium,

@@ -2,15 +2,21 @@ package dev.orestegabo.sequovendor
 
 import dev.orestegabo.sequovendor.core.catalog.CatalogApiClient
 import dev.orestegabo.sequovendor.core.catalog.NetworkVendorCatalogRepository
+import dev.orestegabo.sequovendor.core.catalog.ProductLibraryItem
+import dev.orestegabo.sequovendor.core.catalog.ProductLibraryItemUnavailable
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryOfferAlreadyLinked
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryRequestInput
 import dev.orestegabo.sequovendor.core.catalog.VendorCatalogDraftResult
 import dev.orestegabo.sequovendor.core.catalog.isProductLibraryBarcode
 import dev.orestegabo.sequovendor.core.network.ApiResult
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
+import dev.orestegabo.sequovendor.feature.settings.AppLanguage
+import dev.orestegabo.sequovendor.model.CatalogDraftStep
 import dev.orestegabo.sequovendor.model.CatalogProduct
 import dev.orestegabo.sequovendor.model.CatalogProductKind
+import dev.orestegabo.sequovendor.model.CatalogProductStatus
 import dev.orestegabo.sequovendor.model.CatalogProductSyncState
+import dev.orestegabo.sequovendor.ui.catalog.displayOfferTitle
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
@@ -151,5 +157,56 @@ class VendorProductLibraryTest {
             assertIs<ApiResult.Failure>(repo.saveProduct("shop-1", local))
             assertTrue(repo.localDrafts("shop-1").single().pendingCreate)
         }
+    }
+
+    @Test
+    fun unavailablePackRecoveryKeepsOfferDetailsAndAllowsAReplacement(): Unit = runBlocking {
+        val initialPack = Json.decodeFromString<ProductLibraryItem>(item)
+        val replacement = initialPack.copy(id = "water-twelve", packSummary = "500 mL × 12")
+        var submissions = 0
+        val engine = MockEngine { request ->
+            assertEquals(HttpMethod.Post, request.method)
+            val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+            assertEquals(1300, body.getValue("basePriceCfa").jsonPrimitive.int)
+            assertTrue(body.getValue("outOfStock").jsonPrimitive.boolean)
+            assertEquals("Pickup at the counter", body.getValue("optionHint").jsonPrimitive.content)
+            if (++submissions == 1) {
+                assertEquals("water-six", body.getValue("productLibraryItemId").jsonPrimitive.content)
+                respond("""{"code":"$ProductLibraryItemUnavailable"}""", HttpStatusCode.Conflict, headers)
+            } else {
+                assertEquals("water-twelve", body.getValue("productLibraryItemId").jsonPrimitive.content)
+                respond("""{"id":"offer-1","merchantId":"shop-1","name":"Water","productLibraryItemId":"water-twelve","revision":1}""",
+                    HttpStatusCode.OK, headers)
+            }
+        }
+        createSequoVendorHttpClient(baseUrl, engine = engine).use { client ->
+            val repo = NetworkVendorCatalogRepository(CatalogApiClient(baseUrl, client))
+            val local = CatalogProduct("local-product-linked", "Water", priceCfa = 1300,
+                kind = CatalogProductKind.GenericSealedItem, syncState = CatalogProductSyncState.LOCAL_DRAFT,
+                productLibraryItemId = initialPack.id, productLibraryItem = initialPack,
+                draftEditorStep = CatalogDraftStep.DELIVERY, optionHint = "Pickup at the counter", outOfStock = true)
+            val rejection = assertIs<ApiResult.Failure>(repo.saveProduct("shop-1", local))
+            assertEquals(ProductLibraryItemUnavailable, rejection.error.code)
+            val draft = repo.localDrafts("shop-1").single()
+            assertFalse(draft.pendingCreate)
+            assertEquals(CatalogDraftStep.BASICS, draft.draftEditorStep)
+            assertEquals(initialPack.id, draft.productLibraryItemId)
+            assertNull(draft.productLibraryItem)
+            assertEquals(1300, draft.priceCfa)
+            assertTrue(draft.outOfStock)
+            val saved = assertIs<ApiResult.Success<VendorCatalogDraftResult>>(repo.saveProduct("shop-1", draft.copy(
+                status = CatalogProductStatus.ACTIVE, productLibraryItemId = replacement.id, productLibraryItem = replacement,
+            )))
+            assertEquals(replacement.id, saved.value.product.productLibraryItemId)
+        }
+    }
+
+    @Test
+    fun offerTitleDistinguishesPacksWithTheSameLocalizedName(): Unit {
+        val one = ProductLibraryItem("water-single", "Water", nameFr = "Eau", brand = "Example", variant = "Nature",
+            netQuantity = 1.5, netUnit = "L")
+        val six = one.copy(id = "water-six", packCount = 6)
+        assertEquals("Water · Example · Nature · 1.5 L", one.displayOfferTitle(AppLanguage.English))
+        assertEquals("Eau · Example · Nature · 1,5 L × 6", six.displayOfferTitle(AppLanguage.French))
     }
 }

@@ -71,31 +71,41 @@ internal data class ProductLibraryActions(
     val loadImage: suspend (String) -> ByteArray?,
 )
 
-internal fun ProductLibraryItem.displayName(language: AppLanguage): String =
+private fun ProductLibraryItem.displayName(language: AppLanguage): String =
     nameFr?.takeIf { language == AppLanguage.French && it.isNotBlank() } ?: name
 
-@Composable
-internal fun ProductLibraryPackDetails(item: ProductLibraryItem) {
-    val language = LocalAppLanguage.current
-    val packSummary = item.packSummary?.takeIf(String::isNotBlank) ?: item.netQuantity?.let { amount ->
+private fun ProductLibraryItem.displayPackSummary(language: AppLanguage): String? =
+    packSummary?.takeIf(String::isNotBlank) ?: netQuantity?.let { amount ->
         val number = amount.toString().removeSuffix(".0").let { if (language == AppLanguage.French) it.replace('.', ',') else it }
-        val unit = when (item.netUnit) {
+        val unit = when (netUnit) {
             "ML" -> "mL"
             "L" -> "L"
             "G" -> "g"
             "KG" -> "kg"
-            "UNIT" -> appText(Res.string.catalog_library_unit)
+            "UNIT" -> appText(Res.string.catalog_library_unit, language)
             else -> null
         }
         val each = listOfNotNull(number, unit).joinToString(" ")
-        item.packCount?.takeIf { it > 1 }?.let { "$each × $it" } ?: each
+        packCount?.takeIf { it > 1 }?.let { "$each × $it" } ?: each
     }
+
+internal fun ProductLibraryItem.displayOfferTitle(language: AppLanguage): String {
+    val title = displayName(language)
+    val details = listOfNotNull(brand, variant, displayPackSummary(language))
+        .filter { it.isNotBlank() && !title.contains(it, ignoreCase = true) }
+        .distinctBy(String::lowercase)
+    return (listOf(title) + details).joinToString(" · ")
+}
+
+@Composable
+internal fun ProductLibraryPackDetails(item: ProductLibraryItem) {
+    val language = LocalAppLanguage.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(item.displayName(language), style = MaterialTheme.typography.titleMedium)
         listOfNotNull(
             item.brand ?: appText(Res.string.catalog_library_unbranded).takeIf { item.unbranded },
             item.variant,
-            packSummary,
+            item.displayPackSummary(language),
         ).distinct().forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
         val category = catalogCategorySummary(item.category, item.subcategory, language)
         if (category.isNotBlank()) Text(category, style = MaterialTheme.typography.bodySmall)

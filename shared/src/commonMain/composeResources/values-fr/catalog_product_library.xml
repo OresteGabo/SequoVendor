@@ -20,6 +20,7 @@
     <string name="catalog_library_back">Retour à la bibliothèque</string>
     <string name="catalog_library_no_results">Aucun produit emballé ne correspond à votre recherche.</string>
     <string name="catalog_library_already_linked">Votre boutique vend déjà ce conditionnement. Modifiez l’offre dans le catalogue ou choisissez un autre conditionnement.</string>
+    <string name="catalog_library_item_unavailable">Ce conditionnement n’est plus disponible. Choisissez-en un autre. Les détails de votre offre sont enregistrés.</string>
     <string name="catalog_library_more">Afficher plus de produits</string>
     <string name="catalog_library_unbranded">Sans marque</string>
     <string name="catalog_library_barcode_value">Code-barres · {barcode}</string>
