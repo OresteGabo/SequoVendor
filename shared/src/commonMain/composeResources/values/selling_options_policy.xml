@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="selling_measure_fixed_package">This product has a fixed package size. Clear the package size before selling by weight or measure.</string>
+    <string name="selling_measure_unit_unavailable">This pricing unit is unavailable for this product. Choose a compatible unit, hide the group, or remove it.</string>
+</resources>

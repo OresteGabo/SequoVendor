@@ -117,6 +117,7 @@ internal fun PatchCatalogProductRequest.confirmedBy(product: CatalogProduct): Bo
         originalPriceCfa.matchesServerNumber(product.originalPriceCfa, "originalPriceCfa" in clearFields) &&
         bargainFloorCfa.matchesServerNumber(product.bargainFloorCfa, "bargainFloorCfa" in clearFields) &&
         unitDeliveryWeightGrams.matchesServerNumber(product.unitDeliveryWeightGrams, "unitDeliveryWeightGrams" in clearFields) &&
+        packageVolumeMl.matchesServerNumber(product.packageVolumeMl, "packageVolumeMl" in clearFields) &&
         (bargainingEnabled == null || bargainingEnabled == product.bargainingEnabled) &&
         (bulky == null || bulky == product.bulky) && (outOfStock == null || outOfStock == product.outOfStock)
 

@@ -1,0 +1,11 @@
+<resources>
+    <string name="catalog_add_basics_step">Basics</string>
+    <string name="catalog_add_pricing_step">Pricing</string>
+    <string name="catalog_add_delivery_step">Delivery</string>
+    <string name="catalog_add_basics_title">Product basics</string>
+    <string name="catalog_add_pricing_title">Pricing &amp; negotiation</string>
+    <string name="catalog_add_delivery_title">Delivery &amp; availability</string>
+    <string name="catalog_add_continue_pricing">Continue to pricing</string>
+    <string name="catalog_add_continue_delivery">Continue to delivery</string>
+    <string name="catalog_add_saving">Saving…</string>
+</resources>

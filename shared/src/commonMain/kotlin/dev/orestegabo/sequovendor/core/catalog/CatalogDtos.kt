@@ -38,6 +38,7 @@ data class CatalogProductDto(
     val revision: Long? = null,
     val outOfStock: Boolean = false,
     val canAcceptOrders: Boolean? = null,
+    val packageVolumeMl: Int? = null,
 )
 
 @Serializable
@@ -61,6 +62,8 @@ data class ManageCatalogProductRequest(
     val productReferenceId: String? = null,
     val unitDeliveryWeightGrams: Int? = null,
     val bulky: Boolean? = null,
+    val packageVolumeMl: Int? = null,
+    val options: List<CatalogOptionGroupDto>? = null,
 )
 
 @Serializable
@@ -84,6 +87,7 @@ data class PatchCatalogProductRequest(
     val expectedRevision: Long? = null,
     val clearFields: List<String> = emptyList(),
     val outOfStock: Boolean? = null,
+    val packageVolumeMl: Int? = null,
 )
 
 fun CatalogProductDto.toDomain(): CatalogProduct =
@@ -113,6 +117,7 @@ fun CatalogProductDto.toDomain(): CatalogProduct =
         imageUrl = imageUrl,
         productReference = productReference,
         unitDeliveryWeightGrams = unitDeliveryWeightGrams,
+        packageVolumeMl = packageVolumeMl,
         bulky = bulky,
         imageUrls = imageUrls,
         merchantReference = merchantReference,
@@ -155,6 +160,8 @@ fun CatalogProduct.toManageCatalogProductRequest(merchantId: String): ManageCata
         productReferenceId = productReference?.id ?: if (sharedReferenceCleared) "" else null,
         unitDeliveryWeightGrams = unitDeliveryWeightGrams,
         bulky = bulky,
+        packageVolumeMl = packageVolumeMl.takeUnless { packageVolumeCleared },
+        options = foodOptionGroups.takeIf { it.isNotEmpty() }?.toOptionsRequest()?.groups,
     )
 
 fun CatalogProduct.toPatchCatalogProductRequest(): PatchCatalogProductRequest =
@@ -173,10 +180,12 @@ fun CatalogProduct.toPatchCatalogProductRequest(): PatchCatalogProductRequest =
         unitDeliveryWeightGrams = unitDeliveryWeightGrams,
         bulky = bulky,
         expectedRevision = revision,
+        packageVolumeMl = packageVolumeMl.takeUnless { packageVolumeCleared },
         clearFields = if (revision == null) emptyList() else buildList {
             if (originalPriceCfa == null) add("originalPriceCfa")
             if (bargainFloorCleared) add("bargainFloorCfa")
             if (unitDeliveryWeightGrams == null) add("unitDeliveryWeightGrams")
+            if (packageVolumeCleared) add("packageVolumeMl")
         },
     )
 

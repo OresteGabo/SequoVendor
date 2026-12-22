@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="selling_measure_fixed_package">Ce produit a un format fixe. Effacez le volume du contenant avant de vendre au poids ou à la mesure.</string>
+    <string name="selling_measure_unit_unavailable">Cette unité de prix est indisponible pour ce produit. Choisissez une unité compatible, masquez le groupe ou retirez-le.</string>
+</resources>

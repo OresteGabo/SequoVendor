@@ -21,6 +21,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoActionButton as Button
 import dev.orestegabo.sequovendor.core.catalog.CatalogOptionsWriteResult
+import dev.orestegabo.sequovendor.core.catalog.catalogProductCapabilities
 import dev.orestegabo.sequovendor.core.network.defaultNetworkJson
 import dev.orestegabo.sequovendor.feature.settings.appText
 import dev.orestegabo.sequovendor.model.CatalogFoodOption
@@ -36,7 +37,26 @@ import sequovendor.shared.generated.resources.*
 private const val PREPARATION = "PREPARATION"
 private val oneChoiceTypes = setOf("SIZE", "COLOR", "MEASURE")
 private val measurementUnits = mapOf("KG" to "kg", "G" to "g", "L" to "L", "ML" to "mL", "M" to "m", "CM" to "cm", "UNIT" to "pc")
+private val volumePricingUnits = setOf("L", "ML")
 private val amountPattern = Regex("[0-9]{1,4}(\\.[0-9]{1,3})?")
+
+internal fun catalogSellingMeasureUnits(product: CatalogProduct): Set<String> {
+    val fashion = product.category.equals("fashion", ignoreCase = true)
+    val footwear = catalogProductCapabilities(product.category, product.subcategory, product.productReference).sizesAreForShoes
+    return when {
+        product.packageVolumeMl != null || footwear -> emptySet()
+        fashion -> measurementUnits.keys - volumePricingUnits
+        else -> measurementUnits.keys
+    }
+}
+
+internal fun validSellingMeasurePolicy(
+    requested: List<CatalogFoodOptionGroup>,
+    saved: List<CatalogFoodOptionGroup>,
+    allowedMeasureUnits: Set<String>,
+): Boolean = requested.none { group ->
+    group.active && group.type == "MEASURE" && group.unit !in allowedMeasureUnits && group !in saved
+}
 
 internal fun validMeasureAmount(raw: String?): Boolean = raw != null &&
     amountPattern.matches(raw) && raw.toDoubleOrNull()?.let { it > 0 && it <= 1000 } == true
@@ -94,13 +114,13 @@ private data class SellingGroupDraft(
         options = choices.map { it.toOption(group.type == "MEASURE") },
     )
 
-    fun withType(type: String): SellingGroupDraft {
+    fun withType(type: String, defaultMeasureUnit: String?): SellingGroupDraft {
         val singleChoice = type in oneChoiceTypes
         val minimum = if (singleChoice) 1 else minimumChoices ?: group.minSelections
         val maximum = if (singleChoice) 1 else maximumChoices ?: group.maxSelections
         val updated = group.copy(
             type = type,
-            unit = if (type == "MEASURE") group.unit ?: "KG" else null,
+            unit = if (type == "MEASURE") group.unit ?: defaultMeasureUnit else null,
             required = minimum > 0,
             minSelections = minimum,
             maxSelections = maximum,
@@ -214,11 +234,15 @@ internal fun FoodOptionsEditor(
         !it.isPreparation || (it.preparationMinimumValid && it.preparationMaximumValid)
     }
     val food = product.category.equals("food", ignoreCase = true)
+    val capabilities = catalogProductCapabilities(product.category, product.subcategory, product.productReference)
+    val allowedMeasureUnits = catalogSellingMeasureUnits(product)
+    val defaultMeasureUnit = allowedMeasureUnits.firstOrNull()
     val savedTypes = remember(draft.savedGroups) { draft.savedGroups.associate { it.id to it.type } }
     val requiresPreparationType = food && requestedGroups.any {
         it.type != PREPARATION && (it.id.isBlank() || savedTypes[it.id] != it.type)
     }
     val duplicateMeasurements = requestedGroups.count { it.active && it.type == "MEASURE" } > 1
+    val measurePolicyValid = validSellingMeasurePolicy(requestedGroups, draft.savedGroups, allowedMeasureUnits)
     val hasDuplicateDraftNames = remember(requestedGroups) {
         requestedGroups.any { group ->
             (group.id.isBlank() && group.name.isNotBlank() && requestedGroups.count { it.name == group.name } > 1) ||
@@ -264,6 +288,10 @@ internal fun FoodOptionsEditor(
             style = MaterialTheme.typography.titleMedium)
         Text(appText(if (food) Res.string.selling_prep_save_hint else Res.string.selling_options_hint),
             style = MaterialTheme.typography.bodySmall)
+        if (!food && product.packageVolumeMl != null) {
+            Text(appText(Res.string.selling_measure_fixed_package), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (stale || groups.any { it.group.type == "MEASURE" }) {
             product.priceCfa?.let { price ->
                 Text(appText(Res.string.selling_saved_price).replace("{price}", price.formatCfa()),
@@ -301,15 +329,20 @@ internal fun FoodOptionsEditor(
         val measure = appText(Res.string.selling_type_measure)
         val canAddMeasure = canAddGroup && groups.none { it.group.active && it.group.type == "MEASURE" }
         if (!food) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TextButton(enabled = canAddGroup, onClick = { addGroup(clothing, "SIZE", listOf("XS", "S", "M", "L", "XL", "XXL")) }) {
-                Text(clothing)
+            if (capabilities.allowsSizes && !capabilities.sizesAreForShoes) {
+                TextButton(enabled = canAddGroup,
+                    onClick = { addGroup(clothing, "SIZE", listOf("XS", "S", "M", "L", "XL", "XXL")) }) { Text(clothing) }
             }
-            TextButton(enabled = canAddGroup, onClick = { addGroup(shoes, "SIZE", (36..46).map(Int::toString)) }) { Text(shoes) }
+            if (capabilities.sizesAreForShoes || capabilities.allowsSizes && product.subcategory.isNullOrBlank()) {
+                TextButton(enabled = canAddGroup, onClick = { addGroup(shoes, "SIZE", (36..46).map(Int::toString)) }) { Text(shoes) }
+            }
             TextButton(enabled = canAddGroup, onClick = { addGroup(color, "COLOR") }) { Text(color) }
             TextButton(enabled = canAddGroup, onClick = { addGroup(pack, "SIZE", packLabels) }) { Text(pack) }
-            TextButton(enabled = canAddMeasure, onClick = { addGroup(measure, "MEASURE", unit = "KG") }) { Text(measure) }
-            TextButton(enabled = canAddMeasure,
-                onClick = { addGroup(measure, "MEASURE", listOf("0.5", "1", "2", "5"), "KG") }) { Text(weight) }
+            if (defaultMeasureUnit != null) {
+                TextButton(enabled = canAddMeasure, onClick = { addGroup(measure, "MEASURE", unit = defaultMeasureUnit) }) { Text(measure) }
+                TextButton(enabled = canAddMeasure,
+                    onClick = { addGroup(measure, "MEASURE", listOf("0.5", "1", "2", "5"), "KG") }) { Text(weight) }
+            }
         }
         groups.forEachIndexed { index, group ->
             key(group.group.id.ifBlank { "draft-$index" }) {
@@ -318,6 +351,7 @@ internal fun FoodOptionsEditor(
                     value = group,
                     enabled = !isSaving,
                     preparationOnly = food,
+                    allowedMeasureUnits = allowedMeasureUnits,
                     savedType = savedTypes[group.group.id]?.takeIf { group.group.id.isNotBlank() },
                     onEdit = { edit(groups.replacing(index, it)) },
                     onRemove = { edit(groups.filterIndexed { groupIndex, _ -> groupIndex != index }) },
@@ -334,6 +368,7 @@ internal fun FoodOptionsEditor(
         }
         if (requiresPreparationType) VendorInlineError(appText(Res.string.catalog_editor_food_policy))
         if (duplicateMeasurements) VendorInlineError(appText(Res.string.selling_duplicate_measure))
+        if (!measurePolicyValid) VendorInlineError(appText(Res.string.selling_measure_unit_unavailable))
         if (hasDuplicateDraftNames) VendorInlineError(appText(Res.string.selling_duplicate_name))
         if (requestedGroups.any { it.active && it.type in oneChoiceTypes && it.options.none(CatalogFoodOption::available) }) {
             Text(appText(Res.string.selling_unavailable_warning), style = MaterialTheme.typography.bodySmall,
@@ -345,7 +380,7 @@ internal fun FoodOptionsEditor(
         }
         Button(
             enabled = !isSaving && !isRefreshing && !stale && draft.reviewedRevision != null &&
-                draft.edited && !requiresPreparationType && !hasDuplicateDraftNames && groupsValid,
+                draft.edited && !requiresPreparationType && !hasDuplicateDraftNames && groupsValid && measurePolicyValid,
             onClick = { draft.reviewedRevision?.let { onSave(it, requestedGroups) } },
         ) { Text(appText(Res.string.catalog_options_save)) }
     }
@@ -357,6 +392,7 @@ private fun SellingGroupEditor(
     value: SellingGroupDraft,
     enabled: Boolean,
     preparationOnly: Boolean,
+    allowedMeasureUnits: Set<String>,
     savedType: String?,
     onEdit: (SellingGroupDraft) -> Unit,
     onRemove: () -> Unit,
@@ -365,25 +401,28 @@ private fun SellingGroupEditor(
     val choices = value.choices
     val singleChoice = group.type in oneChoiceTypes
     val measured = group.type == "MEASURE"
+    val unavailableMeasureUnit = measured && group.unit != null && group.unit !in allowedMeasureUnits
+    val detailsEditable = enabled && !(group.active && unavailableMeasureUnit)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SellingTextField(group.name, { onEdit(value.copy(group = group.copy(name = it))) },
-            appText(Res.string.catalog_editor_food_group_name), enabled, Modifier.fillMaxWidth(),
+            appText(Res.string.catalog_editor_food_group_name), detailsEditable, Modifier.fillMaxWidth(),
             Res.string.selling_group_name_invalid.takeUnless { group.name.sellingLabelValid(120) })
         if (!preparationOnly || !value.isPreparation || (savedType != null && savedType != PREPARATION)) {
             FlowRow(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 sellingGroupTypes.filter { (type, _) ->
-                    !preparationOnly || type == PREPARATION || type == savedType
+                    (!preparationOnly || type == PREPARATION || type == savedType) &&
+                        (type != "MEASURE" || type == group.type || allowedMeasureUnits.isNotEmpty())
                 }.forEach { (type, resource) ->
                     FilterChip(selected = group.type == type, enabled = enabled,
                         label = { Text(appText(resource)) }, onClick = {
-                            if (type != group.type) onEdit(value.withType(type))
+                            if (type != group.type) onEdit(value.withType(type, allowedMeasureUnits.firstOrNull()))
                         })
                 }
             }
         }
         if (singleChoice) {
             Text(appText(Res.string.selling_one_choice), style = MaterialTheme.typography.bodySmall)
-            SellingCheckbox(Res.string.selling_group_active, group.active, enabled) {
+            SellingCheckbox(Res.string.selling_group_active, group.active, enabled && (group.active || !unavailableMeasureUnit)) {
                 onEdit(value.copy(group = group.copy(active = it)))
             }
         } else if (value.isPreparation) {
@@ -404,27 +443,33 @@ private fun SellingGroupEditor(
         }
         val unit = sellingUnitName(group.unit)
         if (measured) {
-            FlowRow(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                measurementUnits.keys.forEach { code ->
-                    val label = sellingUnitName(code).orEmpty()
-                    FilterChip(selected = group.unit == code, enabled = enabled, label = { Text(label) },
-                        onClick = { onEdit(value.withMeasurementUnit(code)) })
+            if (allowedMeasureUnits.isNotEmpty()) {
+                FlowRow(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    allowedMeasureUnits.forEach { code ->
+                        val label = sellingUnitName(code).orEmpty()
+                        FilterChip(selected = group.unit == code, enabled = enabled, label = { Text(label) },
+                            onClick = { if (group.unit != code) onEdit(value.withMeasurementUnit(code)) })
+                    }
                 }
             }
             if (unit == null) VendorInlineError(appText(Res.string.selling_unit_required))
             else Text(appText(Res.string.selling_unit_price_hint).replace("{unit}", unit),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (group.active && unavailableMeasureUnit) {
+                Text(appText(Res.string.selling_measure_unit_unavailable), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         choices.forEachIndexed { index, choice ->
             key(choice.option.id.ifBlank { "draft-$index" }) {
-                SellingChoiceEditor(choice, measured, group.unit, value.isPreparation, enabled,
+                SellingChoiceEditor(choice, measured, group.unit, value.isPreparation, detailsEditable,
                     onEdit = { onEdit(value.copy(choices = choices.replacing(index, it))) },
                     onRemove = { onEdit(value.copy(choices = choices.filterIndexed { position, _ -> position != index })) })
             }
         }
         if (choices.isEmpty()) VendorInlineError(appText(Res.string.selling_choice_required))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TextButton(enabled = enabled && choices.size < 50, onClick = {
+            TextButton(enabled = detailsEditable && choices.size < 50, onClick = {
                 onEdit(value.copy(choices = choices + SellingChoiceDraft(CatalogFoodOption("", ""))))
             }) { Text(appText(if (value.isPreparation) Res.string.selling_prep_add_choice else Res.string.catalog_options_add_choice)) }
             TextButton(enabled = enabled, onClick = onRemove) {

@@ -268,7 +268,25 @@ data class CatalogProduct(
     val pendingCreate: Boolean = false,
     val outOfStock: Boolean = false,
     val bargainFloorCleared: Boolean = false,
+    val packageVolumeMl: Int? = null,
+    val packageVolumeCleared: Boolean = false,
+    val draftEditorStep: CatalogDraftStep = CatalogDraftStep.BASICS,
+    val draftPackageVolumeAmount: String = "",
+    val draftPackageVolumeUnit: CatalogVolumeUnit = CatalogVolumeUnit.ML,
 )
+
+@Serializable
+enum class CatalogDraftStep {
+    BASICS,
+    PRICING,
+    DELIVERY,
+}
+
+@Serializable
+enum class CatalogVolumeUnit {
+    ML,
+    L,
+}
 
 @Serializable
 data class CatalogFoodOptionGroup(

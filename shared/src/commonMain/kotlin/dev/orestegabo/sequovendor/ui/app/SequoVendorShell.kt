@@ -1071,6 +1071,7 @@ internal fun SequoVendorShell(
     var availabilityWriteResult by remember(workspaceKey) { mutableStateOf<CatalogAvailabilityWriteResult?>(null) }
     var photoExpectedRevision by remember(workspaceKey) { mutableStateOf<Long?>(null) }
     var lastCatalogSaveState by remember(workspaceKey) { mutableStateOf<CatalogDraftState?>(null) }
+    var lastSavedCatalogProductId by remember(workspaceKey) { mutableStateOf<String?>(null) }
     var notificationsLoading by remember(workspaceKey) { mutableStateOf(!activeSession.localMode) }
     var notificationsOffline by remember(workspaceKey) { mutableStateOf(false) }
     var notificationActionFailed by remember(workspaceKey) { mutableStateOf(false) }
@@ -1678,6 +1679,7 @@ internal fun SequoVendorShell(
         catalogSaveInProgress = true
         scope.launch {
             lastCatalogSaveState = null
+            lastSavedCatalogProductId = null
             catalogSaveError = null
             try {
                 catalogRequests.withLock {
@@ -1693,6 +1695,7 @@ internal fun SequoVendorShell(
                                 val updated = catalogSnapshot.products.filterNot { it.id == saved.id } + saved
                                 catalogSnapshot = catalogSnapshot.copy(products = updated)
                             }
+                            lastSavedCatalogProductId = result.value.product.id
                             lastCatalogSaveState = result.value.state
                         }
                         is ApiResult.Failure -> catalogSaveError = result.error
@@ -3216,10 +3219,12 @@ internal fun SequoVendorShell(
                             ),
                             saveInProgress = catalogSaveInProgress,
                             lastSaveState = lastCatalogSaveState,
+                            lastSavedProductId = lastSavedCatalogProductId,
                             saveError = catalogSaveError,
                             onClearSaveResult = {
                                 catalogSaveError = null
                                 lastCatalogSaveState = null
+                                lastSavedCatalogProductId = null
                                 availabilityWriteResult = null
                             },
                             modifier = Modifier.fillMaxSize(),

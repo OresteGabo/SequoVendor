@@ -22,12 +22,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -70,6 +74,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import dev.orestegabo.sequovendor.core.catalog.CatalogListFilter
 import dev.orestegabo.sequovendor.core.catalog.CatalogProductReference
+import dev.orestegabo.sequovendor.core.catalog.catalogProductCapabilities
+import dev.orestegabo.sequovendor.core.catalog.catalogPackageVolumeInput
+import dev.orestegabo.sequovendor.core.catalog.catalogPackageVolumeMl
+import dev.orestegabo.sequovendor.core.catalog.compatibleWith
+import dev.orestegabo.sequovendor.core.catalog.knownSubtype
+import dev.orestegabo.sequovendor.model.CatalogVolumeUnit
+import sequovendor.shared.generated.resources.catalog_wizard_untitled
+import sequovendor.shared.generated.resources.catalog_wizard_hide_keyboard
+import sequovendor.shared.generated.resources.catalog_wizard_capacity
+import sequovendor.shared.generated.resources.catalog_wizard_capacity_help
+import sequovendor.shared.generated.resources.catalog_wizard_capacity_invalid
+import sequovendor.shared.generated.resources.catalog_wizard_category_linked
+import sequovendor.shared.generated.resources.catalog_wizard_category_mismatch
+import sequovendor.shared.generated.resources.catalog_wizard_apply_reference_category
 import dev.orestegabo.sequovendor.core.catalog.CatalogProductGallery
 import dev.orestegabo.sequovendor.core.catalog.filterCatalogProducts
 import dev.orestegabo.sequovendor.core.catalog.hasUnavailableRequiredOptions
@@ -86,7 +104,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.error as accessibilityError
@@ -280,6 +300,7 @@ internal fun CatalogContent(
     loadConfirmedPhoto: (suspend (CatalogProduct) -> ByteArray?)? = null,
     saveInProgress: Boolean,
     lastSaveState: CatalogDraftState?,
+    lastSavedProductId: String? = null,
     saveError: ApiFailure?,
     onClearSaveResult: () -> Unit,
     modifier: Modifier = Modifier,
@@ -302,11 +323,15 @@ internal fun CatalogContent(
     var editingDraftTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var addingProduct by rememberSaveable { mutableStateOf(false) }
     val catalogList = rememberLazyListState()
+    var keepWizardOpen by rememberSaveable { mutableStateOf(false) }
+    var jumpToSavedPhoto by rememberSaveable { mutableStateOf(false) }
 
     fun backToList() {
         editingProductId = null
         editingDraftTarget = null
         addingProduct = false
+        keepWizardOpen = false
+        jumpToSavedPhoto = false
     }
 
     fun closeEditor() {
@@ -336,8 +361,19 @@ internal fun CatalogContent(
         }
     }
     VendorBackHandler(enabled = editorId != null, onBack = ::closeEditor)
-    LaunchedEffect(lastSaveState) {
-        if (lastSaveState != null) backToList()
+    LaunchedEffect(lastSaveState, lastSavedProductId) {
+        val state = lastSaveState ?: return@LaunchedEffect
+        if (state == CatalogDraftState.LOCAL_DRAFT && keepWizardOpen) {
+            keepWizardOpen = false
+            onClearSaveResult()
+            return@LaunchedEffect
+        }
+        val saved = products.firstOrNull { it.id == lastSavedProductId }
+        if (state == CatalogDraftState.SERVER_SYNCED && jumpToSavedPhoto && saved != null && saved.photoRequired &&
+            saved.isMissingPhoto()
+        ) {
+            openProduct(saved)
+        } else backToList()
     }
     LaunchedEffect(entryRequest, editorId, requestedProduct?.id, saveInProgress) {
         val request = entryRequest ?: return@LaunchedEffect
@@ -386,15 +422,18 @@ internal fun CatalogContent(
         val currentOffer = products.firstOrNull {
             it.id == targetId && it.syncState == CatalogProductSyncState.SERVER_SYNCED
         }
+        val newProductDraft = product?.syncState == CatalogProductSyncState.LOCAL_DRAFT && product.draftTargetId == null
+        val editorList = rememberLazyListState()
         Column(modifier.imePadding()) {
             header(
-                appText(if (addingProduct) Res.string.catalog_add else Res.string.catalog_edit),
+                appText(if (addingProduct || newProductDraft) Res.string.catalog_add else Res.string.catalog_edit),
                 product?.name?.takeIf(String::isNotBlank),
                 ::closeEditor,
                 !saveInProgress,
             )
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
+                state = editorList,
                 contentPadding = PaddingValues(
                     start = SequoDesign.ScreenGutter,
                     end = SequoDesign.ScreenGutter,
@@ -415,6 +454,36 @@ internal fun CatalogContent(
                     }
                 }
                 when {
+                    newProductDraft && !product.pendingCreate -> item(key = product.id) {
+                        NewProductEditor(
+                            product = product,
+                            publicationReadiness = publicationReadiness,
+                            loadCategories = loadCategories,
+                            loadSuggestions = loadProductSuggestions,
+                            loadEssentials = loadEssentialProducts,
+                            onSave = {
+                                keepWizardOpen = false
+                                jumpToSavedPhoto = onAttachPhoto != null
+                                onSaveProduct(it)
+                            },
+                            onSaveDraft = {
+                                keepWizardOpen = false
+                                jumpToSavedPhoto = false
+                                onSaveDraft(it)
+                            },
+                            onSaveStep = {
+                                keepWizardOpen = true
+                                jumpToSavedPhoto = false
+                                onSaveDraft(it)
+                            },
+                            onStepChanged = { editorList.requestScrollToItem(0) },
+                            onDiscardDraft = onDiscardDraft.takeIf { products.any { it.id == product.id } }
+                                ?.let { discard -> { discard(product) } },
+                            canAttachPhoto = onAttachPhoto != null,
+                            isSaving = saveInProgress,
+                            saveError = saveError,
+                        )
+                    }
                     product != null -> item(key = product.id) {
                         ProductEditorCard(
                             product = product,
@@ -442,6 +511,7 @@ internal fun CatalogContent(
                             readFailure = readFailure,
                             onRefresh = onRefresh,
                             onClearSaveResult = onClearSaveResult,
+                            showPhotoAfterCreate = jumpToSavedPhoto && !newProductDraft,
                             onPreviewProduct = currentOffer?.id?.takeIf { it in publicPreviewProductIds }
                                 ?.let { id -> onPreviewProduct?.let { preview -> { preview(id) } } },
                         )
@@ -453,6 +523,19 @@ internal fun CatalogContent(
                             OutlinedButton(onClick = onRefresh) { Text(appText(Res.string.catalog_refresh)) }
                         }
                     }
+                }
+            }
+            if (newProductDraft && WindowInsets.ime.getBottom(LocalDensity.current) > 0) {
+                val focus = LocalFocusManager.current
+                val keyboard = LocalSoftwareKeyboardController.current
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = {
+                        focus.clearFocus()
+                        keyboard?.hide()
+                    }) { Text(appText(Res.string.catalog_wizard_hide_keyboard)) }
                 }
             }
         }
@@ -672,7 +755,8 @@ private fun ProductCard(
                     if (hasManagedCover) loadConfirmedPhoto?.invoke(product) else null
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(product.name, modifier = Modifier.semantics { heading() },
+                    Text(product.name.ifBlank { appText(Res.string.catalog_wizard_untitled) },
+                        modifier = Modifier.semantics { heading() },
                         style = MaterialTheme.typography.titleMedium)
                     val category = listOfNotNull(product.category, product.subcategory).filter(String::isNotBlank).distinct().joinToString(" · ")
                     if (category.isNotEmpty()) {
@@ -764,6 +848,7 @@ private fun ProductEditorCard(
     readFailure: ApiFailure?,
     onRefresh: () -> Unit,
     onClearSaveResult: () -> Unit,
+    showPhotoAfterCreate: Boolean = false,
     onPreviewProduct: (() -> Unit)?,
 ) {
     if (product.pendingCreate) {
@@ -887,6 +972,19 @@ private fun ProductEditorCard(
     val unitWeight = weightInput.catalogWholeNumber()?.takeIf { it > 0 }
     val nameInvalid = name.catalogTextInvalid(180)
     val categoryInvalid = category.isNotBlank() && !categoryCode.matches(category.trim())
+    val linkedCategoryMismatch = sharedReference?.compatibleWith(category) == false
+    val originalOffer = currentOffer ?: product
+    val changedLinkedClassification = category.trim() != originalOffer.category.orEmpty() ||
+        sharedReference?.id != originalOffer.productReference?.id
+    val capacityAllowed = catalogProductCapabilities(category, subcategory, sharedReference).allowsPackagedVolume
+    var volumeUnit by rememberSaveable(product.id) { mutableStateOf(CatalogVolumeUnit.ML) }
+    var volumeText by rememberSaveable(product.id) {
+        mutableStateOf(catalogPackageVolumeInput(product.packageVolumeMl, CatalogVolumeUnit.ML))
+    }
+    val changedVolume = catalogPackageVolumeMl(volumeText, volumeUnit)
+    val packageVolume = changedVolume.takeIf { capacityAllowed }
+    val invalidVolume = capacityAllowed && volumeText.isNotBlank() && changedVolume == null
+    val photoRequest = remember(product.id) { BringIntoViewRequester() }
     val subcategoryInvalid = subcategory.catalogTextInvalid(128)
     val detailInvalid = detail.catalogTextInvalid(500)
     val optionHintInvalid = optionHint.catalogTextInvalid(240)
@@ -924,6 +1022,7 @@ private fun ProductEditorCard(
     fun validate(forOnlineSave: Boolean): Boolean {
         reviewRequiredName = true
         reviewRequiredPrice = forOnlineSave
+        if (invalidVolume || forOnlineSave && linkedCategoryMismatch && changedLinkedClassification) return false
         val firstInvalid = fieldErrors.entries.firstOrNull { (_, message) ->
             message != null && (forOnlineSave || message != Res.string.catalog_editor_price_required)
         }?.key
@@ -952,6 +1051,9 @@ private fun ProductEditorCard(
             readiness.photoRequired && !readiness.photoReady
     } == true
     val activationBlocker = shopPublicationBlocker
+        ?: Res.string.catalog_wizard_category_mismatch.takeIf {
+            currentOffer?.let { it.productReference?.compatibleWith(it.category) == false } == true
+        }
         ?: Res.string.vendor_help_catalog_cover_required.takeIf { missingRequiredPhoto || confirmedPhotoRequired }
     val newOfferHelp = if (isNewOffer) {
         fieldErrors.values.firstOrNull { it != null } ?: when {
@@ -964,7 +1066,9 @@ private fun ProductEditorCard(
 
     fun chooseReference(reference: CatalogProductReference) {
         if (name.isBlank() || name == sharedReference?.name) name = reference.name
-        if (category.isBlank() || category == sharedReference?.category) category = reference.category
+        if (category != reference.category) subcategory = ""
+        category = reference.category
+        reference.knownSubtype()?.let { subcategory = it }
         encodedReference = defaultNetworkJson.encodeToString(CatalogProductReference.serializer(), reference)
         referenceCleared = false
         showSuggestions = false
@@ -989,6 +1093,9 @@ private fun ProductEditorCard(
         bargainFloorCleared = bargainFloorInput.isBlank() &&
             (product.bargainFloorCleared || changedBargainFloor != null && initialBargainFloor != null),
         unitDeliveryWeightGrams = unitWeight,
+        packageVolumeMl = packageVolume,
+        packageVolumeCleared = packageVolume == null &&
+            (product.packageVolumeCleared || originalOffer.packageVolumeMl != null),
         bulky = bulky,
         revision = expectedRevision,
     )
@@ -1001,6 +1108,7 @@ private fun ProductEditorCard(
     }
     if (categoryPickerOpen) {
         CatalogCategoryPicker(loadCategories, category.trim(), onDismiss = { categoryPickerOpen = false }) { key ->
+            if (category != key) subcategory = ""
             category = key
             categoryPickerOpen = false
         }
@@ -1141,10 +1249,20 @@ private fun ProductEditorCard(
             CatalogEditorInput(
                 category, { category = it }, Res.string.catalog_editor_category,
                 modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Category)),
-                error = fieldErrors[CatalogEditorField.Category], enabled = !isSaving,
+                error = fieldErrors[CatalogEditorField.Category], enabled = !isSaving && sharedReference == null,
             )
-            OutlinedButton(onClick = { focusManager.clearFocus(); categoryPickerOpen = true }, enabled = !isSaving, modifier = Modifier.fillMaxWidth()) {
-                Text(appText(Res.string.catalog_category_choose))
+            if (sharedReference == null) {
+                OutlinedButton(onClick = { focusManager.clearFocus(); categoryPickerOpen = true },
+                    enabled = !isSaving, modifier = Modifier.fillMaxWidth()) {
+                    Text(appText(Res.string.catalog_category_choose))
+                }
+            } else {
+                Text(appText(Res.string.catalog_wizard_category_linked), style = MaterialTheme.typography.bodySmall)
+                if (linkedCategoryMismatch) {
+                    OutlinedButton(onClick = { chooseReference(sharedReference) }, enabled = !isSaving) {
+                        Text(appText(Res.string.catalog_wizard_apply_reference_category))
+                    }
+                }
             }
             CatalogEditorInput(
                 subcategory, { subcategory = it }, Res.string.catalog_editor_subcategory,
@@ -1178,6 +1296,24 @@ private fun ProductEditorCard(
             HorizontalDivider()
             Text(appText(Res.string.catalog_editor_delivery_attributes), modifier = Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleMedium)
+            if (capacityAllowed) {
+                CatalogEditorInput(
+                    volumeText, { volumeText = it }, Res.string.catalog_wizard_capacity,
+                    enabled = !isSaving, decimal = true,
+                    error = Res.string.catalog_wizard_capacity_invalid.takeIf { invalidVolume },
+                    help = Res.string.catalog_wizard_capacity_help,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CatalogVolumeUnit.entries.forEach { unit ->
+                        VendorChip(if (unit == CatalogVolumeUnit.ML) "mL" else "L", volumeUnit == unit, {
+                            if (!isSaving && unit != volumeUnit) {
+                                volumeText = changedVolume?.let { catalogPackageVolumeInput(it, unit) } ?: volumeText
+                                volumeUnit = unit
+                            }
+                        })
+                    }
+                }
+            }
             CatalogEditorInput(
                 weightInput, { weightInput = it }, Res.string.catalog_editor_unit_weight,
                 modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Weight)),
@@ -1271,21 +1407,26 @@ private fun ProductEditorCard(
                         }
                     }
                 } else null
-                CatalogPhotoPanel(
-                    product = currentOffer,
-                    isEditingDraft = isLocalDraft,
-                    isSaving = isSaving,
-                    upload = photoUpload,
-                    loadConfirmedPhoto = previewLoader,
-                    onSubmit = onAttachPhoto?.let { upload ->
-                        { capture ->
-                            offerBeforePhotoChange = currentOffer
-                            upload(currentOffer, capture)
-                        }
-                    },
-                    onManageGallery = galleryActions?.let { { galleryMode = CatalogGalleryMode.Gallery } },
-                    onChooseApprovedReference = galleryActions?.let { { galleryMode = CatalogGalleryMode.ApprovedReferences } },
-                )
+                Column(Modifier.bringIntoViewRequester(photoRequest)) {
+                    CatalogPhotoPanel(
+                        product = currentOffer,
+                        isEditingDraft = isLocalDraft,
+                        isSaving = isSaving,
+                        upload = photoUpload,
+                        loadConfirmedPhoto = previewLoader,
+                        onSubmit = onAttachPhoto?.let { upload ->
+                            { capture ->
+                                offerBeforePhotoChange = currentOffer
+                                upload(currentOffer, capture)
+                            }
+                        },
+                        onManageGallery = galleryActions?.let { { galleryMode = CatalogGalleryMode.Gallery } },
+                        onChooseApprovedReference = galleryActions?.let { { galleryMode = CatalogGalleryMode.ApprovedReferences } },
+                    )
+                    LaunchedEffect(showPhotoAfterCreate, currentOffer.id) {
+                        if (showPhotoAfterCreate) photoRequest.bringIntoView()
+                    }
+                }
                 val mode = galleryMode
                 if (galleryActions != null && mode != null) {
                     CatalogGallerySheet(
@@ -1310,6 +1451,9 @@ private fun ProductEditorCard(
                     else -> saveError.userMessage
                 }
                 VendorInlineError(appText(label), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+            }
+            if (linkedCategoryMismatch) {
+                VendorInlineError(appText(Res.string.catalog_wizard_category_mismatch))
             }
             if (newOfferHelp != null && !isSaving) CatalogPublishingHelp(newOfferHelp)
             Button(onClick = { if (validate(forOnlineSave = true)) onSave(editedProduct()) },
@@ -1483,7 +1627,7 @@ private fun CatalogOfferSummary(offer: CatalogProduct) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CatalogCategoryPicker(
+internal fun CatalogCategoryPicker(
     loadCategories: suspend () -> List<CatalogCategory>,
     selectedKey: String,
     onDismiss: () -> Unit,
@@ -1534,7 +1678,7 @@ private fun CatalogCategoryPicker(
 }
 
 @Composable
-private fun CatalogEditorInput(
+internal fun CatalogEditorInput(
     value: String,
     onValueChange: (String) -> Unit,
     label: StringResource,
@@ -1544,6 +1688,7 @@ private fun CatalogEditorInput(
     numeric: Boolean = false,
     minLines: Int = 1,
     help: StringResource? = null,
+    decimal: Boolean = false,
 ) {
     val message = error?.let { appText(it) }
     VendorTextField(
@@ -1564,7 +1709,11 @@ private fun CatalogEditorInput(
             else -> null
         },
         keyboardOptions = KeyboardOptions(
-            keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
+            keyboardType = when {
+                decimal -> KeyboardType.Decimal
+                numeric -> KeyboardType.Number
+                else -> KeyboardType.Text
+            },
             imeAction = if (minLines == 1) ImeAction.Next else ImeAction.Default,
         ),
         modifier = if (message == null) modifier else modifier.semantics { accessibilityError(message) },
@@ -1572,7 +1721,7 @@ private fun CatalogEditorInput(
 }
 
 @Composable
-private fun CatalogSwitch(label: StringResource, checked: Boolean, enabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
+internal fun CatalogSwitch(label: StringResource, checked: Boolean, enabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
             value = checked,
@@ -1589,7 +1738,7 @@ private fun CatalogSwitch(label: StringResource, checked: Boolean, enabled: Bool
 }
 
 @Composable
-private fun CatalogCheckbox(label: StringResource, checked: Boolean, enabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
+internal fun CatalogCheckbox(label: StringResource, checked: Boolean, enabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
             value = checked,
@@ -1611,10 +1760,10 @@ private val wholeNumber = Regex("(?:[0-9]+|[0-9]{1,3}(?:[ \\u00a0\\u202f][0-9]{3
 internal fun String.catalogWholeNumber(): Int? =
     trim().takeIf(wholeNumber::matches)?.filter { it in '0'..'9' }?.toIntOrNull()
 
-private fun String.catalogTextInvalid(maxLength: Int): Boolean =
+internal fun String.catalogTextInvalid(maxLength: Int): Boolean =
     trim().let { it.length > maxLength || it.any(Char::isISOControl) }
 
-private fun String.catalogSingleParagraph(): String = replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
+internal fun String.catalogSingleParagraph(): String = replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
 
 private fun CatalogDraftState.savedLabel() =
     when (this) {
