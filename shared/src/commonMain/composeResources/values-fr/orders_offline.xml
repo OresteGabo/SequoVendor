@@ -1,0 +1,14 @@
+<resources>
+    <string name="orders_offline_saved_title">Commandes enregistrées</string>
+    <string name="orders_offline_read_only">Consultation seule jusqu’au rétablissement de la connexion.</string>
+    <string name="orders_offline_last_synced">Dernière synchronisation le {time}</string>
+    <string name="orders_offline_none_saved">Aucune commande enregistrée sur cet appareil.</string>
+    <string name="orders_offline_reconnect_hint">Les commandes s’actualiseront automatiquement au retour de la connexion.</string>
+    <string name="orders_offline_retry">Réessayer la connexion</string>
+    <string name="orders_offline_checking">Vérification de la connexion…</string>
+    <string name="orders_offline_no_match">Aucune commande enregistrée ne correspond</string>
+    <string name="orders_offline_choose_filter">Essayez un autre filtre ou une autre référence.</string>
+    <string name="orders_offline_history_title">Historique enregistré</string>
+    <string name="orders_offline_history_detail">Affichage du dernier historique synchronisé en attendant la reconnexion.</string>
+    <string name="orders_offline_history_retry">Réessayer l’historique</string>
+</resources>

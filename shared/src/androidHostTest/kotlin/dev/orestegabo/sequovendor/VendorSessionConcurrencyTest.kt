@@ -311,6 +311,83 @@ class VendorSessionConcurrencyTest {
         }
     }
 
+    @Test fun offlineIdentityRequiresASavedSessionAndAnActiveShopMember() = runBlocking<Unit> {
+        val store = Store()
+        val client = createSequoVendorHttpClient(base, engine = MockEngine { fail("Local identity must not query the server") })
+        val repository = AuthRepository(AuthApiClient(base, client) { "vendor-device" }, store, SecureSessionCache(Tokens(), biometrics))
+        try {
+            assertNull(repository.rememberedVendorWithLocalSession())
+            store.user = merchantUser.copy(status = "SUSPENDED")
+            assertNull(repository.rememberedVendorWithLocalSession())
+            store.user = merchantUser.copy(merchantScopeIds = emptySet())
+            assertNull(repository.rememberedVendorWithLocalSession())
+            store.user = merchantUser
+            assertEquals(merchantUser, repository.rememberedVendorWithLocalSession())
+            repository.clearLocalSession()
+            assertNull(repository.rememberedVendorWithLocalSession())
+            store.user = merchantUser
+            assertNull(repository.rememberedVendorWithLocalSession())
+        } finally {
+            repository.close()
+        }
+    }
+
+    @Test fun orderReadsKeepKnownAccessDenialsWhenFollowUpCannotReachTheServer() = runBlocking<Unit> {
+        val cases = listOf(
+            Triple(HttpStatusCode.Unauthorized, ApiFailureKind.SessionExpired, SequoVendorNetworkException("Fixture offline")),
+            Triple(HttpStatusCode.Forbidden, ApiFailureKind.PermissionDenied, SequoVendorApiException(503, null, message = "Fixture unavailable")),
+        )
+        for ((status, kind, revalidationFailure) in cases) {
+            createVendorWorkspaceClient(
+                expected = merchantSession.workspaceKey(),
+                currentSession = { merchantSession },
+                restoreSession = { throw revalidationFailure },
+                onRefreshed = { fail("No confirmed profile available") },
+                onWorkspaceRevoked = { fail("A temporary profile error leaves membership unverified") },
+                baseUrl = base,
+                engine = MockEngine { respond("{}", status) },
+            ).use { client ->
+                val order = safeApiCall { client.get("/api/merchant/sub-orders/part") }
+                assertEquals(ApiFailure(kind, status.value), assertIs<ApiResult.Failure>(order).error)
+                val catalog = safeApiCall { client.get("/api/merchant/catalog/products") }
+                assertEquals(revalidationFailure.toApiFailure(), assertIs<ApiResult.Failure>(catalog).error)
+                val accept = safeApiCall { client.post("/api/merchant/sub-orders/part/accept") { bindMerchant("merchant-a") } }
+                assertEquals(revalidationFailure.toApiFailure(), assertIs<ApiResult.Failure>(accept).error)
+            }
+        }
+    }
+
+    @Test fun refreshedOrderReadPreservesRetryDenialAndDoesNotMaskCancellation() = runBlocking<Unit> {
+        var current = merchantSession
+        var probes = 0
+        var cancel = false
+        createVendorWorkspaceClient(
+            expected = merchantSession.workspaceKey(),
+            currentSession = { current },
+            restoreSession = {
+                probes++
+                when {
+                    cancel -> throw CancellationException("Workspace closed")
+                    probes == 1 -> VerifiedVendorSession(merchantUser, "fresh")
+                    else -> throw SequoVendorNetworkException("Fixture offline")
+                }
+            },
+            onRefreshed = { verified -> current = current.copy(accessToken = verified.accessToken) },
+            onWorkspaceRevoked = { fail("No verified revocation") },
+            baseUrl = base,
+            engine = MockEngine { request ->
+                val status = if (request.headers[HttpHeaders.Authorization] == "Bearer fresh") HttpStatusCode.Forbidden else HttpStatusCode.Unauthorized
+                respond("{}", status)
+            },
+        ).use { client ->
+            val order = safeApiCall { client.get("/api/merchant/sub-orders") }
+            assertEquals(ApiFailure(ApiFailureKind.PermissionDenied, 403), assertIs<ApiResult.Failure>(order).error)
+            assertEquals(2, probes)
+            cancel = true
+            assertFailsWith<CancellationException> { client.get("/api/merchant/sub-orders") }
+        }
+    }
+
     @Test fun rateLimitSuspendsSendsUntilServerWindowExpiresWithoutReplayingWrites() = runBlocking<Unit> {
         var now = 0L
         val requests = mutableListOf<HttpMethod>()

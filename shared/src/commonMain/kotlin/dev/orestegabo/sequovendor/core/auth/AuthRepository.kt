@@ -111,6 +111,19 @@ class AuthRepository(
         )
     }
 
+    internal suspend fun rememberedVendorWithLocalSession(): CurrentUser? = sessionMutex.withLock {
+        try {
+            val saved = sessionStore.get() ?: return@withLock null
+            if (saved.accessToken.isBlank() || saved.refreshToken.isBlank()) return@withLock null
+            sessionStore.getRememberedUser()?.takeIf { it.id.isNotBlank() && it.authorizedShops().isNotEmpty() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Access to cached orders requires a readable local session and its remembered identity.
+            null
+        }
+    }
+
     internal suspend fun restoreWorkspaceSession(expectedUserId: String): VerifiedVendorSession? = sessionMutex.withLock {
         restoreStoredSession(expectedUserId)
     }

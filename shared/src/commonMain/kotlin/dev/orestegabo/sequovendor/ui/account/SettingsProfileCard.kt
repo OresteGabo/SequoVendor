@@ -70,8 +70,7 @@ internal fun SettingsProfileCard(
         shop?.roles?.contains("MERCHANT_STAFF") == true -> appText(Res.string.workspace_role_staff)
         else -> null
     }
-    val caption = if (session.localMode) appText(Res.string.account_demo)
-        else listOfNotNull(role, shop?.name?.takeIf(String::isNotBlank)).joinToString(" · ")
+    val shopName = shop?.name?.takeIf(String::isNotBlank)
     val showApproved = approvedShop && !session.localMode && shop?.merchantId == session.merchantId
     val provider = session.settingsAccountProvider()
     Surface(
@@ -81,54 +80,82 @@ internal fun SettingsProfileCard(
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .65f)),
     ) {
         Column {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth()
                     .clickable(onClickLabel = appText(Res.string.vendor_settings_profile), role = Role.Button, onClick = onOpenProfile)
                     .padding(horizontal = SequoDesign.CardPadding, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                SettingsProfileAvatar(displayName)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    session.email?.takeIf(String::isNotBlank)?.let { email ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingsProfileAvatar(displayName)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            email,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
+                            displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                    if (caption.isNotBlank() || showApproved) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (caption.isNotBlank()) {
-                                Text(caption, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                            }
-                            if (showApproved) ApprovedShopPill()
+                        session.email?.takeIf(String::isNotBlank)?.let { email ->
+                            Text(
+                                email,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
+                    Box(
+                        modifier = Modifier.size(28.dp).background(colors.surfaceContainer, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
-                Box(
-                    modifier = Modifier.size(28.dp).background(colors.surfaceContainer, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                if (session.localMode) {
+                    Text(
+                        appText(Res.string.account_demo),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
                     )
+                } else if (shopName != null || role != null || showApproved) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        shopName?.let { name ->
+                            Text(
+                                appText(Res.string.workspace_current_shop),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                            Text(
+                                name,
+                                modifier = Modifier.fillMaxWidth(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        if (role != null || showApproved) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                role?.let {
+                                    Text(it, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                                }
+                                if (showApproved) ApprovedShopPill()
+                            }
+                        }
+                    }
                 }
             }
             if (provider != null) {

@@ -101,6 +101,7 @@ import dev.orestegabo.sequovendor.core.fulfillment.parsePackingPackageCount
 import dev.orestegabo.sequovendor.core.fulfillment.primaryVendorAction
 import dev.orestegabo.sequovendor.core.fulfillment.showsHandoff
 import dev.orestegabo.sequovendor.core.network.ApiFailure
+import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.core.network.ApiResult
 import dev.orestegabo.sequovendor.model.MerchantSlaInfo
 import dev.orestegabo.sequovendor.model.MerchantSubOrder
@@ -113,7 +114,6 @@ import dev.orestegabo.sequovendor.ui.components.VendorTitleStatusRow
 import dev.orestegabo.sequovendor.ui.dashboard.customerPaymentState
 import dev.orestegabo.sequovendor.ui.dashboard.merchantOrderStateResource
 import dev.orestegabo.sequovendor.ui.components.VendorCard
-import dev.orestegabo.sequovendor.ui.components.VendorOfflinePanel
 import org.jetbrains.compose.resources.StringResource
 import sequovendor.shared.generated.resources.*
 
@@ -157,6 +157,10 @@ internal fun OrdersContent(
     orderRecoveryReady: Boolean = true,
     orderRecoveryUnavailable: Boolean = false,
     onRetryOrderRecovery: () -> Unit = {},
+    lastSyncedAt: String? = null,
+    historySyncedAt: String? = null,
+    readFailure: ApiFailure? = null,
+    onRetryDetailConnection: (() -> Unit)? = null,
 ) {
     val drafts = responseDrafts ?: remember { OrderResponseDrafts() }
     var selectedTab by rememberSaveable { mutableStateOf(VendorOrdersTab.All) }
@@ -164,36 +168,51 @@ internal fun OrdersContent(
     var filtersOpen by rememberSaveable { mutableStateOf(false) }
     val ordersListState = rememberLazyListState()
     val tabs = VendorOrdersTab.entries
-    val allOrders = remember(orders, historyOrders) { (orders + historyOrders).distinctBy(MerchantSubOrder::id) }
+    val accessFailure = listOfNotNull(readFailure, historyFailure).firstOrNull {
+        it.kind == ApiFailureKind.PermissionDenied || it.kind == ApiFailureKind.SessionExpired
+    }
+    val reconnecting = isOffline && accessFailure == null
+    val readOnly = reconnecting || readFailure != null
+    val allOrders = remember(orders, historyOrders, accessFailure) {
+        if (accessFailure == null) (orders + historyOrders).distinctBy(MerchantSubOrder::id) else emptyList()
+    }
     val matchedOrders = remember(allOrders, query) { allOrders.filterByReference(query) }
     val byStage = remember(matchedOrders) { matchedOrders.groupBy(MerchantSubOrder::queueStage) }
     val sections = if (selectedTab == VendorOrdersTab.All) tabs.drop(1) else listOf(selectedTab)
     val hasMatchingOrder = sections.any { byStage[it].orEmpty().isNotEmpty() }
     val showActive = selectedTab !in setOf(VendorOrdersTab.HandedOff, VendorOrdersTab.Closed)
     val showHistory = selectedTab in setOf(VendorOrdersTab.All, VendorOrdersTab.HandedOff, VendorOrdersTab.Closed)
+    val savedHistoryVisible = showHistory && !reconnecting && accessFailure == null &&
+        (historySyncedAt != null || historyOrders.isNotEmpty()) &&
+        historyFailure?.kind in setOf(ApiFailureKind.NetworkUnavailable, ApiFailureKind.ServerUnavailable, ApiFailureKind.RateLimited)
     val relevantLoading = (showActive && isLoading) || (showHistory && historyLoading)
-    val relevantError = (showActive && isOffline) || (showHistory && historyFailure != null)
+    val relevantError = accessFailure != null || (showActive && readFailure != null) ||
+        (showHistory && historyFailure != null)
+    val showEmpty = !hasMatchingOrder && if (reconnecting) allOrders.isNotEmpty()
+        else !relevantError && !actionFailed
     val visibleOrderIds = sections.flatMap { byStage[it].orEmpty() }.mapTo(mutableSetOf(), MerchantSubOrder::id)
     val hiddenResponseOrderId = latestResponseOrderId?.takeUnless { it in visibleOrderIds }
     val hiddenResponse = hiddenResponseOrderId?.let(responseNotices::get)
     val focusManager = LocalFocusManager.current
     val refreshVisible: () -> Unit = {
-        if (showActive) onRefresh()
-        if (showHistory) onRefreshHistory()
+        if (reconnecting || showActive) onRefresh()
+        else if (showHistory) onRefreshHistory()
     }
 
-    if (detailLoading && detailOrder == null) {
+    if (accessFailure == null && detailLoading && detailOrder == null) {
         VendorLoadingIndicator(appText(Res.string.orders_loading), modifier.padding(SequoDesign.ScreenGutter))
         return
     }
 
-    detailOrder?.let { order ->
+    detailOrder?.takeIf { accessFailure == null }?.let { order ->
+        val viewingOffline = detailOffline || reconnecting
         OrderDetailContent(
             order = order,
             sla = detailSla,
             isLoading = detailLoading,
-            isOffline = detailOffline,
-            actionInProgress = actionInProgressOrderId != null || detailLoading || isOffline || isLoading || !orderRecoveryReady,
+            isOffline = viewingOffline,
+            lastSyncedAt = lastSyncedAt,
+            actionInProgress = actionInProgressOrderId != null || detailLoading || readOnly || isLoading || !orderRecoveryReady,
             responseInProgress = actionInProgressOrderId == order.id,
             actionFailed = actionFailed,
             orderRecoveryUnavailable = orderRecoveryUnavailable,
@@ -207,14 +226,15 @@ internal fun OrdersContent(
             onCheckCancellation = { onCheckCancellation(order) },
             onRetryCancellation = { onRetryCancellation(order) },
             packing = packingStates[order.id] ?: OrderPackingState(),
-            packingRecoveryEnabled = actionInProgressOrderId == null && !isLoading && !detailLoading && orderRecoveryReady,
+            packingRecoveryEnabled = actionInProgressOrderId == null && !isLoading && !detailLoading && !readOnly &&
+                !viewingOffline && orderRecoveryReady,
             onPackingCountChange = { onPackingCountChange(order, it) },
             onCheckPacking = { onCheckPacking(order) },
             onRetryPacking = { onRetryPacking(order) },
             handoff = detailHandoff,
             timezone = timezone,
             supportReference = orderSupportReference,
-            onRefresh = { onOpenDetail(order) },
+            onRefresh = onRetryDetailConnection?.takeIf { viewingOffline } ?: { onOpenDetail(order) },
             onOrderAction = onOrderAction,
             modifier = modifier,
         )
@@ -222,9 +242,10 @@ internal fun OrdersContent(
     }
 
     val tabLabels = tabs.associateWith { appText(it.label()) }
-    val tabCounts = tabs.associateWith { tab ->
+    val showCounts = accessFailure == null && (!reconnecting || lastSyncedAt != null || allOrders.isNotEmpty())
+    val tabCounts = if (showCounts) tabs.associateWith { tab ->
         if (tab == VendorOrdersTab.All) matchedOrders.size else byStage[tab].orEmpty().size
-    }
+    } else emptyMap()
     val clearFilters = {
         query = ""
         selectedTab = VendorOrdersTab.All
@@ -247,8 +268,11 @@ internal fun OrdersContent(
                 focusManager.clearFocus()
                 filtersOpen = true
             }, selected = selectedTab != VendorOrdersTab.All)
-            VendorInboxIconButton(Icons.Filled.Refresh, appText(Res.string.orders_refresh), refreshVisible,
-                enabled = !relevantLoading)
+            if (!reconnecting && accessFailure == null) {
+                VendorInboxIconButton(
+                    Icons.Filled.Refresh, appText(Res.string.orders_refresh), refreshVisible, enabled = !relevantLoading,
+                )
+            }
         }
         OrderStageTabs(tabLabels, tabCounts, selectedTab) { selectedTab = it }
         LazyColumn(
@@ -257,19 +281,38 @@ internal fun OrdersContent(
             contentPadding = PaddingValues(bottom = SequoDesign.SectionGap),
             verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
         ) {
-            if (orderRecoveryUnavailable) item(key = "queue-recovery-unavailable") {
+            if (!readOnly && orderRecoveryUnavailable && accessFailure == null) item(key = "queue-recovery-unavailable") {
                 OrderRecoveryUnavailable(onRetryOrderRecovery)
             }
-            if (showActive && waitingOrderCount > 0 && !isOffline && query.isBlank()) item(key = "incoming-notice") {
+            if (showActive && waitingOrderCount > 0 && !readOnly && accessFailure == null && query.isBlank()) item(key = "incoming-notice") {
                 Text(appText(Res.string.incoming_order_waiting_notice), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (showActive && isOffline) {
-                item(key = "queue-offline") {
-                    VendorOfflinePanel(onRetry = onRefresh)
-                }
+            if (reconnecting) item(key = "queue-offline") {
+                OrderConnectionNotice(
+                    hasOrders = allOrders.isNotEmpty(),
+                    lastSyncedAt = lastSyncedAt,
+                    timezone = timezone,
+                    checking = isLoading || historyLoading,
+                    onRetry = onRefresh,
+                )
             }
-            if (showHistory && historyFailure != null) item(key = "history-failed") {
+            if (accessFailure != null) item(key = "order-access-failed") {
+                VendorInlineError(appText(accessFailure.userMessage))
+            } else if (showActive && !reconnecting && readFailure != null) item(key = "queue-failed") {
+                VendorInlineError(appText(readFailure.userMessage))
+            }
+            if (savedHistoryVisible) item(key = "saved-order-history") {
+                OrderConnectionNotice(
+                    hasOrders = true,
+                    lastSyncedAt = historySyncedAt,
+                    timezone = timezone,
+                    checking = historyLoading,
+                    onRetry = onRefreshHistory,
+                    historyOnly = true,
+                )
+            }
+            if (showHistory && !reconnecting && !savedHistoryVisible && accessFailure == null && historyFailure != null) item(key = "history-failed") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(appText(Res.string.orders_history_unavailable), style = MaterialTheme.typography.titleSmall)
                     VendorInlineError(appText(historyFailure.userMessage))
@@ -278,10 +321,10 @@ internal fun OrdersContent(
                     }
                 }
             }
-            if (actionFailed) {
+            if (!readOnly && accessFailure == null && actionFailed) {
                 item(key = "order-action-failed") { VendorInlineError(appText(Res.string.orders_action_failed)) }
             }
-            if (hiddenResponse != null) {
+            if (!readOnly && accessFailure == null && hiddenResponse != null) {
                 val order = allOrders.find { it.id == hiddenResponseOrderId }
                 val reference = order?.displayReference ?: hiddenResponse.orderReference
                 if (reference != null) item(key = "order-response-summary") {
@@ -293,7 +336,7 @@ internal fun OrdersContent(
                             Text(reference, style = MaterialTheme.typography.titleSmall)
                             OrderResponseFeedbackContent(
                                 notice = hiddenResponse,
-                                enabled = order != null && actionInProgressOrderId == null && !isOffline && !isLoading && orderRecoveryReady,
+                                enabled = order != null && actionInProgressOrderId == null && !isLoading && orderRecoveryReady,
                                 onCheckStatus = { order?.let(onCheckResponse) },
                                 onRetryResponse = { order?.let(onRetryResponse) },
                             )
@@ -304,7 +347,7 @@ internal fun OrdersContent(
                     }
                 }
             }
-            if (relevantLoading) {
+            if (!reconnecting && accessFailure == null && relevantLoading) {
                 item {
                     VendorCard {
                         VendorLoadingIndicator(
@@ -313,17 +356,19 @@ internal fun OrdersContent(
                         )
                     }
                 }
-            } else if (!relevantError && !actionFailed && !hasMatchingOrder) {
+            } else if (showEmpty) {
                 item(key = "no-orders") {
                     val emptyQueue = allOrders.isEmpty() && query.isBlank()
                     SequoEmptyState(
                         visual = if (query.isBlank()) EmptyStateVisual.Orders else EmptyStateVisual.Search,
                         title = appText(when {
+                            reconnecting -> Res.string.orders_offline_no_match
                             emptyQueue -> Res.string.orders_empty_title
                             query.isNotBlank() -> Res.string.orders_inbox_search_empty_title
                             else -> Res.string.orders_filtered_empty_title
                         }),
                         detail = appText(when {
+                            reconnecting -> Res.string.orders_offline_choose_filter
                             emptyQueue -> Res.string.orders_empty_detail
                             query.isNotBlank() -> Res.string.orders_search_reference
                             else -> Res.string.orders_filtered_empty_detail
@@ -342,7 +387,8 @@ internal fun OrdersContent(
                 items(rows, key = { "order-${it.id}" }) { order ->
                     OrderCard(
                         order = order,
-                        actionInProgress = actionInProgressOrderId != null || isOffline || isLoading || !orderRecoveryReady,
+                        actionInProgress = actionInProgressOrderId != null || isLoading || !orderRecoveryReady,
+                        readOnly = readOnly,
                         responseInProgress = actionInProgressOrderId == order.id,
                         responseDrafts = drafts,
                         responseNotice = responseNotices[order.id],
@@ -418,13 +464,15 @@ private fun OrderStageTabs(
                         Row(Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(labels.getValue(tab), style = MaterialTheme.typography.labelLarge)
-                            Surface(
-                                shape = CircleShape,
-                                color = if (active) colors.onPrimary.copy(alpha = 0.18f) else colors.surfaceContainerHigh,
-                                contentColor = if (active) colors.onPrimary else colors.onSurfaceVariant,
-                            ) {
-                                Text(counts.getValue(tab).toString(), Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                    style = MaterialTheme.typography.labelSmall)
+                            counts[tab]?.let { count ->
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (active) colors.onPrimary.copy(alpha = 0.18f) else colors.surfaceContainerHigh,
+                                    contentColor = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                                ) {
+                                    Text(count.toString(), Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                        style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
                     }
@@ -461,7 +509,8 @@ private fun OrderQueueFilterSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(selected = tab == selected, onClick = null)
-                    Text("${labels.getValue(tab)} (${counts.getValue(tab)})", style = MaterialTheme.typography.bodyLarge)
+                    val label = labels.getValue(tab)
+                    Text(counts[tab]?.let { "$label ($it)" } ?: label, style = MaterialTheme.typography.bodyLarge)
                 }
             }
             if (canReset) item {
@@ -476,6 +525,7 @@ private fun OrderQueueFilterSheet(
 private fun OrderCard(
     order: MerchantSubOrder,
     actionInProgress: Boolean,
+    readOnly: Boolean,
     responseInProgress: Boolean,
     responseDrafts: OrderResponseDrafts,
     responseNotice: VendorOrderResponseNotice?,
@@ -487,7 +537,7 @@ private fun OrderCard(
     onOpenDetail: (MerchantSubOrder) -> Unit,
     onOrderAction: (MerchantSubOrder, VendorOrderAction, String?) -> Unit,
 ) {
-    val action = order.currentVendorAction().takeUnless { cancellation?.holdsFulfillment == true || packingPending }
+    val action = order.currentVendorAction().takeUnless { readOnly || cancellation?.holdsFulfillment == true || packingPending }
     val responseLocked = responseNotice.locksPendingResponse()
 
     val reference = order.displayReference
@@ -537,15 +587,17 @@ private fun OrderCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                OrderCurrentDeadline(order, sla = null, timezone = timezone)
-                OrderResponseDisposition(order)
-                OrderResponseFeedbackContent(
-                    notice = responseNotice,
-                    enabled = !actionInProgress,
-                    pendingResponse = responseInProgress && action == VendorOrderAction.Accept,
-                    onCheckStatus = onCheckResponse,
-                    onRetryResponse = onRetryResponse,
-                )
+                if (!readOnly) {
+                    OrderCurrentDeadline(order, sla = null, timezone = timezone)
+                    OrderResponseDisposition(order)
+                    OrderResponseFeedbackContent(
+                        notice = responseNotice,
+                        enabled = !actionInProgress,
+                        pendingResponse = responseInProgress && action == VendorOrderAction.Accept,
+                        onCheckStatus = onCheckResponse,
+                        onRetryResponse = onRetryResponse,
+                    )
+                }
 
                 if (action == VendorOrderAction.MarkPacked) {
                     Button(onClick = { onOpenDetail(order) }, modifier = Modifier.fillMaxWidth()) {
@@ -579,6 +631,7 @@ private fun OrderDetailContent(
     sla: MerchantSlaInfo?,
     isLoading: Boolean,
     isOffline: Boolean,
+    lastSyncedAt: String?,
     actionInProgress: Boolean,
     responseInProgress: Boolean,
     actionFailed: Boolean,
@@ -606,12 +659,15 @@ private fun OrderDetailContent(
 ) {
     var cancellationAction by remember(order.id) { mutableStateOf<MerchantCancellationAction?>(null) }
     var cancellationReason by remember(order.id) { mutableStateOf("") }
-    val action = order.currentVendorAction().takeUnless { cancellation?.holdsFulfillment == true || packing.holdsFulfillment }
+    LaunchedEffect(isOffline) {
+        if (isOffline) cancellationAction = null
+    }
+    val action = order.currentVendorAction().takeUnless { isOffline || cancellation?.holdsFulfillment == true || packing.holdsFulfillment }
     val actionsEnabled = !actionInProgress && !isOffline && !isLoading
     val cancellationEnabled = actionsEnabled && !packing.holdsFulfillment
     val needsCancellationAttention = cancellation?.let { it.holdsFulfillment || it.statusChanged || it.failure != null } == true
     val nextStep = when {
-        isOffline -> Res.string.vendor_order_help_refresh
+        isOffline -> null
         orderRecoveryUnavailable -> Res.string.order_recovery_storage_failed
         isLoading || responseInProgress || cancellation?.busy == true || packing.running ->
             Res.string.vendor_order_help_wait_update
@@ -632,7 +688,7 @@ private fun OrderDetailContent(
             OrderCancellationPanel(
                 state = cancellation,
                 enabled = cancellationEnabled,
-                canCheck = !responseInProgress && !isLoading,
+                canCheck = actionsEnabled && !responseInProgress,
                 timezone = timezone,
                 onConfirm = { cancellationAction = it },
                 onCheck = onCheckCancellation,
@@ -641,7 +697,7 @@ private fun OrderDetailContent(
         }
     }
 
-    cancellationAction?.let { requested ->
+    cancellationAction?.takeUnless { isOffline }?.let { requested ->
         val eligibility = cancellation?.eligibility
         OrderCancellationConfirmation(
             action = requested,
@@ -662,14 +718,24 @@ private fun OrderDetailContent(
         modifier.padding(horizontal = SequoDesign.ScreenGutter),
         verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
     ) {
-        if (isLoading) item(key = "detail-loading") {
+        if (isLoading && !isOffline) item(key = "detail-loading") {
             VendorLoadingIndicator(appText(Res.string.orders_loading))
         }
-        if (orderRecoveryUnavailable) item(key = "detail-recovery-unavailable") {
+        if (orderRecoveryUnavailable && !isOffline) item(key = "detail-recovery-unavailable") {
             OrderRecoveryUnavailable(onRetryOrderRecovery)
         }
-        if (isOffline) item(key = "detail-offline") { VendorOfflinePanel(onRetry = onRefresh) }
-        if (actionFailed) item(key = "detail-action-error") { VendorInlineError(appText(Res.string.orders_action_failed)) }
+        if (isOffline) item(key = "detail-offline") {
+            OrderConnectionNotice(
+                hasOrders = true,
+                lastSyncedAt = lastSyncedAt,
+                timezone = timezone,
+                checking = isLoading,
+                onRetry = onRefresh,
+            )
+        }
+        if (actionFailed && !isOffline) item(key = "detail-action-error") {
+            VendorInlineError(appText(Res.string.orders_action_failed))
+        }
 
         item(key = "detail-summary") {
             VendorCard {
@@ -680,23 +746,25 @@ private fun OrderDetailContent(
                         SelectionContainer { KeyValueRow(appText(Res.string.order_id), reference) }
                     }
                     order.fulfillmentLabel()?.let { KeyValueRow(appText(Res.string.order_fulfillment_mode), appText(it)) }
-                    if (order.packageCount > 0 && !order.showsHandoff()) {
+                    if (order.packageCount > 0 && (isOffline || !order.showsHandoff())) {
                         KeyValueRow(appText(Res.string.order_packages), order.packageCount.toString())
                     }
                     val customerOrderState = order.customerOrderStateResource()
                     customerOrderState?.let { state ->
                         KeyValueRow(appText(Res.string.finance_order_state), appText(state))
                     }
-                    OrderCurrentDeadline(order, sla, timezone)
-                    nextStep?.let { OrderNextStep(it) }
-                    if (customerOrderState != Res.string.incoming_order_review) OrderResponseDisposition(order)
-                    OrderResponseFeedbackContent(
-                        notice = responseNotice,
-                        enabled = !actionInProgress,
-                        pendingResponse = responseInProgress && action == VendorOrderAction.Accept,
-                        onCheckStatus = onCheckResponse,
-                        onRetryResponse = onRetryResponse,
-                    )
+                    if (!isOffline) {
+                        OrderCurrentDeadline(order, sla, timezone)
+                        nextStep?.let { OrderNextStep(it) }
+                        if (customerOrderState != Res.string.incoming_order_review) OrderResponseDisposition(order)
+                        OrderResponseFeedbackContent(
+                            notice = responseNotice,
+                            enabled = actionsEnabled,
+                            pendingResponse = responseInProgress && action == VendorOrderAction.Accept,
+                            onCheckStatus = onCheckResponse,
+                            onRetryResponse = onRetryResponse,
+                        )
+                    }
                     if (order.status == MerchantSubOrderStatus.REJECTED && !order.rejectionReason.isNullOrBlank()) {
                         Text(appText(Res.string.order_rejection_reason), style = MaterialTheme.typography.labelMedium)
                         Text(order.rejectionReason)
@@ -705,11 +773,11 @@ private fun OrderDetailContent(
             }
         }
 
-        if (needsCancellationAttention) item(key = "detail-cancellation") {
+        if (!isOffline && needsCancellationAttention) item(key = "detail-cancellation") {
             cancellationPanel()
         }
 
-        if (order.showsHandoff()) item(key = "detail-handoff") {
+        if (!isOffline && order.showsHandoff()) item(key = "detail-handoff") {
             OrderHandoffPanel(
                 order, handoff, isOffline, !responseInProgress && !isLoading, timezone,
                 showNextStep = nextStep == null,
@@ -750,7 +818,7 @@ private fun OrderDetailContent(
             PaidOrderLineCard(line)
         }
 
-        if (action == VendorOrderAction.MarkPacked || packing.running || packing.notice != null) item(key = "detail-packing") {
+        if (!isOffline && (action == VendorOrderAction.MarkPacked || packing.running || packing.notice != null)) item(key = "detail-packing") {
             VendorCard {
                 Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OrderPackingFeedbackContent(
@@ -769,7 +837,7 @@ private fun OrderDetailContent(
             }
         }
 
-        if (cancellation != null && !needsCancellationAttention) item(key = "detail-cancellation") {
+        if (!isOffline && cancellation != null && !needsCancellationAttention) item(key = "detail-cancellation") {
             cancellationPanel()
         }
 
@@ -792,7 +860,7 @@ private fun OrderDetailContent(
             Res.string.order_status_accepted to order.acceptedAt,
             Res.string.incoming_order_timeout to order.responseExpiredAt,
             Res.string.order_status_preparing to order.preparingAt,
-            Res.string.order_status_packed to order.packedReadyAt.takeUnless { order.showsHandoff() },
+            Res.string.order_status_packed to order.packedReadyAt.takeUnless { !isOffline && order.showsHandoff() },
             Res.string.order_status_handed_off to order.handedToCourierAt,
             Res.string.finance_delivered to order.deliveredAt,
         ).filter { !it.second.isNullOrBlank() }
@@ -806,7 +874,7 @@ private fun OrderDetailContent(
             }
         }
 
-        if (supportReference != null || (!isOffline && !order.showsHandoff())) item(key = "detail-tools") {
+        if (!isOffline && (supportReference != null || !order.showsHandoff())) item(key = "detail-tools") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (!isOffline && !order.showsHandoff()) {
                     TextButton(onClick = onRefresh, enabled = !actionInProgress) {

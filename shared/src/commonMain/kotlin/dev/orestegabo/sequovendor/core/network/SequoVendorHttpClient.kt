@@ -23,6 +23,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.encodedPath
 import io.ktor.http.takeFrom
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.util.AttributeKey
@@ -150,6 +151,21 @@ private fun bearerRefreshRetryPlugin(
             if (!isRequestCurrent()) throw CancellationException("Merchant workspace changed.")
         }
 
+        val orderPath = "${NetworkConfig.ApiBasePath}/merchant/sub-orders"
+        val path = request.url.encodedPath
+        val orderRead = workspace != null && request.method == HttpMethod.Get && (path == orderPath || path.startsWith("$orderPath/"))
+
+        suspend fun <T> revalidateAfterDenial(fallback: T, call: suspend () -> T): T = try {
+            call()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // Access was already denied by the orders API. A lost revalidation response cannot make that a cacheable outage.
+            val kind = failure.toApiFailure().kind
+            if (!orderRead || (kind != ApiFailureKind.NetworkUnavailable && kind != ApiFailureKind.ServerUnavailable)) throw failure
+            fallback
+        }
+
         requireCurrentRequest()
         val isWorkspaceWrite = workspace != null && request.method != HttpMethod.Get && request.method != HttpMethod.Head
         if (workspace != null) {
@@ -170,13 +186,13 @@ private fun bearerRefreshRetryPlugin(
             requireCurrentRequest()
             workspace?.recordRateLimit(firstCall.response)
             if (firstCall.response.status == HttpStatusCode.Forbidden) {
-                onPermissionDenied?.invoke()
+                revalidateAfterDenial(Unit) { onPermissionDenied?.invoke() }
                 requireCurrentRequest()
                 return@on firstCall
             }
             if (firstCall.response.status != HttpStatusCode.Unauthorized) return@on firstCall
 
-            val refreshed = refreshAccessToken()
+            val refreshed = revalidateAfterDenial(false, refreshAccessToken)
             requireCurrentRequest()
             if (!refreshed) return@on firstCall
             val token = accessTokenProvider()?.takeIf(String::isNotBlank) ?: return@on firstCall
@@ -188,7 +204,9 @@ private fun bearerRefreshRetryPlugin(
             val retryCall = proceed(retryRequest)
             requireCurrentRequest()
             workspace?.recordRateLimit(retryCall.response)
-            if (retryCall.response.status == HttpStatusCode.Forbidden) onPermissionDenied?.invoke()
+            if (retryCall.response.status == HttpStatusCode.Forbidden) {
+                revalidateAfterDenial(Unit) { onPermissionDenied?.invoke() }
+            }
             requireCurrentRequest()
             retryCall
         } finally {

@@ -36,6 +36,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.orestegabo.sequovendor.core.orders.IncomingOrderPresentation
+import dev.orestegabo.sequovendor.core.orders.VendorOfflineOrderFeed
+import dev.orestegabo.sequovendor.core.orders.VendorOfflineOrderScope
+import dev.orestegabo.sequovendor.core.orders.rememberVendorOfflineOrderStore
 import dev.orestegabo.sequovendor.core.orders.VendorIncomingOrderCoordinator
 import dev.orestegabo.sequovendor.core.orders.rememberVendorIncomingOrderAlert
 import dev.orestegabo.sequovendor.core.orders.rememberVendorIncomingOrderReceiptStore
@@ -311,6 +314,7 @@ internal fun SequoVendorShell(
 ) {
     val deviceId = rememberAuthDeviceId()
     val sessionStore = rememberAuthSessionStore()
+    val orderCache = rememberVendorOfflineOrderStore()
     val secureTokenStorage = rememberSecureTokenStorage()
     val biometricAuthenticator = rememberBiometricAuthenticator()
     val authRepository = remember(deviceId, sessionStore, secureTokenStorage, biometricAuthenticator) {
@@ -337,6 +341,10 @@ internal fun SequoVendorShell(
     var rememberedUser by remember { mutableStateOf<CurrentUser?>(null) }
     var accessUser by remember { mutableStateOf<CurrentUser?>(null) }
     var checkingAccess by remember { mutableStateOf(true) }
+    var accessGeneration by remember { mutableStateOf(0L) }
+    var reconnectingAccess by remember { mutableStateOf(false) }
+    var offlineAccess by remember { mutableStateOf<OfflineOrdersAccess?>(null) }
+    var reopenOrdersFor by remember { mutableStateOf<Pair<String, String>?>(null) }
     var accessCheckFailure by remember { mutableStateOf<String?>(null) }
     var application by remember { mutableStateOf<VendorApplicationStatus?>(null) }
     var applicationFailure by remember { mutableStateOf<StringResource?>(null) }
@@ -381,6 +389,10 @@ internal fun SequoVendorShell(
     }
 
     fun hideAccess() {
+        accessGeneration++
+        reconnectingAccess = false
+        offlineAccess = null
+        reopenOrdersFor = null
         accountSuspended = false
         VendorPushBridge.setSessionEligible(false)
         session = null
@@ -423,6 +435,7 @@ internal fun SequoVendorShell(
 
     suspend fun clearStoredAccount() {
         val previous = authRepository.clearLocalSession()
+        orderCache.clearAll()
         if (previous != null) authScope.launch { authRepository.revokeSession(previous) }
     }
 
@@ -498,6 +511,8 @@ internal fun SequoVendorShell(
         shopPickerFailure = null
         application = null
         applicationFailure = null
+        reconnectingAccess = false
+        offlineAccess = null
         session = VendorSession(
             merchantId = merchantId,
             displayName = user.displayName,
@@ -560,19 +575,29 @@ internal fun SequoVendorShell(
     }
 
     suspend fun verifySavedAccess(selection: String? = null, readApplicantStatus: Boolean = true) {
+        val generation = ++accessGeneration
+        val offlineShopId = offlineAccess?.selectedShopId
         val priorApplicantId = accessUser?.takeIf { it.authorizedMerchantIds().isEmpty() }?.id
         val followUp = applicationFollowUp?.takeUnless { it.nextStepsOpened }
         checkingAccess = true
         try {
             val restored = authRepository.restoreVendorAccess()
+            if (generation != accessGeneration) return
+            val previousOffline = offlineAccess
+            reconnectingAccess = false
+            offlineAccess = null
             accessCheckFailure = null
             when (restored) {
                 VendorAccessRestore.NoSession -> {
+                    orderCache.clearAll()
+                    if (generation != accessGeneration) return
                     if (followUp != null || priorApplicantId != null) {
                         showApplicantReconnect(approvalConfirmed = followUp?.approvalConfirmed == true)
                     } else hideAccess()
                 }
                 is VendorAccessRestore.ReauthenticationRequired -> {
+                    orderCache.clearAll()
+                    if (generation != accessGeneration) return
                     val accountId = restored.previousUserId ?: priorApplicantId
                     val known = followUp?.takeIf { accountId == null || it.userId == accountId }
                     if (accountId != null && applicationFollowUp?.userId != accountId) rememberApplicationFollowUp(null)
@@ -616,7 +641,18 @@ internal fun SequoVendorShell(
                         }
                     }
                     val (user, token) = verified
-                    val shop = selection ?: applicationFollowUp?.pendingSetupShop(user)
+                    if (previousOffline != null && previousOffline.user.id == user.id) {
+                        val allowed = user.authorizedMerchantIds()
+                        for (merchantId in previousOffline.snapshots.keys - allowed) {
+                            orderCache.clear(VendorOfflineOrderScope(NetworkConfig.BaseUrl, user.id, merchantId))
+                        }
+                    }
+                    if (generation != accessGeneration) return
+                    val shop = (selection ?: offlineShopId)?.takeIf { it in user.authorizedMerchantIds() }
+                        ?: applicationFollowUp?.pendingSetupShop(user)
+                    reopenOrdersFor = if (shop != null && previousOffline?.user?.id == user.id && offlineShopId == shop) {
+                        user.id to shop
+                    } else null
                     openMerchantWorkspace(user, shop, token)
                     if (readApplicantStatus && accessUser?.id == user.id && user.authorizedMerchantIds().isEmpty()) {
                         readApplication(user)
@@ -626,7 +662,36 @@ internal fun SequoVendorShell(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            accessCheckFailure = appText(failure.toApiFailure().userMessage, language)
+            if (generation != accessGeneration) return
+            val error = failure.toApiFailure()
+            reconnectingAccess = error.isTemporaryOrderFailure() && session == null
+            if (reconnectingAccess) {
+                val user = try {
+                    authRepository.rememberedVendorWithLocalSession()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                val snapshots = user?.let { account ->
+                    account.authorizedShops().mapNotNull { shop ->
+                        val scope = VendorOfflineOrderScope(NetworkConfig.BaseUrl, account.id, shop.merchantId)
+                        val saved = orderCache.read(scope)
+                        if (saved.active == null && saved.history == null) null else shop.merchantId to saved
+                    }.toMap()
+                }.orEmpty()
+                if (generation != accessGeneration) return
+                offlineAccess = if (user != null && snapshots.isNotEmpty()) {
+                    OfflineOrdersAccess(
+                        user, snapshots, (selection ?: offlineShopId)?.takeIf(snapshots::containsKey)
+                            ?: snapshots.keys.singleOrNull(),
+                    )
+                } else null
+            } else {
+                offlineAccess = null
+                if (error.isOrderAccessDenial()) orderCache.clearAll()
+            }
+            if (generation == accessGeneration) accessCheckFailure = appText(error.userMessage, language)
         } finally {
             checkingAccess = false
         }
@@ -658,12 +723,59 @@ internal fun SequoVendorShell(
         }
     }
 
+    val accessLifecycle = LocalLifecycleOwner.current.lifecycle
+    var accessResumed by remember(accessLifecycle) {
+        mutableStateOf(accessLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(accessLifecycle) {
+        val observer = LifecycleEventObserver { _, _ ->
+            accessResumed = accessLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        accessLifecycle.addObserver(observer)
+        onDispose { accessLifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(accessResumed, session == null) {
+        if (!accessResumed || session != null) return@LaunchedEffect
+        while (isActive) {
+            delay(10_000)
+            if (!checkingAccess && !authActionInProgress && session == null && reconnectingAccess) verifySavedAccess()
+        }
+    }
+
     if (session == null && accountSuspended) {
         VendorAccountSuspended(onBack = { accountSuspended = false })
         return
     }
 
     if (session == null) {
+        offlineAccess?.let { saved ->
+            val selected = saved.selectedShopId
+            val snapshot = selected?.let(saved.snapshots::get)
+            if (selected == null || snapshot == null) {
+                VendorAccessContent(
+                    user = saved.user,
+                    shops = saved.user.authorizedShops().filter { it.merchantId in saved.snapshots },
+                    isChecking = false,
+                    failure = accessCheckFailure,
+                    onRefresh = { if (!checkingAccess) launchAuthAction { verifySavedAccess() } },
+                    onShopSelected = { offlineAccess = saved.copy(selectedShopId = it) },
+                    onAccountChange = ::signOutCurrentWorkspace,
+                )
+            } else {
+                key(saved.user.id, selected) {
+                    OfflineOrdersScreen(
+                        snapshot = snapshot,
+                        shopName = saved.user.authorizedShops().firstOrNull { it.merchantId == selected }?.name,
+                        canChangeShop = saved.snapshots.size > 1,
+                        checkingConnection = checkingAccess,
+                        onChangeShop = { offlineAccess = saved.copy(selectedShopId = null) },
+                        onRefresh = { if (!checkingAccess) launchAuthAction { verifySavedAccess(selected) } },
+                        onSignOut = ::signOutCurrentWorkspace,
+                    )
+                }
+            }
+            return
+        }
         val applicant = accessUser?.takeIf { it.authorizedMerchantIds().isEmpty() }
         if (applicant != null) {
             val lifecycleOwner = LocalLifecycleOwner.current
@@ -881,7 +993,11 @@ internal fun SequoVendorShell(
     var notificationPreferenceLoading by remember(workspaceKey) { mutableStateOf(!activeSession.localMode) }
     var notificationPreferenceSaving by remember(workspaceKey) { mutableStateOf(false) }
     var notificationPreferenceFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
-    var destinations by remember(workspaceKey) { mutableStateOf(listOf(VendorSection.Dashboard)) }
+    var destinations by remember(workspaceKey) {
+        mutableStateOf(if (reopenOrdersFor == (activeSession.userId to activeSession.merchantId))
+            listOf(VendorSection.Dashboard, VendorSection.Orders) else listOf(VendorSection.Dashboard))
+    }
+    LaunchedEffect(workspaceKey) { reopenOrdersFor = null }
     var approvedShopSetup by remember(workspaceKey) { mutableStateOf<VendorApplicationStatus?>(null) }
     val currentSection = destinations.last()
     fun openSection(section: VendorSection) {
@@ -907,6 +1023,12 @@ internal fun SequoVendorShell(
     var lastConfirmedDashboardOrders by remember(workspaceKey) { mutableStateOf<List<MerchantSubOrder>?>(null) }
     var ordersCheckedAt by remember(workspaceKey) { mutableStateOf<String?>(null) }
     var ordersReadFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    val orderCacheScope = remember(workspaceKey) {
+        VendorOfflineOrderScope(NetworkConfig.BaseUrl, activeSession.userId, activeSession.merchantId)
+    }
+    var cachedActiveOrders by remember(workspaceKey) { mutableStateOf<VendorOfflineOrderFeed?>(null) }
+    var cachedOrderHistory by remember(workspaceKey) { mutableStateOf<VendorOfflineOrderFeed?>(null) }
+    var historyCheckedAt by remember(workspaceKey) { mutableStateOf<String?>(null) }
     var financialRecordsRequested by remember(workspaceKey) { mutableStateOf(false) }
     var merchantOrderHistory by remember(workspaceKey) { mutableStateOf(emptyList<MerchantSubOrder>()) }
     var orderHistoryLoading by remember(workspaceKey) { mutableStateOf(false) }
@@ -1095,6 +1217,9 @@ internal fun SequoVendorShell(
             },
             onWorkspaceRevoked = { user ->
                 if (sameMerchantSession()) {
+                    authScope.launch {
+                        if (user == null) orderCache.clearAll() else orderCache.clear(orderCacheScope)
+                    }
                     if (user == null) {
                         handleExpiredWorkspace(activeSession.userId)
                     } else {
@@ -1995,6 +2120,27 @@ internal fun SequoVendorShell(
         }
     }
 
+    fun clearOrderReadAccess(error: ApiFailure) {
+        orderReadGeneration++
+        orderHistoryRefresh++
+        ordersLoading = false
+        orderHistoryLoading = false
+        incomingOrders.invalidate()
+        incomingRinger.stop()
+        incomingPresentation = null
+        dashboardOrders = emptyList()
+        lastConfirmedDashboardOrders = null
+        merchantOrderHistory = emptyList()
+        ordersCheckedAt = null
+        historyCheckedAt = null
+        cachedActiveOrders = null
+        cachedOrderHistory = null
+        ordersReadFailure = error
+        dashboardConnectionState = DashboardConnectionState.ErrorFallback
+        closeOrderDetail()
+        if (!activeSession.localMode) authScope.launch { orderCache.clear(orderCacheScope) }
+    }
+
     suspend fun loadOrderDetail(
         subOrderId: String,
         fallback: MerchantSubOrder? = null,
@@ -2029,12 +2175,11 @@ internal fun SequoVendorShell(
                     reconcilePackingSnapshot(orderResult.value)
                     readOrderCancellation(orderResult.value)
                 }
-                is ApiResult.Failure -> if (fromNotification) {
+                is ApiResult.Failure -> if (orderResult.error.isOrderAccessDenial()) {
+                    clearOrderReadAccess(orderResult.error)
+                } else if (fromNotification) {
                     notificationActionFailed = true
-                } else if (fallback == null || orderResult.error.kind in setOf(
-                        ApiFailureKind.PermissionDenied, ApiFailureKind.SessionExpired, ApiFailureKind.NotFound,
-                    )
-                ) {
+                } else if (fallback == null || !orderResult.error.isTemporaryOrderFailure()) {
                     closeOrderDetail()
                 } else {
                     detailOffline = true
@@ -2085,13 +2230,20 @@ internal fun SequoVendorShell(
                     if (dashboardOrders.any { it.id !in activeIds }) orderHistoryRefresh++
                     dashboardOrders = result.value
                     lastConfirmedDashboardOrders = result.value
-                    ordersCheckedAt = Clock.System.now().toString()
+                    val syncedAt = Clock.System.now().toString()
+                    ordersCheckedAt = syncedAt
+                    if (ordersReadFailure?.isTemporaryOrderFailure() == true) orderHistoryRefresh++
                     if (!orderRecoveryReady && pendingOrderMutations.isNotEmpty() &&
                         ordersReadFailure?.kind in setOf(ApiFailureKind.PermissionDenied, ApiFailureKind.SessionExpired)
                     ) orderRecoveryRefresh++
                     ordersReadFailure = null
                     if (!activeSession.localMode) incomingOrders.update(result.value, readStarted.elapsedNow().inWholeMilliseconds)
                     dashboardConnectionState = if (activeSession.localMode) DashboardConnectionState.Demo else DashboardConnectionState.Connected
+                    if (!activeSession.localMode) {
+                        val saved = orderCache.saveActive(orderCacheScope, result.value, syncedAt)
+                        if (!current()) return
+                        cachedActiveOrders = saved
+                    }
                     for ((partId, pending) in unresolvedOrderResponses.toList()) {
                         val queued = result.value.firstOrNull { it.id == partId }
                         val update = if (queued != null) {
@@ -2110,7 +2262,7 @@ internal fun SequoVendorShell(
                     }
                     if (selected != null && detailGeneration == detailReadGeneration && !detailLoading) {
                         val confirmed = result.value.firstOrNull { it.id == selected.id }
-                        if (showLoading || (confirmed == null && (selectedCouldLeaveQueue || detailOffline))) {
+                        if (showLoading || detailOffline || (confirmed == null && selectedCouldLeaveQueue)) {
                             // Paid parts can move out of the active queue while another shop or device acts.
                             loadOrderDetail(selected.id, fallback = confirmed ?: selected)
                         } else if (confirmed != null) {
@@ -2128,9 +2280,8 @@ internal fun SequoVendorShell(
                     incomingPresentation = null
                     dashboardOrders = emptyList()
                     ordersReadFailure = result.error
-                    if (result.error.kind == ApiFailureKind.PermissionDenied || result.error.kind == ApiFailureKind.SessionExpired) {
-                        lastConfirmedDashboardOrders = null
-                        ordersCheckedAt = null
+                    if (result.error.isOrderAccessDenial()) {
+                        clearOrderReadAccess(result.error)
                         orderResponseNotices.clear()
                         latestOrderResponseId = null
                         unresolvedOrderResponses.clear()
@@ -2140,10 +2291,8 @@ internal fun SequoVendorShell(
                             orderRecoveryReady = false
                             orderRecoveryUnavailable = true
                         }
-                        merchantOrderHistory = emptyList()
-                        closeOrderDetail()
                     } else if (detailOrder != null) {
-                        detailOffline = true
+                        if (result.error.isTemporaryOrderFailure()) detailOffline = true else closeOrderDetail()
                     }
                     dashboardConnectionState = DashboardConnectionState.ErrorFallback
                 }
@@ -2169,6 +2318,8 @@ internal fun SequoVendorShell(
 
     fun canStartOrderOperation(order: MerchantSubOrder): Boolean =
         orderRecoveryReady && orderActionInProgressId == null && sameMerchantSession() && workspaceResumed && !shopPickerOpen && !ordersLoading &&
+            dashboardConnectionState != DashboardConnectionState.ErrorFallback &&
+            !(detailOffline && detailOrder?.id == order.id) &&
             (activeSession.localMode || order.merchantId == activeSession.merchantId)
 
     fun runOrderResponse(
@@ -2447,6 +2598,13 @@ internal fun SequoVendorShell(
             return@LaunchedEffect
         }
         try {
+            if (!activeSession.localMode && ordersReadFailure?.isOrderAccessDenial() != true) {
+                val saved = orderCache.read(orderCacheScope)
+                if (sameMerchantSession()) {
+                    cachedActiveOrders = cachedActiveOrders ?: saved.active
+                    cachedOrderHistory = cachedOrderHistory ?: saved.history
+                }
+            }
             refreshMerchantOrders(showLoading = true)
             if (!activeSession.localMode) while (isActive) {
                 delay(5_000)
@@ -2460,8 +2618,10 @@ internal fun SequoVendorShell(
     }
 
     val ordersVisible = currentSection == VendorSection.Orders
-    val orderQueueOffline = dashboardConnectionState == DashboardConnectionState.ErrorFallback
-    val handoffOrder = detailOrder?.takeIf { ordersVisible && workspaceResumed && it.showsHandoff() }
+    val orderQueueOffline = ordersReadFailure?.isTemporaryOrderFailure() == true
+    val handoffOrder = detailOrder?.takeIf {
+        ordersVisible && workspaceResumed && !orderQueueOffline && !detailOffline && it.showsHandoff()
+    }
     LaunchedEffect(workspaceKey, handoffOrder?.id, handoffOrder?.status, handoffOrder?.deliveredAt, handoffRefresh, workspaceResumed) {
         detailHandoff = null
         val part = handoffOrder ?: return@LaunchedEffect
@@ -2476,8 +2636,13 @@ internal fun SequoVendorShell(
             delay(5_000)
         }
     }
-    LaunchedEffect(fulfillmentRepository, ordersVisible, workspaceResumed, orderHistoryRefresh, orderQueueOffline) {
-        if (!ordersVisible || !workspaceResumed || !sameMerchantSession()) return@LaunchedEffect
+    val orderAccessDenied = ordersReadFailure?.isOrderAccessDenial() == true
+    LaunchedEffect(fulfillmentRepository, ordersVisible, workspaceResumed, orderHistoryRefresh, orderQueueOffline, orderAccessDenied) {
+        if (!ordersVisible || !workspaceResumed || !sameMerchantSession() || orderQueueOffline || orderAccessDenied
+        ) {
+            orderHistoryLoading = false
+            return@LaunchedEffect
+        }
         val request = orderHistoryRefresh
         fun current() = sameMerchantSession() && workspaceResumed &&
             destinations.last() == VendorSection.Orders && orderHistoryRefresh == request
@@ -2487,12 +2652,19 @@ internal fun SequoVendorShell(
             val result = fulfillmentRepository.listSubOrders(activeSession.merchantId, history = true)
             if (!current()) return@LaunchedEffect
             when (result) {
-                is ApiResult.Success -> merchantOrderHistory = result.value.filter { it.isMerchantHistory() }
+                is ApiResult.Success -> {
+                    val history = result.value.filter { it.isMerchantHistory() }
+                    merchantOrderHistory = history
+                    val syncedAt = Clock.System.now().toString()
+                    historyCheckedAt = syncedAt
+                    if (!activeSession.localMode) {
+                        val saved = orderCache.saveHistory(orderCacheScope, history, syncedAt)
+                        if (current()) cachedOrderHistory = saved
+                    }
+                }
                 is ApiResult.Failure -> {
                     orderHistoryFailure = result.error
-                    if (result.error.kind == ApiFailureKind.PermissionDenied || result.error.kind == ApiFailureKind.SessionExpired) {
-                        merchantOrderHistory = emptyList()
-                    }
+                    if (result.error.isOrderAccessDenial()) clearOrderReadAccess(result.error)
                 }
             }
         } finally {
@@ -2933,9 +3105,14 @@ internal fun SequoVendorShell(
                             } else null,
                         )
                         VendorSection.Orders -> OrdersContent(
-                            orders = dashboardOrders,
+                            orders = if (orderQueueOffline) cachedActiveOrders?.orders ?: lastConfirmedDashboardOrders.orEmpty()
+                                else dashboardOrders,
                             isLoading = ordersLoading,
-                            isOffline = dashboardConnectionState == DashboardConnectionState.ErrorFallback,
+                            isOffline = orderQueueOffline,
+                            readFailure = ordersReadFailure,
+                            lastSyncedAt = cachedActiveOrders?.syncedAt ?: ordersCheckedAt
+                                ?: cachedOrderHistory?.syncedAt ?: historyCheckedAt,
+                            historySyncedAt = cachedOrderHistory?.syncedAt ?: historyCheckedAt,
                             actionInProgressOrderId = orderActionInProgressId,
                             actionFailed = orderActionFailed,
                             orderRecoveryReady = orderRecoveryReady,
@@ -2947,11 +3124,19 @@ internal fun SequoVendorShell(
                             detailLoading = detailLoading,
                             detailOffline = detailOffline,
                             onOpenDetail = { order ->
-                                scope.launch {
-                                    loadOrderDetail(order.id, fallback = order)
+                                if (orderQueueOffline) {
+                                    closeOrderDetail()
+                                    detailOrder = order
+                                    detailOffline = true
+                                } else {
+                                    scope.launch { loadOrderDetail(order.id, fallback = order) }
                                 }
                             },
                             onRefresh = {
+                                orderHistoryRefresh++
+                                scope.launch { refreshMerchantOrders() }
+                            },
+                            onRetryDetailConnection = {
                                 orderHistoryRefresh++
                                 scope.launch { refreshMerchantOrders() }
                             },
@@ -2960,7 +3145,8 @@ internal fun SequoVendorShell(
                                 !activeSession.localMode && it.merchantId == activeSession.merchantId
                             }?.displayReference,
                             modifier = Modifier.fillMaxSize(),
-                            historyOrders = merchantOrderHistory,
+                            historyOrders = if (orderQueueOffline || orderHistoryFailure?.isTemporaryOrderFailure() == true)
+                                cachedOrderHistory?.orders ?: merchantOrderHistory else merchantOrderHistory,
                             historyLoading = orderHistoryLoading,
                             historyFailure = orderHistoryFailure,
                             onRefreshHistory = { orderHistoryRefresh++ },

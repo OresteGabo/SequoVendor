@@ -1,0 +1,14 @@
+<resources>
+    <string name="orders_offline_saved_title">Showing saved orders</string>
+    <string name="orders_offline_read_only">Read-only until Sequo reconnects.</string>
+    <string name="orders_offline_last_synced">Last synced {time}</string>
+    <string name="orders_offline_none_saved">There are no orders saved on this device.</string>
+    <string name="orders_offline_reconnect_hint">Orders will refresh automatically when Sequo reconnects.</string>
+    <string name="orders_offline_retry">Retry connection</string>
+    <string name="orders_offline_checking">Checking connection…</string>
+    <string name="orders_offline_no_match">No saved orders match</string>
+    <string name="orders_offline_choose_filter">Try a different filter or reference.</string>
+    <string name="orders_offline_history_title">Saved order history</string>
+    <string name="orders_offline_history_detail">Showing the last synced history while Sequo reconnects.</string>
+    <string name="orders_offline_history_retry">Retry order history</string>
+</resources>
