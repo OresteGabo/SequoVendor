@@ -1279,6 +1279,7 @@
     <string name="dashboard_orders_preview_pending">{count} awaiting reply</string>
     <string name="dashboard_orders_preview_preparing">{count} to prepare</string>
     <string name="dashboard_orders_preview_ready">{count} to hand over</string>
+    <string name="returns_local_mode">Returns appear when you’re connected to your shop.</string>
     <string name="dashboard_today_heading">Today at a glance</string>
     <string name="dashboard_today_sales">Sales</string>
     <string name="dashboard_today_sales_change">{change} vs yesterday</string>

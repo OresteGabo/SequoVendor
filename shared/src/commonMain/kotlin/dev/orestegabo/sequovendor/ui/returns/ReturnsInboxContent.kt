@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -90,11 +89,11 @@ internal fun ReturnsInboxContent(
     }
 
     Column(
-        modifier.imePadding().padding(horizontal = SequoDesign.ScreenGutter),
+        modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (localMode) {
-            Text(appText(Res.string.finance_local))
+            Text(appText(Res.string.returns_local_mode))
             return@Column
         }
         if (!returns.isNullOrEmpty()) {

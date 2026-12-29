@@ -2,6 +2,7 @@ package dev.orestegabo.sequovendor.ui.orders
 
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
@@ -28,6 +30,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import dev.orestegabo.sequovendor.feature.settings.LocalAppLanguage
 import dev.orestegabo.sequovendor.feature.settings.formatVendorDate
+import kotlinx.coroutines.flow.first
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import dev.orestegabo.sequovendor.ui.support.OrderSupportActions
@@ -70,6 +73,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -111,7 +115,9 @@ import dev.orestegabo.sequovendor.model.VendorOrderLine
 import dev.orestegabo.sequovendor.model.formatCfa
 import dev.orestegabo.sequovendor.ui.components.KeyValueRow
 import dev.orestegabo.sequovendor.ui.components.VendorTitleStatusRow
+import dev.orestegabo.sequovendor.ui.components.VendorNotice
 import dev.orestegabo.sequovendor.ui.dashboard.customerPaymentState
+import dev.orestegabo.sequovendor.ui.dashboard.dashboardOrderPriorities
 import dev.orestegabo.sequovendor.ui.dashboard.merchantOrderStateResource
 import dev.orestegabo.sequovendor.ui.components.VendorCard
 import org.jetbrains.compose.resources.StringResource
@@ -161,13 +167,29 @@ internal fun OrdersContent(
     historySyncedAt: String? = null,
     readFailure: ApiFailure? = null,
     onRetryDetailConnection: (() -> Unit)? = null,
+    requestedTab: VendorOrdersTab? = null,
+    onRequestedTabConsumed: () -> Unit = {},
+    merchantId: String? = null,
+    returnsCount: Int? = null,
+    onOpenWorkspaceTab: ((VendorOrdersTab) -> Unit)? = null,
+    returnsContent: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val drafts = responseDrafts ?: remember { OrderResponseDrafts() }
     var selectedTab by rememberSaveable { mutableStateOf(VendorOrdersTab.All) }
     var query by rememberSaveable { mutableStateOf("") }
     var filtersOpen by rememberSaveable { mutableStateOf(false) }
     val ordersListState = rememberLazyListState()
-    val tabs = VendorOrdersTab.entries
+    LaunchedEffect(requestedTab) {
+        if (requestedTab != null && requestedTab != VendorOrdersTab.Returns) {
+            selectedTab = requestedTab
+            query = ""
+            filtersOpen = false
+            ordersListState.requestScrollToItem(0)
+            onRequestedTabConsumed()
+        }
+    }
+    val returnsSelected = returnsContent != null
+    val tabs = if (onOpenWorkspaceTab != null) VendorOrdersTab.entries else VendorOrdersTab.orderFilters
     val accessFailure = listOfNotNull(readFailure, historyFailure).firstOrNull {
         it.kind == ApiFailureKind.PermissionDenied || it.kind == ApiFailureKind.SessionExpired
     }
@@ -178,7 +200,7 @@ internal fun OrdersContent(
     }
     val matchedOrders = remember(allOrders, query) { allOrders.filterByReference(query) }
     val byStage = remember(matchedOrders) { matchedOrders.groupBy(MerchantSubOrder::queueStage) }
-    val sections = if (selectedTab == VendorOrdersTab.All) tabs.drop(1) else listOf(selectedTab)
+    val sections = if (selectedTab == VendorOrdersTab.All) VendorOrdersTab.orderFilters.drop(1) else listOf(selectedTab)
     val hasMatchingOrder = sections.any { byStage[it].orEmpty().isNotEmpty() }
     val showActive = selectedTab !in setOf(VendorOrdersTab.HandedOff, VendorOrdersTab.Closed)
     val showHistory = selectedTab in setOf(VendorOrdersTab.All, VendorOrdersTab.HandedOff, VendorOrdersTab.Closed)
@@ -191,6 +213,14 @@ internal fun OrdersContent(
     val showEmpty = !hasMatchingOrder && if (reconnecting) allOrders.isNotEmpty()
         else !relevantError && !actionFailed
     val visibleOrderIds = sections.flatMap { byStage[it].orEmpty() }.mapTo(mutableSetOf(), MerchantSubOrder::id)
+    val priorities = remember(orders, merchantId, readOnly, isLoading, accessFailure) {
+        merchantId?.takeIf { !readOnly && !isLoading && accessFailure == null }
+            ?.let { dashboardOrderPriorities(orders, it) }
+    }
+    val attention = priorities?.let { it.incoming + it.preparation + it.handoff }.orEmpty()
+        .filter { it.order.id in visibleOrderIds }
+    val underReview = attention.filter { it.underReview }
+    val overdue = attention.filter { !it.underReview && it.pastDeadlineAtSnapshot }
     val hiddenResponseOrderId = latestResponseOrderId?.takeUnless { it in visibleOrderIds }
     val hiddenResponse = hiddenResponseOrderId?.let(responseNotices::get)
     val focusManager = LocalFocusManager.current
@@ -199,12 +229,12 @@ internal fun OrdersContent(
         else if (showHistory) onRefreshHistory()
     }
 
-    if (accessFailure == null && detailLoading && detailOrder == null) {
+    if (!returnsSelected && accessFailure == null && detailLoading && detailOrder == null) {
         VendorLoadingIndicator(appText(Res.string.orders_loading), modifier.padding(SequoDesign.ScreenGutter))
         return
     }
 
-    detailOrder?.takeIf { accessFailure == null }?.let { order ->
+    detailOrder?.takeIf { !returnsSelected && accessFailure == null }?.let { order ->
         val viewingOffline = detailOffline || reconnecting
         OrderDetailContent(
             order = order,
@@ -242,10 +272,17 @@ internal fun OrdersContent(
     }
 
     val tabLabels = tabs.associateWith { appText(it.label()) }
-    val showCounts = accessFailure == null && (!reconnecting || lastSyncedAt != null || allOrders.isNotEmpty())
-    val tabCounts = if (showCounts) tabs.associateWith { tab ->
-        if (tab == VendorOrdersTab.All) matchedOrders.size else byStage[tab].orEmpty().size
-    } else emptyMap()
+    val orderCountsAvailable = !returnsSelected || historySyncedAt != null && historyFailure == null && !readOnly
+    val showCounts = orderCountsAvailable && accessFailure == null &&
+        (!reconnecting || lastSyncedAt != null || allOrders.isNotEmpty())
+    val tabCounts = buildMap {
+        if (showCounts) {
+            VendorOrdersTab.orderFilters.forEach { tab ->
+                put(tab, if (tab == VendorOrdersTab.All) matchedOrders.size else byStage[tab].orEmpty().size)
+            }
+        }
+        if (returnsCount != null && VendorOrdersTab.Returns in tabs) put(VendorOrdersTab.Returns, returnsCount)
+    }
     val clearFilters = {
         query = ""
         selectedTab = VendorOrdersTab.All
@@ -256,6 +293,20 @@ internal fun OrdersContent(
         modifier.imePadding().padding(horizontal = SequoDesign.ScreenGutter),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        OrderStageTabs(
+            tabs, tabLabels, tabCounts, if (returnsSelected) VendorOrdersTab.Returns else selectedTab,
+        ) { tab ->
+            if (returnsSelected || tab == VendorOrdersTab.Returns) {
+                focusManager.clearFocus()
+                onOpenWorkspaceTab?.invoke(tab)
+            } else {
+                selectedTab = tab
+            }
+        }
+        if (returnsContent != null) {
+            returnsContent(Modifier.fillMaxWidth().weight(1f))
+            return@Column
+        }
         VendorInboxSearch(
             query = query,
             onQueryChange = { value ->
@@ -274,13 +325,34 @@ internal fun OrdersContent(
                 )
             }
         }
-        OrderStageTabs(tabLabels, tabCounts, selectedTab) { selectedTab = it }
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
             state = ordersListState,
             contentPadding = PaddingValues(bottom = SequoDesign.SectionGap),
             verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
         ) {
+            if (overdue.isNotEmpty() || underReview.isNotEmpty()) item(key = "queue-attention") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (overdue.isNotEmpty()) {
+                        val task = overdue.first()
+                        VendorNotice(
+                            Icons.Outlined.WarningAmber,
+                            appText(Res.string.dashboard_today_overdue).replace("{count}", overdue.size.toString()),
+                            detail = "${task.order.displayReference} · ${orderTimeLabel(task.deadlineAt, timezone)}",
+                            onClick = { onOpenDetail(task.order) },
+                        )
+                    }
+                    if (underReview.isNotEmpty()) {
+                        val task = underReview.first()
+                        VendorNotice(
+                            Icons.Outlined.WarningAmber,
+                            appText(Res.string.dashboard_today_review_orders).replace("{count}", underReview.size.toString()),
+                            detail = task.order.displayReference,
+                            onClick = { onOpenDetail(task.order) },
+                        )
+                    }
+                }
+            }
             if (!readOnly && orderRecoveryUnavailable && accessFailure == null) item(key = "queue-recovery-unavailable") {
                 OrderRecoveryUnavailable(onRetryOrderRecovery)
             }
@@ -404,7 +476,7 @@ internal fun OrdersContent(
             }
         }
     }
-    if (filtersOpen) {
+    if (filtersOpen && !returnsSelected) {
         OrderQueueFilterSheet(
             title = filterLabel,
             labels = tabLabels,
@@ -426,6 +498,7 @@ internal fun OrdersContent(
 
 @Composable
 private fun OrderStageTabs(
+    tabs: List<VendorOrdersTab>,
     labels: Map<VendorOrdersTab, String>,
     counts: Map<VendorOrdersTab, Int>,
     selected: VendorOrdersTab,
@@ -433,13 +506,22 @@ private fun OrderStageTabs(
 ) {
     val colors = MaterialTheme.colorScheme
     val state = rememberLazyListState()
-    LaunchedEffect(selected) {
-        val layout = state.layoutInfo
-        if (layout.visibleItemsInfo.none { item ->
-                item.index == selected.ordinal && item.offset >= layout.viewportStartOffset &&
-                    item.offset + item.size <= layout.viewportEndOffset
+    LaunchedEffect(selected, tabs) {
+        val index = tabs.indexOf(selected)
+        if (index < 0) return@LaunchedEffect
+        val layout = snapshotFlow { state.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+        val selectedItem = layout.visibleItemsInfo.firstOrNull { it.index == index }
+        if (selectedItem == null) {
+            state.animateScrollToItem(index)
+        } else {
+            val scrollOffset = when {
+                selectedItem.offset < layout.viewportStartOffset -> selectedItem.offset - layout.viewportStartOffset
+                selectedItem.offset + selectedItem.size > layout.viewportEndOffset ->
+                    selectedItem.offset + selectedItem.size - layout.viewportEndOffset
+                else -> 0
             }
-        ) state.animateScrollToItem(selected.ordinal)
+            if (scrollOffset != 0) state.animateScrollBy(scrollOffset.toFloat())
+        }
     }
     Surface(shape = CircleShape, color = colors.surfaceContainerLow,
         border = BorderStroke(1.dp, colors.outlineVariant)) {
@@ -450,7 +532,7 @@ private fun OrderStageTabs(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            items(VendorOrdersTab.entries, key = { it.name }) { tab ->
+            items(tabs, key = { it.name }) { tab ->
                 val active = tab == selected
                 Box(
                     Modifier.heightIn(min = 44.dp).selectable(active, role = Role.Tab, onClick = { onSelect(tab) }),
@@ -500,7 +582,7 @@ private fun OrderQueueFilterSheet(
                 Text(title, Modifier.padding(bottom = 8.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleLarge)
             }
-            items(VendorOrdersTab.entries, key = { it.name }) { tab ->
+            items(VendorOrdersTab.orderFilters, key = { it.name }) { tab ->
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .selectable(selected = tab == selected, role = Role.RadioButton, onClick = { onSelect(tab) })
@@ -1201,15 +1283,21 @@ internal enum class VendorOrdersTab {
     All,
     New,
     InProgress,
+    Returns,
     Ready,
     HandedOff,
-    Closed,
+    Closed;
+
+    companion object {
+        val orderFilters = entries.filterNot { it == Returns }
+    }
 }
 
 private fun VendorOrdersTab.label(): StringResource = when (this) {
     VendorOrdersTab.All -> Res.string.orders_stage_all
     VendorOrdersTab.New -> Res.string.orders_stage_incoming
     VendorOrdersTab.InProgress -> Res.string.orders_stage_in_progress
+    VendorOrdersTab.Returns -> Res.string.finance_returns
     VendorOrdersTab.Ready -> Res.string.orders_stage_ready
     VendorOrdersTab.HandedOff -> Res.string.orders_stage_handed_off
     VendorOrdersTab.Closed -> Res.string.orders_stage_closed

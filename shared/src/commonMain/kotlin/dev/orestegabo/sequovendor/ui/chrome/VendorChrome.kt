@@ -49,7 +49,11 @@ internal fun VendorTopAppBar(
 ) {
     val colors = MaterialTheme.colorScheme
     val isDetail = orderReference != null || sectionTitle != null
-    val title = sectionTitle ?: if (orderReference != null) appText(Res.string.order_detail_title) else section.title()
+    val title = sectionTitle ?: when {
+        orderReference != null -> appText(Res.string.order_detail_title)
+        section == VendorSection.Returns -> appText(Res.string.nav_orders)
+        else -> section.title()
+    }
     val subtitle = sectionSubtitle ?: if (sectionTitle != null) null else orderReference ?: section.subtitle()
 
     Surface(modifier = modifier.fillMaxWidth(), color = colors.background) {

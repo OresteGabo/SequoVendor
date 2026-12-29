@@ -49,7 +49,7 @@ class VendorOrdersQueueTest {
         val handedOff = pending.copy(status = MerchantSubOrderStatus.HANDED_TO_COURIER)
         val closed = handedOff.copy(orderStatus = "REFUNDED")
 
-        assertEquals(VendorOrdersTab.entries.drop(1), listOf(pending, inProgress, ready, handedOff, closed).map { it.queueStage() })
+        assertEquals(VendorOrdersTab.orderFilters.drop(1), listOf(pending, inProgress, ready, handedOff, closed).map { it.queueStage() })
         assertEquals(VendorOrdersTab.InProgress, pending.copy(status = MerchantSubOrderStatus.ACCEPTED).queueStage())
         for (parentState in listOf("DELIVERED", "CANCELLED", "RETURN_REQUESTED", "RETURNED", "REFUNDED")) {
             assertEquals(VendorOrdersTab.Closed, handedOff.copy(orderStatus = parentState).queueStage())

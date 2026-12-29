@@ -252,6 +252,7 @@ import dev.orestegabo.sequovendor.ui.orders.OrdersContent
 import dev.orestegabo.sequovendor.ui.orders.OrderCancellationPanelState
 import dev.orestegabo.sequovendor.ui.orders.OrderPackingState
 import dev.orestegabo.sequovendor.ui.orders.OrderResponseDrafts
+import dev.orestegabo.sequovendor.ui.orders.VendorOrdersTab
 import dev.orestegabo.sequovendor.ui.orders.mayHaveCancellation
 import dev.orestegabo.sequovendor.ui.store.StoreContent
 import kotlinx.coroutines.launch
@@ -1010,6 +1011,7 @@ internal fun SequoVendorShell(
     }
     LaunchedEffect(workspaceKey) { reopenOrdersFor = null }
     var approvedShopSetup by remember(workspaceKey) { mutableStateOf<VendorApplicationStatus?>(null) }
+    var ordersWorkspaceShowsBack by remember(workspaceKey) { mutableStateOf(false) }
     val currentSection = destinations.last()
     val dashboardVisible = currentSection == VendorSection.Dashboard
     fun isNegotiationsOpen() = destinations.last() == VendorSection.Negotiations
@@ -1017,8 +1019,21 @@ internal fun SequoVendorShell(
     var negotiationActionInProgressId by remember(workspaceKey) { mutableStateOf<String?>(null) }
     fun openSection(section: VendorSection) {
         if (isNegotiationsOpen() && negotiationActionInProgressId != null) return
-        val existingIndex = destinations.indexOf(section)
-        destinations = if (existingIndex >= 0) destinations.take(existingIndex + 1) else destinations + section
+        val openingOrdersWorkspace = section.isOrdersWorkspace()
+        if (openingOrdersWorkspace && destinations.last().isOrdersWorkspace()) {
+            destinations = destinations.dropLast(1) + section
+            return
+        }
+        if (openingOrdersWorkspace) ordersWorkspaceShowsBack = section == VendorSection.Returns
+        if (section == VendorSection.Returns) {
+            // A Returns shortcut should lead Back to the screen it was opened from.
+            destinations = destinations.filterNot { it.isOrdersWorkspace() } + section
+            return
+        }
+        val existingIndex = destinations.indexOfFirst { existing ->
+            existing == section || (openingOrdersWorkspace && existing.isOrdersWorkspace())
+        }
+        destinations = if (existingIndex >= 0) destinations.take(existingIndex) + section else destinations + section
     }
 
     fun unavailableStore() = StoreAvailabilityState(merchantId = activeSession.merchantId, open = false,
@@ -1046,6 +1061,7 @@ internal fun SequoVendorShell(
     var cachedOrderHistory by remember(workspaceKey) { mutableStateOf<VendorOfflineOrderFeed?>(null) }
     var historyCheckedAt by remember(workspaceKey) { mutableStateOf<String?>(null) }
     var financialRecordsRequested by remember(workspaceKey) { mutableStateOf(false) }
+    var orderQueueRequested by remember(workspaceKey) { mutableStateOf<VendorOrdersTab?>(null) }
     var merchantOrderHistory by remember(workspaceKey) { mutableStateOf(emptyList<MerchantSubOrder>()) }
     var orderHistoryLoading by remember(workspaceKey) { mutableStateOf(false) }
     var orderHistoryFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
@@ -2964,7 +2980,8 @@ internal fun SequoVendorShell(
     val orderReference = detailOrder?.displayReference.takeIf { currentSection == VendorSection.Orders }
     val catalogUsesOwnHeader = currentSection == VendorSection.Catalog
     val notificationsUnread = notifications.count { it.unread && !it.archived }
-    val showBack = orderReference != null || currentSection !in VendorPrimarySections
+    val showBack = orderReference != null || if (currentSection.isOrdersWorkspace()) ordersWorkspaceShowsBack
+        else currentSection !in VendorPrimarySections
     val viewingStore = currentSection == VendorSection.Store
     val viewingReturns = currentSection == VendorSection.Returns
     val viewingHelp = currentSection == VendorSection.SellerHelp
@@ -3013,9 +3030,18 @@ internal fun SequoVendorShell(
         return
     }
 
-    fun openOrdersInbox() {
+    fun openOrdersInbox(tab: VendorOrdersTab? = null) {
+        if (!sameMerchantSession()) return
         closeOrderDetail()
+        orderQueueRequested = tab
         openSection(VendorSection.Orders)
+    }
+
+    fun openReturnsInbox() {
+        if (!sameMerchantSession()) return
+        closeOrderDetail()
+        orderQueueRequested = null
+        openSection(VendorSection.Returns)
     }
 
     fun refreshDashboardWork() {
@@ -3054,7 +3080,11 @@ internal fun SequoVendorShell(
                 section = currentSection,
                 onOpenSection = { destination ->
                     afterDrawerCloses {
-                        if (destination == VendorSection.Orders) openOrdersInbox() else openSection(destination)
+                        when (destination) {
+                            VendorSection.Orders -> openOrdersInbox()
+                            VendorSection.Returns -> openReturnsInbox()
+                            else -> openSection(destination)
+                        }
                     }
                 },
                 onOpenNegotiations = { afterDrawerCloses { openNegotiations() } },
@@ -3120,10 +3150,10 @@ internal fun SequoVendorShell(
                 }
             },
             bottomBar = {
-                val selected = destinations.last { it in VendorPrimarySections }
+                val selected = destinations.last { it in VendorPrimarySections || it == VendorSection.Returns }
                 VendorBottomBar(
                     modifier = Modifier.background(MaterialTheme.colorScheme.surface).navigationBarsPadding(),
-                    selectedSection = selected,
+                    selectedSection = if (selected.isOrdersWorkspace()) VendorSection.Orders else selected,
                     onSectionSelected = ::openSection,
                 )
             },
@@ -3188,7 +3218,7 @@ internal fun SequoVendorShell(
                             ordersLoading = ordersLoading,
                             connectionState = dashboardConnectionState,
                             onOpenOrder = { openIncomingOrder(it, keepFocus = true, verifyBeforeActions = true) },
-                            onOrdersClick = ::openOrdersInbox,
+                            onOrdersClick = { openOrdersInbox(VendorOrdersTab.All) },
                             onRefreshWork = ::refreshDashboardWork,
                             returns = merchantReturns,
                             returnsLoading = returnsLoading,
@@ -3208,7 +3238,7 @@ internal fun SequoVendorShell(
                             activityLoading = activityLoading,
                             activityFailure = activityFailure,
                             onRefreshActivity = { activitySnapshot = null; activityRefresh++ },
-                            onOpenReturns = { openSection(VendorSection.Returns) },
+                            onOpenReturns = ::openReturnsInbox,
                             openFinancialRecords = financialRecordsRequested,
                             onFinancialRecordsOpened = { financialRecordsRequested = false },
                             modifier = Modifier.fillMaxSize(),
@@ -3232,7 +3262,28 @@ internal fun SequoVendorShell(
                                 }
                             } else null,
                         )
-                        VendorSection.Orders -> OrdersContent(
+                        VendorSection.Orders, VendorSection.Returns -> OrdersContent(
+                            merchantId = activeSession.merchantId,
+                            returnsCount = merchantReturns?.size?.takeIf { returnsFailure == null && !returnsLoading },
+                            onOpenWorkspaceTab = { tab ->
+                                if (tab == VendorOrdersTab.Returns && !viewingReturns) openReturnsInbox()
+                                else if (tab != VendorOrdersTab.Returns && viewingReturns) openOrdersInbox(tab)
+                            },
+                            returnsContent = if (viewingReturns) {
+                                { modifier ->
+                                    ReturnsInboxContent(
+                                        returns = merchantReturns,
+                                        checkedAt = returnsCheckedAt,
+                                        loading = returnsLoading,
+                                        failure = returnsFailure,
+                                        localMode = activeSession.localMode,
+                                        timezone = store.editableStoreSettings().timezone,
+                                        modifier = modifier,
+                                    )
+                                }
+                            } else null,
+                            requestedTab = orderQueueRequested,
+                            onRequestedTabConsumed = { orderQueueRequested = null },
                             orders = if (orderQueueOffline) cachedActiveOrders?.orders ?: lastConfirmedDashboardOrders.orEmpty()
                                 else dashboardOrders,
                             isLoading = ordersLoading,
@@ -3449,15 +3500,6 @@ internal fun SequoVendorShell(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
-                        VendorSection.Returns -> ReturnsInboxContent(
-                            returns = merchantReturns,
-                            checkedAt = returnsCheckedAt,
-                            loading = returnsLoading,
-                            failure = returnsFailure,
-                            localMode = activeSession.localMode,
-                            timezone = store.editableStoreSettings().timezone,
-                            modifier = Modifier.fillMaxSize(),
-                        )
                         VendorSection.Account -> AccountContent(
                             session = activeSession,
                             availability = displayedStore,
@@ -3615,6 +3657,9 @@ internal fun SequoVendorShell(
         }
     }
 }
+
+private fun VendorSection.isOrdersWorkspace(): Boolean =
+    this == VendorSection.Orders || this == VendorSection.Returns
 
 @Composable
 private fun VendorDemoNotice() {

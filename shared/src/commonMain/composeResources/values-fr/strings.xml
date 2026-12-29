@@ -1279,6 +1279,7 @@
     <string name="dashboard_orders_preview_pending">{count} à confirmer</string>
     <string name="dashboard_orders_preview_preparing">{count} à préparer</string>
     <string name="dashboard_orders_preview_ready">{count} à remettre</string>
+    <string name="returns_local_mode">Les retours s’affichent lorsque vous êtes connecté à votre boutique.</string>
     <string name="dashboard_today_heading">Chiffres du jour</string>
     <string name="dashboard_today_sales">Ventes</string>
     <string name="dashboard_today_sales_change">{change} vs hier</string>
