@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
                     continuation.resumeWith(Result.failure(failure))
                 }
             } ?: return StorefrontPhotoSelection.Cancelled
-            val jpeg = withContext(Dispatchers.IO) { readStorefrontPhoto(contentResolver, uri) }
+            val jpeg = withContext(Dispatchers.IO) { readStorefrontPhoto(applicationContext, uri) }
             jpeg?.let { StorefrontPhotoSelection.Selected(it) } ?: StorefrontPhotoSelection.Failed
         } catch (cancelled: CancellationException) {
             throw cancelled

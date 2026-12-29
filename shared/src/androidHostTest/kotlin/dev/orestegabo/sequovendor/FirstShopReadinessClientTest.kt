@@ -3,7 +3,9 @@ package dev.orestegabo.sequovendor
 import dev.orestegabo.sequovendor.core.catalog.FirstShopReadiness
 import dev.orestegabo.sequovendor.core.catalog.FirstShopReadinessClient
 import dev.orestegabo.sequovendor.ui.dashboard.FirstShopNextStep
+import dev.orestegabo.sequovendor.ui.dashboard.ShopOrderingStatus
 import dev.orestegabo.sequovendor.ui.dashboard.dashboardNextStep
+import dev.orestegabo.sequovendor.ui.dashboard.shopOrderingStatus
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -89,6 +91,36 @@ class FirstShopReadinessClientTest {
         assertEquals(FirstShopNextStep.StartProduct("draft-1"), acceptingOrders.dashboardNextStep("draft-1"))
         assertEquals(FirstShopNextStep.ReviewVisibility,
             acceptingOrders.copy(requirements = listOf("STOREFRONT_HIDDEN")).dashboardNextStep("draft-1"))
+    }
+
+    @Test
+    fun distinguishesShopVisibilityAndScheduledOrderingWithScopedCapabilities(): Unit = runBlocking {
+        val engine = MockEngine {
+            respond(
+                """{"merchantId":"shop-1","approvalStatus":"APPROVED","storefrontVisible":true,
+                    "storefrontProfileConfigured":true,"canEditStorefrontProfile":false,"canManageStore":true,"storeConfigured":true,
+                    "storeStatus":"OUTSIDE_HOURS","canAcceptOrders":true,"orderingStatus":"SCHEDULED_ONLY",
+                    "storefront":{"id":"shop-1","name":"Atelier","canAcceptOrders":true,"products":[
+                        {"id":"offer-1","name":"Sac","merchantId":"shop-1","canAcceptOrders":true}]},
+                    "products":[{"productId":"offer-1","name":"Sac","status":"ACTIVE","published":true,"orderable":true,
+                      "fulfillmentOptions":[{"mode":"EXPRESS","reason":"SHOP_CLOSED"},{"mode":"SCHEDULED"},
+                       {"mode":"SHOP_PICKUP","reason":"SHOP_PICKUP_NOT_SUPPORTED"},{"mode":"RELAY_POINT"}]}]}""",
+                HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        createSequoVendorHttpClient(origin, engine = engine).use { http ->
+            val readiness = FirstShopReadinessClient("shop-1", http, origin).get()
+            assertEquals(ShopOrderingStatus.ScheduledOnly, readiness.shopOrderingStatus())
+            assertEquals(ShopOrderingStatus.Accepting, readiness.copy(orderingStatus = "ACCEPTING_ORDERS").shopOrderingStatus())
+            assertEquals(ShopOrderingStatus.Hidden, readiness.copy(storefrontVisible = false).shopOrderingStatus())
+            assertEquals(ShopOrderingStatus.NotAccepting, readiness.copy(orderingStatus = "NOT_ACCEPTING").shopOrderingStatus())
+            assertEquals(FirstShopNextStep.PreviewStorefront, readiness.dashboardNextStep(null))
+            assertTrue(readiness.canManageStore == true)
+            assertFalse(readiness.canEditStorefrontProfile)
+            val options = readiness.products.single().fulfillmentOptions.associate { it.mode to it.reason }
+            assertEquals(mapOf("EXPRESS" to "SHOP_CLOSED", "SCHEDULED" to null,
+                "SHOP_PICKUP" to "SHOP_PICKUP_NOT_SUPPORTED", "RELAY_POINT" to null), options)
+        }
     }
 
     @Test

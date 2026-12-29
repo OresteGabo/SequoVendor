@@ -77,6 +77,18 @@ internal sealed interface FirstShopNextStep {
     data object PreviewStorefront : FirstShopNextStep
 }
 
+internal enum class ShopOrderingStatus { Hidden, NotAccepting, Accepting, ScheduledOnly }
+
+internal fun FirstShopReadiness.shopOrderingStatus(): ShopOrderingStatus = when {
+    !storefrontVisible -> ShopOrderingStatus.Hidden
+    orderingStatus == "SCHEDULED_ONLY" -> ShopOrderingStatus.ScheduledOnly
+    orderingStatus == "ACCEPTING_ORDERS" -> ShopOrderingStatus.Accepting
+    orderingStatus == "NOT_ACCEPTING" -> ShopOrderingStatus.NotAccepting
+    storeStatus == "OUTSIDE_HOURS" && storefront?.canAcceptOrders == true -> ShopOrderingStatus.ScheduledOnly
+    storefront?.canAcceptOrders == true || (canAcceptOrders && products.any { it.orderable }) -> ShopOrderingStatus.Accepting
+    else -> ShopOrderingStatus.NotAccepting
+}
+
 internal fun FirstShopReadiness.dashboardNextStep(localDraftId: String?): FirstShopNextStep {
     if (approvalStatus != "APPROVED") return FirstShopNextStep.AwaitApproval
     if ("STOREFRONT_HIDDEN" in requirements) return FirstShopNextStep.ReviewVisibility
@@ -239,7 +251,7 @@ internal fun PublicStorefrontPreview(
                             Text(appText(Res.string.first_shop_unpublished))
                         }
                         storefront != null && productId == null -> {
-                            item(key = "storefront") { PublicStoreHeader(storefront, readiness.storeStatus, loadImage) }
+                            item(key = "storefront") { PublicStoreHeader(storefront, readiness, loadImage) }
                             items(storefront.products, key = { "public-product-${it.id}" }) { product ->
                                 val revision = readiness.products.firstOrNull { it.productId == product.id }?.revision
                                 PublicProductRow(product, revision, loadImage) { productId = product.id }
@@ -261,7 +273,11 @@ internal fun PublicStorefrontPreview(
 }
 
 @Composable
-private fun PublicStoreHeader(storefront: FirstShopPublicStorefront, storeStatus: String?, loadImage: suspend (String) -> ByteArray?) {
+private fun PublicStoreHeader(
+    storefront: FirstShopPublicStorefront,
+    readiness: FirstShopReadiness,
+    loadImage: suspend (String) -> ByteArray?,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         storefront.coverUrl?.let { url ->
             PublicImage(url, Res.string.storefront_cover, Modifier.fillMaxWidth().height(132.dp), loadImage)
@@ -276,8 +292,14 @@ private fun PublicStoreHeader(storefront: FirstShopPublicStorefront, storeStatus
         storefront.description?.let { Text(it) }
         storefront.contactEmail?.let { KeyValueRow(appText(Res.string.storefront_email), it) }
         storefront.contactPhone?.let { KeyValueRow(appText(Res.string.storefront_phone), it) }
-        VendorStatusBadge(appText(shopStatus(storeStatus, storefront.canAcceptOrders == true)),
-            if (storefront.canAcceptOrders == true) VendorStatusTone.Active else VendorStatusTone.Attention)
+        val ordering = readiness.shopOrderingStatus()
+        val status = when (ordering) {
+            ShopOrderingStatus.Hidden -> Res.string.shop_orders_hidden
+            ShopOrderingStatus.ScheduledOnly -> Res.string.shop_orders_scheduled
+            else -> shopStatus(readiness.storeStatus, ordering == ShopOrderingStatus.Accepting)
+        }
+        VendorStatusBadge(appText(status),
+            if (ordering == ShopOrderingStatus.Accepting) VendorStatusTone.Active else VendorStatusTone.Attention)
         ReferenceRow(Res.string.first_shop_shop_reference, storefront.publicReference)
     }
 }

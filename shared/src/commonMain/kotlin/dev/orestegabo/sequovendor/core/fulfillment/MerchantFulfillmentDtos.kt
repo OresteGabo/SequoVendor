@@ -44,6 +44,7 @@ data class MerchantSubOrderDto(
     val fulfillmentMode: String? = null,
     val orderUnderReview: Boolean? = null,
     val testOrder: Boolean? = null,
+    val cancellationReviewPending: Boolean = false,
 )
 
 @Serializable
@@ -111,6 +112,7 @@ fun MerchantSubOrderDto.toDomain(): MerchantSubOrder =
         fulfillmentMode = fulfillmentMode,
         orderUnderReview = orderUnderReview,
         testOrder = testOrder,
+        cancellationReviewPending = cancellationReviewPending,
     )
 
 fun MerchantFulfillmentSlaDto.toDomain(): MerchantSlaInfo =

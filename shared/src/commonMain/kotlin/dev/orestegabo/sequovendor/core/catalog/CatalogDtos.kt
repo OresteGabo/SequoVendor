@@ -1,12 +1,17 @@
 package dev.orestegabo.sequovendor.core.catalog
 
 import dev.orestegabo.sequovendor.model.CatalogProduct
+import dev.orestegabo.sequovendor.model.CatalogCategory
 import dev.orestegabo.sequovendor.model.CatalogFoodOption
 import dev.orestegabo.sequovendor.model.CatalogFoodOptionGroup
 import dev.orestegabo.sequovendor.model.CatalogProductKind
 import dev.orestegabo.sequovendor.model.CatalogProductStatus
 import dev.orestegabo.sequovendor.model.CatalogProductSyncState
+import dev.orestegabo.sequovendor.model.CatalogVariantMatrix
 import kotlinx.serialization.Serializable
+
+@Serializable
+internal data class CatalogTaxonomyDto(val categories: List<CatalogCategory>)
 
 @Serializable
 data class CatalogProductDto(
@@ -41,6 +46,9 @@ data class CatalogProductDto(
     val packageVolumeMl: Int? = null,
     val productLibraryItemId: String? = null,
     val productLibraryItem: ProductLibraryItem? = null,
+    val thumbnailUrl: String? = null,
+    val packQuantity: Int? = null,
+    val variantMatrix: CatalogVariantMatrix? = null,
 )
 
 @Serializable
@@ -68,6 +76,8 @@ data class ManageCatalogProductRequest(
     val options: List<CatalogOptionGroupDto>? = null,
     val productLibraryItemId: String? = null,
     val outOfStock: Boolean? = null,
+    val packQuantity: Int? = null,
+    val taxonomyVersion: Int? = null,
 )
 
 @Serializable
@@ -92,6 +102,8 @@ data class PatchCatalogProductRequest(
     val clearFields: List<String> = emptyList(),
     val outOfStock: Boolean? = null,
     val packageVolumeMl: Int? = null,
+    val packQuantity: Int? = null,
+    val taxonomyVersion: Int? = null,
 )
 
 fun CatalogProductDto.toDomain(): CatalogProduct =
@@ -119,6 +131,7 @@ fun CatalogProductDto.toDomain(): CatalogProduct =
         foodOptionGroups = customizations.map { it.toDomain() },
         photoRequired = photoRequired,
         imageUrl = imageUrl,
+        thumbnailUrl = thumbnailUrl,
         productReference = productReference,
         productLibraryItemId = productLibraryItemId ?: productLibraryItem?.id,
         productLibraryItem = productLibraryItem,
@@ -130,6 +143,8 @@ fun CatalogProductDto.toDomain(): CatalogProduct =
         publicReference = publicReference,
         revision = revision,
         outOfStock = outOfStock,
+        packQuantity = packQuantity,
+        variantMatrix = variantMatrix,
     )
 
 private fun String.toCatalogProductStatus(): CatalogProductStatus =
@@ -170,6 +185,8 @@ fun CatalogProduct.toManageCatalogProductRequest(merchantId: String): ManageCata
         options = foodOptionGroups.takeIf { productLibraryItemId == null && it.isNotEmpty() }?.toOptionsRequest()?.groups,
         productLibraryItemId = productLibraryItemId,
         outOfStock = outOfStock.takeIf { productLibraryItemId != null },
+        packQuantity = packQuantity.takeUnless { productLibraryItemId != null },
+        taxonomyVersion = 1.takeIf { taxonomyReviewed && productLibraryItemId == null },
     )
 
 fun CatalogProduct.toPatchCatalogProductRequest(): PatchCatalogProductRequest =
@@ -189,11 +206,14 @@ fun CatalogProduct.toPatchCatalogProductRequest(): PatchCatalogProductRequest =
         bulky = bulky,
         expectedRevision = revision,
         packageVolumeMl = packageVolumeMl.takeUnless { packageVolumeCleared || productLibraryItemId != null },
+        packQuantity = packQuantity.takeUnless { packQuantityCleared || productLibraryItemId != null },
+        taxonomyVersion = 1.takeIf { taxonomyReviewed && productLibraryItemId == null },
         clearFields = if (revision == null) emptyList() else buildList {
             if (originalPriceCfa == null) add("originalPriceCfa")
             if (bargainFloorCleared) add("bargainFloorCfa")
             if (unitDeliveryWeightGrams == null) add("unitDeliveryWeightGrams")
             if (packageVolumeCleared && productLibraryItemId == null) add("packageVolumeMl")
+            if (packQuantityCleared && productLibraryItemId == null) add("packQuantity")
         },
     )
 
@@ -221,6 +241,9 @@ data class CatalogOptionDto(
     val sortOrder: Int = 0,
     val active: Boolean = true,
     val measureAmount: String? = null,
+    val catalogImageId: String? = null,
+    val imageUrl: String? = null,
+    val clearPhoto: Boolean = false,
 )
 
 @Serializable
@@ -237,7 +260,46 @@ data class CatalogOptionGroupDto(
 )
 
 @Serializable
-internal data class SaveCatalogOptionsRequest(val groups: List<CatalogOptionGroupDto>, val expectedRevision: Long? = null)
+internal data class SaveCatalogOptionsRequest(
+    val groups: List<CatalogOptionGroupDto>,
+    val expectedRevision: Long? = null,
+    val variantMatrix: CatalogVariantMatrixRequest? = null,
+)
+
+@Serializable
+internal data class CatalogVariantMatrixRequest(
+    val combinations: List<CatalogVariantCombinationRequest>,
+    val defaultColorOptionName: String? = null,
+    val enforceCombinations: Boolean,
+) {
+    fun matches(product: CatalogProduct): Boolean {
+        val matrix = product.variantMatrix
+        if (!enforceCombinations && defaultColorOptionName == null && combinations.isEmpty()) {
+            return matrix == null || (!matrix.enforceCombinations && matrix.defaultColorOptionId == null && matrix.combinations.isEmpty())
+        }
+        if (matrix == null || matrix.enforceCombinations != enforceCombinations) return false
+        val sizes = product.foodOptionGroups.filter { it.type == "SIZE" && it.active }
+            .flatMap { it.options }.associate { it.label to it.id }
+        val colors = product.foodOptionGroups.filter { it.type == "COLOR" && it.active }
+            .flatMap { it.options }.associate { it.label to it.id }
+        if (matrix.defaultColorOptionId != defaultColorOptionName?.let(colors::get)) return false
+        val pairs = matrix.combinations.associateBy { it.sizeOptionId to it.colorOptionId }
+        return combinations.size == pairs.size && combinations.all { combination ->
+            val size = sizes[combination.sizeOptionName] ?: return@all false
+            val color = colors[combination.colorOptionName] ?: return@all false
+            val saved = pairs[size to color] ?: return@all false
+            saved.available == combination.available && saved.priceDeltaCfa == combination.priceDeltaCfa
+        }
+    }
+}
+
+@Serializable
+internal data class CatalogVariantCombinationRequest(
+    val sizeOptionName: String,
+    val colorOptionName: String,
+    val available: Boolean,
+    val priceDeltaCfa: Int,
+)
 
 internal fun CatalogOptionGroupDto.toDomain() = CatalogFoodOptionGroup(
     id = id.orEmpty(),
@@ -246,11 +308,15 @@ internal fun CatalogOptionGroupDto.toDomain() = CatalogFoodOptionGroup(
     maxSelections = maxChoices,
     minSelections = minChoices,
     active = active,
-    options = options.map { CatalogFoodOption(it.id.orEmpty(), it.name, it.priceDeltaCfa, it.active, it.measureAmount) },
+    options = options.map { CatalogFoodOption(it.id.orEmpty(), it.name, it.priceDeltaCfa, it.active, it.measureAmount,
+        it.catalogImageId, it.imageUrl) },
     type = type ?: "PREPARATION", unit = unit,
 )
 
-internal fun List<CatalogFoodOptionGroup>.toOptionsRequest(expectedRevision: Long? = null) = SaveCatalogOptionsRequest(mapIndexed { index, group ->
+internal fun List<CatalogFoodOptionGroup>.toOptionsRequest(
+    expectedRevision: Long? = null,
+    variantMatrix: CatalogVariantMatrixRequest? = null,
+) = SaveCatalogOptionsRequest(mapIndexed { index, group ->
     CatalogOptionGroupDto(
         id = group.id.ifBlank { null },
         name = group.name,
@@ -260,10 +326,11 @@ internal fun List<CatalogFoodOptionGroup>.toOptionsRequest(expectedRevision: Lon
         active = group.active,
         type = group.type, unit = group.unit,
         options = group.options.mapIndexed { sort, option ->
-            CatalogOptionDto(option.id.ifBlank { null }, option.label, option.priceDeltaCfa, sort, option.available, option.measureAmount)
+            CatalogOptionDto(option.id.ifBlank { null }, option.label, option.priceDeltaCfa, sort, option.available,
+                option.measureAmount, option.catalogImageId, clearPhoto = option.clearPhoto)
         },
     )
-}, expectedRevision)
+}, expectedRevision, variantMatrix)
 
 @Serializable
 data class CatalogProductReference(val id: String, val name: String, val category: String,

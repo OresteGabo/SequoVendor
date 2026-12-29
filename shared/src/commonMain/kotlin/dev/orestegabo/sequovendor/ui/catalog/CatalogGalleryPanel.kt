@@ -76,7 +76,10 @@ internal data class CatalogGalleryActions(
     val save: suspend (CatalogProduct, Long, List<String>, String?) -> ApiResult<CatalogProductGallery>,
     val selectReference: suspend (CatalogProduct, Long, String) -> ApiResult<CatalogProductGallery>,
     val loadImage: suspend (CatalogProduct, String, String) -> ByteArray?,
+    val appendCameraPhoto: (suspend (CatalogProduct, PendingCameraPhoto, (dev.orestegabo.sequovendor.core.catalog.MediaUploadProgress) -> Unit) -> ApiResult<CatalogProductGallery>)? = null,
 )
+
+internal data class PendingCameraPhoto(val capture: CatalogCameraResult.Captured, val expectedRevision: Long?)
 
 internal enum class CatalogGalleryMode { Gallery, ApprovedReferences }
 

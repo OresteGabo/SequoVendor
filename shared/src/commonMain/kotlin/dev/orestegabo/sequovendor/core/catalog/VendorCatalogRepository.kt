@@ -332,9 +332,33 @@ class NetworkVendorCatalogRepository internal constructor(
         product: CatalogProduct,
         reviewedRevision: Long,
         groups: List<CatalogFoodOptionGroup>,
+        variantMatrix: CatalogVariantMatrixRequest? = null,
     ): ApiResult<CatalogSavedOptions> {
         if (!owns(merchantId, product)) return permissionDenied()
-        return safeApiCall { apiClient.saveOptions(merchantId, product.id, reviewedRevision, groups) }
+        return safeApiCall { apiClient.saveOptions(merchantId, product.id, reviewedRevision, groups, variantMatrix) }
+    }
+
+    internal suspend fun appendCameraPhoto(
+        merchantId: String,
+        product: CatalogProduct,
+        jpeg: ByteArray,
+        deviceId: String,
+        capturedAt: Instant,
+        expectedRevision: Long,
+        onProgress: (MediaUploadProgress) -> Unit,
+    ): ApiResult<CatalogProductGallery> {
+        if (!owns(merchantId, product)) return permissionDenied()
+        return catalogMediaApiCall {
+            apiClient.appendCameraPhoto(merchantId, product, jpeg, deviceId, capturedAt, expectedRevision, onProgress)
+            apiClient.gallery(merchantId, product.id)
+        }
+    }
+
+    internal suspend fun galleryCameraImage(
+        merchantId: String, product: CatalogProduct, imageId: String, thumbnail: Boolean,
+    ): ApiResult<ByteArray> {
+        if (!owns(merchantId, product)) return permissionDenied()
+        return catalogMediaApiCall { apiClient.galleryCameraImage(merchantId, product.id, imageId, thumbnail) }
     }
 
     internal suspend fun gallery(merchantId: String, product: CatalogProduct): ApiResult<CatalogProductGallery> {

@@ -191,6 +191,32 @@ private fun SaleRecord(order: MerchantSubOrder, timezone: String) {
 
 @Composable
 private fun PayoutActivity(summary: MerchantActivitySummary) {
+    val transfers = summary.payoutGroups.filter { it.transfer != null }
+    if (transfers.isNotEmpty()) {
+        ActivityRecord(appText(Res.string.finance_transfer_records)) {
+            FinanceAmount(appText(Res.string.finance_confirmed_transfers_total), summary.confirmedTransferCfa)
+        }
+        transfers.forEach { group ->
+            val transfer = requireNotNull(group.transfer)
+            val stage = group.stage
+            ActivityRecord(group.reference) {
+                VendorStatusBadge(appText(payoutStageLabel(group.sourceSales.first(), stage)), when (stage) {
+                    MerchantPayoutDisplayStage.CONFIRMED -> VendorStatusTone.Active
+                    MerchantPayoutDisplayStage.FAILED -> VendorStatusTone.Critical
+                    else -> VendorStatusTone.Neutral
+                })
+                FinanceAmount(appText(Res.string.finance_transfer_amount), transfer.amountCfa)
+                ActivityTime(Res.string.finance_transfer_initiated, transfer.initiatedAt, summary.timezone)
+                ActivityTime(Res.string.finance_transfer_confirmed, transfer.confirmedAt.takeIf {
+                    stage == MerchantPayoutDisplayStage.CONFIRMED
+                }, summary.timezone)
+                ActivityTime(Res.string.finance_transfer_failed, transfer.failedAt.takeIf {
+                    stage == MerchantPayoutDisplayStage.FAILED
+                }, summary.timezone)
+                KeyValueRow(appText(Res.string.finance_contributing_sales), group.sourceSales.size.toString())
+            }
+        }
+    }
     Text(appText(Res.string.finance_payouts_by_receipt), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
     if (summary.payouts.isEmpty()) Text(appText(Res.string.finance_empty_payouts))
     summary.payouts.forEach { payout ->
@@ -308,6 +334,7 @@ internal fun payoutStageLabel(
         "Approved" -> Res.string.finance_payout_approved
         else -> Res.string.finance_payout_pending
     }
+    MerchantPayoutDisplayStage.INITIATED -> Res.string.finance_transfer_pending
     MerchantPayoutDisplayStage.HELD_RETURN -> Res.string.finance_return_hold
     MerchantPayoutDisplayStage.HELD_DISPUTE -> Res.string.finance_dispute_hold
     MerchantPayoutDisplayStage.HELD_BOTH -> Res.string.returns_payout_both_holds

@@ -112,7 +112,7 @@ internal suspend fun MerchantFulfillmentRepository.readOrderResponse(
 }
 
 internal fun MerchantSubOrder.canRespondToMerchantOrder(): Boolean =
-    status == MerchantSubOrderStatus.MERCHANT_PENDING &&
+    status == MerchantSubOrderStatus.MERCHANT_PENDING && !cancellationReviewPending &&
         orderPaymentStatus?.equals("Validated", ignoreCase = true) != false &&
         (orderStatus == null || orderStatus in setOf("ACCEPTED_FOR_FULFILLMENT", "AcceptedForFulfillment")) &&
         deliveredAt == null && !hasExpiredMerchantResponse()

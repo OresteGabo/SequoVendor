@@ -1216,7 +1216,9 @@ private fun VendorOrdersTab.label(): StringResource = when (this) {
 }
 
 internal fun MerchantSubOrder.queueStage(): VendorOrdersTab {
-    if (hasClosedCustomerOrder()) return VendorOrdersTab.Closed
+    if (hasClosedCustomerOrder() || responseState == "EXPIRED" || !responseExpiredAt.isNullOrBlank()) {
+        return VendorOrdersTab.Closed
+    }
     return when (status) {
         MerchantSubOrderStatus.MERCHANT_PENDING -> VendorOrdersTab.New
         MerchantSubOrderStatus.ACCEPTED, MerchantSubOrderStatus.PREPARING -> VendorOrdersTab.InProgress
@@ -1254,6 +1256,7 @@ private fun MerchantSubOrder.fulfillmentLabel(): StringResource? =
     }
 
 internal fun MerchantSubOrder.currentVendorAction(): VendorOrderAction? {
+    if (cancellationReviewPending) return null
     if (status == MerchantSubOrderStatus.MERCHANT_PENDING) {
         return VendorOrderAction.Accept.takeIf { canRespondToMerchantOrder() }
     }
@@ -1328,7 +1331,7 @@ private val MerchantSubOrder.merchantResponseDisposition: String?
     get() = responseDisposition ?: responseExpiryDisposition
 
 private fun MerchantSubOrder.customerOrderUnderReview(): Boolean = !hasClosedCustomerOrder() &&
-    (orderUnderReview ?: (merchantResponseDisposition == "OPERATIONS_REVIEW_REQUIRED"))
+    (cancellationReviewPending || (orderUnderReview ?: (merchantResponseDisposition == "OPERATIONS_REVIEW_REQUIRED")))
 
 internal fun MerchantSubOrder.customerOrderStateResource(): StringResource? =
     if (customerOrderUnderReview()) Res.string.incoming_order_review

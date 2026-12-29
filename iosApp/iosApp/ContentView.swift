@@ -95,24 +95,20 @@ private final class StorefrontPhotoPresenter: NSObject, PHPickerViewControllerDe
     }
 
     private nonisolated static func normalizedJPEG(url: URL) -> Data? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let bytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              bytes > 0, bytes <= 64 * 1024 * 1024,
+              let source = CGImageSourceCreateWithURL(url as CFURL, options),
+              let dimensions = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
+              let width = dimensions[kCGImagePropertyPixelWidth] as? Int,
+              let height = dimensions[kCGImagePropertyPixelHeight] as? Int,
+              (1...12_000).contains(width), (1...12_000).contains(height), width * height <= 64_000_000,
               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: 2048,
               ] as CFDictionary) else { return nil }
-        let image = UIImage(cgImage: thumbnail)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        let renderer = UIGraphicsImageRenderer(size: image.size, format: format)
-        let jpeg = renderer.jpegData(withCompressionQuality: 0.87) { context in
-            let bounds = CGRect(origin: .zero, size: image.size)
-            UIColor.white.setFill()
-            context.fill(bounds)
-            image.draw(in: bounds)
-        }
-        return jpeg.count <= 8 * 1024 * 1024 ? jpeg : nil
+        return VendorPhotoCompressionIosKt.compressVendorPhotoImage(image: UIImage(cgImage: thumbnail))
     }
 
     private static let photoError = NSError(domain: "SequoVendor.StorefrontPhoto", code: 1)

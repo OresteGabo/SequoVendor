@@ -48,7 +48,8 @@ internal data class VendorPackingAttempt(
 
     internal fun stillAwaitingAction(order: MerchantSubOrder): Boolean {
         val expected = if (action == VendorOrderAction.StartPreparation) MerchantSubOrderStatus.ACCEPTED else MerchantSubOrderStatus.PREPARING
-        return order.status == expected && !order.hasExpiredMerchantResponse() && order.deliveredAt == null &&
+        return order.status == expected && !order.cancellationReviewPending &&
+            !order.hasExpiredMerchantResponse() && order.deliveredAt == null &&
             order.orderPaymentStatus?.equals("Validated", ignoreCase = true) != false &&
             (order.orderStatus == null || order.orderStatus in activeParentStatuses)
     }

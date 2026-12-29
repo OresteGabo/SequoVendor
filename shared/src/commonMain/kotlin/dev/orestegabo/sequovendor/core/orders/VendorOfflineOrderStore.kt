@@ -203,6 +203,7 @@ private fun MerchantSubOrder.asOfflineOrder(): MerchantSubOrder = MerchantSubOrd
     responseDisposition = responseDisposition,
     fulfillmentMode = fulfillmentMode,
     orderUnderReview = orderUnderReview,
+    cancellationReviewPending = cancellationReviewPending,
     testOrder = testOrder,
 )
 

@@ -123,6 +123,7 @@ internal fun PatchCatalogProductRequest.confirmedBy(product: CatalogProduct): Bo
         bargainFloorCfa.matchesServerNumber(product.bargainFloorCfa, "bargainFloorCfa" in clearFields) &&
         unitDeliveryWeightGrams.matchesServerNumber(product.unitDeliveryWeightGrams, "unitDeliveryWeightGrams" in clearFields) &&
         packageVolumeMl.matchesServerNumber(product.packageVolumeMl, "packageVolumeMl" in clearFields) &&
+        packQuantity.matchesServerNumber(product.packQuantity, "packQuantity" in clearFields) &&
         (bargainingEnabled == null || bargainingEnabled == product.bargainingEnabled) &&
         (bulky == null || bulky == product.bulky) && (outOfStock == null || outOfStock == product.outOfStock)
 

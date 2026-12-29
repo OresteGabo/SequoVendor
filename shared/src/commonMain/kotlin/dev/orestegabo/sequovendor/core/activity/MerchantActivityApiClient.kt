@@ -6,6 +6,7 @@ import dev.orestegabo.sequovendor.core.network.ApiResult
 import dev.orestegabo.sequovendor.core.network.ApiFailure
 import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.core.network.NetworkConfig
+import dev.orestegabo.sequovendor.core.network.bindMerchant
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
 import dev.orestegabo.sequovendor.core.network.toApiFailure
 import dev.orestegabo.sequovendor.model.MerchantSubOrder
@@ -13,6 +14,9 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.appendPathSegments
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 
@@ -37,6 +41,8 @@ class MerchantActivityApiClient(
             }.body<List<MerchantPayoutSnapshot>>()
             if (orders.any { it.merchantId != merchantId } || payouts.any { it.merchantId != merchantId }) {
                 ApiResult.Failure(ApiFailure(ApiFailureKind.PermissionDenied))
+            } else if (!payouts.haveConsistentTransfers()) {
+                ApiResult.Failure(ApiFailure(ApiFailureKind.Unexpected))
             } else ApiResult.Success(MerchantActivitySnapshot(orders, returns, payouts))
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -52,6 +58,24 @@ class MerchantActivityApiClient(
         if (returns.any { it.merchantId != null && it.merchantId != merchantId }) {
             ApiResult.Failure(ApiFailure(ApiFailureKind.PermissionDenied))
         } else ApiResult.Success(returns)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        ApiResult.Failure(error.toApiFailure())
+    }
+
+    suspend fun reportReturnIssue(
+        merchantId: String,
+        returnId: String,
+        note: String,
+        idempotencyKey: String,
+    ): ApiResult<MerchantReturnIssue> = try {
+        val report = httpClient.post(NetworkConfig.apiUrl("returns/merchant", baseUrl)) {
+            url { appendPathSegments(returnId, "issues", encodeSlash = true) }
+            bindMerchant(merchantId)
+            setBody(MerchantReturnIssueRequest(merchantId, note, idempotencyKey))
+        }.body<MerchantReturnIssue>()
+        ApiResult.Success(report)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Exception) {
@@ -87,6 +111,8 @@ data class MerchantReturnSnapshot(
     val updatedAt: String? = null,
     val inspectedAt: String? = null,
     val refundInstructedAt: String? = null,
+    val refundCompletedAt: String? = null,
+    val issueReport: MerchantReturnIssue? = null,
     val custodyState: String? = null,
     val sellerAction: String? = null,
     val eligibility: MerchantReturnEligibility? = null,
@@ -95,6 +121,12 @@ data class MerchantReturnSnapshot(
     val displayReference: String get() = publicReference?.takeIf(String::isNotBlank) ?: id
     val displayOrderReference: String get() = orderReference?.takeIf(String::isNotBlank) ?: orderId
 }
+
+@Serializable
+private data class MerchantReturnIssueRequest(val merchantId: String, val note: String, val idempotencyKey: String)
+
+@Serializable
+data class MerchantReturnIssue(val id: String, val createdAt: String)
 
 @Serializable
 data class MerchantReturnLine(
@@ -132,6 +164,12 @@ data class MerchantPayoutSnapshot(
     val sourceOrderItemReference: String? = null,
     val transferStatus: String? = null,
     val adjustments: List<MerchantPayoutAdjustment>? = null,
+    val grossSalesCfa: Long? = null,
+    val ledgerNetCfa: Long? = null,
+    val ledgerCommissionCfa: Long? = null,
+    val payoutTransfer: MerchantPayoutTransfer? = null,
+    val transferContributionCfa: Long? = null,
+    val payoutTransferAttempts: List<MerchantPayoutTransferAttempt> = emptyList(),
 ) {
     val displayReference: String get() = publicReference?.takeIf(String::isNotBlank) ?: id
     val displayOrderReference: String get() = orderReference?.takeIf(String::isNotBlank) ?: orderId
@@ -150,6 +188,19 @@ data class MerchantPayoutSnapshot(
 enum class MerchantSettlementStage { PENDING, ISSUED, SETTLED, FAILED, ADJUSTED, UNKNOWN }
 
 @Serializable
+data class MerchantPayoutTransfer(
+    val id: String,
+    val publicReference: String? = null,
+    val status: String,
+    val amountCfa: Long,
+    val initiatedAt: String? = null,
+    val confirmedAt: String? = null,
+    val failedAt: String? = null,
+) {
+    val displayReference: String get() = publicReference?.takeIf(String::isNotBlank) ?: id
+}
+
+@Serializable
 data class MerchantPayoutAdjustment(
     val id: String,
     val direction: String,
@@ -157,3 +208,20 @@ data class MerchantPayoutAdjustment(
     val createdAt: String,
     val publicReference: String? = null,
 )
+
+@Serializable
+data class MerchantPayoutTransferAttempt(val transfer: MerchantPayoutTransfer, val contributionCfa: Long)
+
+internal fun MerchantPayoutSnapshot.transferContributions(): List<MerchantPayoutSnapshot> {
+    if (payoutTransferAttempts.isEmpty()) return listOf(this).takeIf { payoutTransfer != null }.orEmpty()
+    return payoutTransferAttempts.map { attempt ->
+        copy(payoutTransfer = attempt.transfer, transferContributionCfa = attempt.contributionCfa)
+    }
+}
+
+private fun List<MerchantPayoutSnapshot>.haveConsistentTransfers(): Boolean {
+    val transfers = flatMap { row -> row.payoutTransferAttempts.map { it.transfer } + listOfNotNull(row.payoutTransfer) }
+    return transfers.none { it.id.isBlank() || it.amountCfa <= 0L } &&
+        transfers.groupBy { it.id }.values.all { it.distinct().size == 1 } &&
+        all { row -> row.payoutTransferAttempts.map { it.transfer.id }.distinct().size == row.payoutTransferAttempts.size }
+}
