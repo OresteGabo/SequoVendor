@@ -3,6 +3,7 @@ package dev.orestegabo.sequovendor.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import dev.orestegabo.sequovendor.model.MerchantSubOrderStatus
 import androidx.compose.material3.MaterialTheme
@@ -45,23 +48,26 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
 
 @Composable
 internal fun VendorCard(
     modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(16.dp),
+    shadowElevation: Dp = 1.dp,
     content: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val isLight = colors.background.luminance() > 0.5f
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         color = colors.surface,
         contentColor = colors.onSurface,
         border = BorderStroke(1.dp, if (isLight) colors.outlineVariant else colors.outlineVariant.copy(alpha = 0.3f)),
-        shadowElevation = if (isLight) 1.dp else 0.dp,
+        shadowElevation = if (isLight) shadowElevation else 0.dp,
         content = content,
     )
 }
@@ -214,6 +220,7 @@ internal fun VendorStatusBadge(
     tone: VendorStatusTone,
     modifier: Modifier = Modifier,
     showActiveDot: Boolean = false,
+    showIcon: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() <= 0.5f
@@ -242,11 +249,41 @@ internal fun VendorStatusBadge(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(13.dp))
+            if (showIcon && icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(13.dp))
             if (showActiveDot && tone == VendorStatusTone.Active) {
                 Box(Modifier.size(6.dp).background(colors.primary, CircleShape))
             }
             Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+internal fun VendorNotice(
+    icon: ImageVector,
+    title: String,
+    detail: String? = null,
+    attention: Boolean = true,
+    onClick: (() -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val color = if (attention) colors.error else colors.primary
+    val interaction = if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
+    Surface(
+        modifier = Modifier.fillMaxWidth().then(interaction),
+        shape = MaterialTheme.shapes.medium,
+        color = if (attention) colors.errorContainer.copy(alpha = .37f) else colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, if (attention) color.copy(alpha = .35f) else colors.outlineVariant),
+    ) {
+        Row(
+            Modifier.padding(11.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp), tint = color)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyMedium, color = color)
+                if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
         }
     }
 }

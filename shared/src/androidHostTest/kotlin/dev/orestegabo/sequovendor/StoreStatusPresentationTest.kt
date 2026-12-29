@@ -3,6 +3,7 @@ package dev.orestegabo.sequovendor
 import dev.orestegabo.sequovendor.feature.settings.AppLanguage
 import dev.orestegabo.sequovendor.model.StoreAvailabilityState
 import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
+import dev.orestegabo.sequovendor.ui.dashboard.isDashboardOnline
 import dev.orestegabo.sequovendor.ui.moderation.showModerationSuspension
 import dev.orestegabo.sequovendor.ui.store.storeStatusText
 import dev.orestegabo.sequovendor.ui.store.storeStatusTone
@@ -34,6 +35,19 @@ class StoreStatusPresentationTest {
         assertEquals("Setup needed", storeStatusText(legacy, AppLanguage.English))
         assertEquals("À configurer", storeStatusText(legacy, AppLanguage.French))
         assertEquals("Marchand inactif", storeStatusText(state("MERCHANT_INACTIVE", false), AppLanguage.French))
+    }
+
+    @Test fun dashboardBadgeRequiresConfirmedAvailability() {
+        val accepting = state("OPEN", open = true).copy(canAcceptOrders = true)
+        val legacy = accepting.copy(openStatus = "NOT_CONFIGURED", configured = false)
+
+        assertTrue(accepting.isDashboardOnline(statusCurrent = true))
+        assertTrue(legacy.isDashboardOnline(statusCurrent = true))
+        assertFalse(legacy.copy(canAcceptOrders = null).isDashboardOnline(statusCurrent = true))
+        assertFalse(accepting.isDashboardOnline(statusCurrent = false))
+        assertFalse(accepting.copy(canAcceptOrders = false).isDashboardOnline(statusCurrent = true))
+        assertFalse(accepting.copy(openStatus = "OUTSIDE_HOURS").isDashboardOnline(statusCurrent = true))
+        assertFalse(accepting.showModerationSuspension().isDashboardOnline(statusCurrent = true))
     }
 
     @Test fun everySupportedStateHasFriendlyTranslatedText() {

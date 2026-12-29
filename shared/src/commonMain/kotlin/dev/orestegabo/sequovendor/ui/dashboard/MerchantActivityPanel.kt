@@ -68,7 +68,6 @@ internal fun MerchantActivityPanel(
     localMode: Boolean,
     timezone: String,
     onRefresh: () -> Unit,
-    onOpenReturns: () -> Unit,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
 ) {
@@ -96,8 +95,7 @@ internal fun MerchantActivityPanel(
                     actual != null && !expanded -> PayoutOverview(actual)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onOpenReturns) { Text(appText(Res.string.finance_returns)) }
-                    if (!localMode) {
+                    if (expanded || !localMode) {
                         TextButton(onClick = { onExpandedChange(!expanded) }) {
                             Text(appText(if (expanded) Res.string.dashboard_finance_hide else Res.string.dashboard_finance_open))
                         }

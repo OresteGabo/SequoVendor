@@ -54,7 +54,6 @@ import dev.orestegabo.sequovendor.core.network.ApiFailure
 import dev.orestegabo.sequovendor.feature.settings.LocalAppLanguage
 import dev.orestegabo.sequovendor.feature.settings.appText
 import dev.orestegabo.sequovendor.feature.settings.catalogCategorySummary
-import dev.orestegabo.sequovendor.model.CatalogProduct
 import dev.orestegabo.sequovendor.model.formatCfa
 import dev.orestegabo.sequovendor.ui.catalog.PhotoPreviewState
 import dev.orestegabo.sequovendor.ui.catalog.rememberPhotoPreview
@@ -71,7 +70,7 @@ internal sealed interface FirstShopNextStep {
     data object AwaitApproval : FirstShopNextStep
     data object ReviewVisibility : FirstShopNextStep
     data class SetPublicProfile(val canEdit: Boolean) : FirstShopNextStep
-    data class ReviewHours(val status: String?, val acceptingOrders: Boolean) : FirstShopNextStep
+    data class ReviewHours(val status: String?) : FirstShopNextStep
     data class StartProduct(val draftId: String?) : FirstShopNextStep
     data class FinishProduct(val product: FirstShopReadinessProduct) : FirstShopNextStep
     data object PreviewStorefront : FirstShopNextStep
@@ -94,9 +93,7 @@ internal fun FirstShopReadiness.dashboardNextStep(localDraftId: String?): FirstS
     if ("STOREFRONT_HIDDEN" in requirements) return FirstShopNextStep.ReviewVisibility
     if (!storefrontProfileConfigured) return FirstShopNextStep.SetPublicProfile(canEditStorefrontProfile)
     val publishedProduct = products.firstOrNull { it.published }.takeIf { storefrontVisible && storefront != null }
-    if (!storeConfigured && (!canAcceptOrders || publishedProduct != null)) {
-        return FirstShopNextStep.ReviewHours(storeStatus, canAcceptOrders)
-    }
+    if (!storeConfigured && !canAcceptOrders) return FirstShopNextStep.ReviewHours(storeStatus)
     if (publishedProduct != null) {
         return if (!canAcceptOrders || products.any { it.published && it.orderable }) FirstShopNextStep.PreviewStorefront
         else FirstShopNextStep.FinishProduct(publishedProduct)
@@ -107,8 +104,7 @@ internal fun FirstShopReadiness.dashboardNextStep(localDraftId: String?): FirstS
 
 @Composable
 internal fun FirstShopChecklist(
-    readiness: FirstShopReadiness?,
-    localDraft: CatalogProduct?,
+    step: FirstShopNextStep?,
     loading: Boolean,
     failure: ApiFailure?,
     onRefresh: () -> Unit,
@@ -116,19 +112,7 @@ internal fun FirstShopChecklist(
     onStore: () -> Unit,
     onAddProduct: () -> Unit,
     onEditProduct: (String) -> Unit,
-    onPreview: () -> Unit,
 ) {
-    val step = readiness?.dashboardNextStep(localDraft?.id)
-    if (!loading && failure == null && step == FirstShopNextStep.PreviewStorefront) {
-        VendorCard {
-            SequoOutlineButton(onClick = onPreview, modifier = Modifier.fillMaxWidth().padding(SequoDesign.CardPadding)) {
-                Icon(Icons.Outlined.Visibility, contentDescription = null, modifier = Modifier.padding(end = 7.dp).size(18.dp))
-                Text(appText(Res.string.first_shop_preview))
-            }
-        }
-        return
-    }
-
     VendorCard {
         Column(
             Modifier.fillMaxWidth().padding(SequoDesign.CardPadding),
@@ -158,7 +142,7 @@ internal fun FirstShopChecklist(
                     )
                     is FirstShopNextStep.ReviewHours -> FirstShopStep(
                         Res.string.first_shop_availability,
-                        if (step.acceptingOrders) Res.string.first_shop_review_hours else shopStatus(step.status, false),
+                        shopStatus(step.status, false),
                         action = Res.string.first_shop_review_settings,
                         onAction = onStore,
                     )

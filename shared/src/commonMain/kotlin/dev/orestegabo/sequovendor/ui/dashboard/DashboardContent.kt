@@ -1,62 +1,71 @@
 package dev.orestegabo.sequovendor.ui.dashboard
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.Handshake
-import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequovendor.core.activity.MerchantActivitySnapshot
+import dev.orestegabo.sequovendor.core.activity.MerchantReturnSnapshot
 import dev.orestegabo.sequovendor.core.network.ApiFailure
+import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.feature.settings.readableVendorTime
 import dev.orestegabo.sequovendor.model.MerchantSubOrder
 import dev.orestegabo.sequovendor.model.MerchantSubOrderStatus
 import dev.orestegabo.sequovendor.model.StoreAvailabilityState
-import dev.orestegabo.sequovendor.ui.components.VendorCard
-import dev.orestegabo.sequovendor.ui.components.VendorInlineError
+import dev.orestegabo.sequovendor.model.VendorNegotiationThread
+import dev.orestegabo.sequovendor.model.formatCfa
+import dev.orestegabo.sequovendor.ui.account.displayProductName
+import dev.orestegabo.sequovendor.ui.account.pendingBuyerPrice
 import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
+import dev.orestegabo.sequovendor.ui.components.EmptyStateVisual
+import dev.orestegabo.sequovendor.ui.components.SequoEmptyState
+import dev.orestegabo.sequovendor.ui.components.VendorNotice
 import dev.orestegabo.sequovendor.ui.components.VendorStatusBadge
 import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
 import dev.orestegabo.sequovendor.ui.components.statusTone
-import dev.orestegabo.sequovendor.ui.orders.orderTimeLabel
-import dev.orestegabo.sequovendor.ui.store.StoreStatusSummary
 import org.jetbrains.compose.resources.StringResource
 import sequovendor.shared.generated.resources.*
+import kotlin.math.roundToLong
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 internal enum class DashboardConnectionState {
     Connected,
@@ -64,7 +73,9 @@ internal enum class DashboardConnectionState {
     ErrorFallback,
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private enum class DashboardSection { Today, Setup, Work, Recent, Alerts, Activity }
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun DashboardContent(
     merchantId: String,
@@ -73,7 +84,6 @@ internal fun DashboardContent(
     ordersFailure: ApiFailure?,
     ordersLoading: Boolean,
     connectionState: DashboardConnectionState,
-    onRefreshOrders: () -> Unit,
     onOpenOrder: (MerchantSubOrder) -> Unit,
     onOrdersClick: () -> Unit,
     store: StoreAvailabilityState,
@@ -83,7 +93,6 @@ internal fun DashboardContent(
     storePendingRetry: Boolean,
     timezone: String,
     onStoreClick: () -> Unit,
-    onStockClick: () -> Unit,
     onNegotiationsClick: () -> Unit,
     activity: MerchantActivitySnapshot?,
     activityLoading: Boolean,
@@ -92,212 +101,317 @@ internal fun DashboardContent(
     onOpenReturns: () -> Unit,
     openFinancialRecords: Boolean,
     onFinancialRecordsOpened: () -> Unit,
+    returns: List<MerchantReturnSnapshot>?,
+    returnsLoading: Boolean,
+    returnsFailure: ApiFailure?,
+    negotiations: List<VendorNegotiationThread>?,
+    negotiationsLoading: Boolean,
+    negotiationsFailure: ApiFailure?,
+    onRefreshWork: () -> Unit,
     modifier: Modifier = Modifier,
     firstShop: (@Composable () -> Unit)? = null,
 ) {
-    val priorities = dashboardOrderPriorities(orders, merchantId)
+    val now = remember(orders, activity, negotiations, ordersCheckedAt) { Clock.System.now() }
+    val ordersStale = ordersFailure != null || connectionState == DashboardConnectionState.ErrorFallback
+    val currentOrders = orders.takeUnless { ordersStale }
+    val priorities = remember(currentOrders, merchantId) { dashboardOrderPriorities(currentOrders, merchantId) }
+    val canShowOrderRecords = ordersFailure?.kind !in setOf(ApiFailureKind.PermissionDenied, ApiFailureKind.SessionExpired)
+    val insights = remember(merchantId, orders, activity, timezone, now, canShowOrderRecords) {
+        dashboardInsights(
+            merchantId, orders.takeIf { canShowOrderRecords }, activity.takeIf { canShowOrderRecords }, timezone, now,
+        )
+    }
+    val actionableReturns = remember(returns, returnsFailure, merchantId) {
+        dashboardActionableReturns(returns.takeIf { returnsFailure == null }, merchantId)
+    }
+    val offers = remember(negotiations, negotiationsFailure, merchantId, now) {
+        dashboardActionableNegotiations(negotiations.takeIf { negotiationsFailure == null }, merchantId, now)
+    }
+    val orderTasks = priorities?.let { it.incoming + it.preparation + it.handoff }
+    val underReview = orderTasks.orEmpty().count { it.underReview }
+    val overdue = orderTasks.orEmpty().count { !it.underReview && it.pastDeadlineAtSnapshot }
+    val incompleteWork = orderTasks == null || actionableReturns == null || offers == null
+    val taskCount = if (incompleteWork) null else orderTasks.orEmpty().size + actionableReturns.orEmpty().size + offers.orEmpty().size
+    val hasWork = !orderTasks.isNullOrEmpty() || !actionableReturns.isNullOrEmpty() || !offers.isNullOrEmpty()
+    val hasAlerts = storeLoading || storeFailure != null ||
+        storePendingRetry || !storeStatusCurrent && store.openStatus != "UNAVAILABLE" ||
+        negotiationsFailure != null
+
+    val workLoading = ordersLoading || returnsLoading || negotiationsLoading
+    val hasWorkOverview = hasWork || ordersStale || incompleteWork && (workLoading || !hasAlerts)
+    val setupFirst = firstShop != null && !store.configured
     val listState = rememberLazyListState()
     var activityExpanded by rememberSaveable { mutableStateOf(false) }
+    val sections = buildList {
+        add(DashboardSection.Today)
+        if (setupFirst) add(DashboardSection.Setup)
+        if (hasWorkOverview) add(DashboardSection.Work)
+        add(DashboardSection.Recent)
+        if (hasAlerts) add(DashboardSection.Alerts)
+        if (firstShop != null && !setupFirst) add(DashboardSection.Setup)
+        if (openFinancialRecords || activityExpanded) add(DashboardSection.Activity)
+    }
+    val activityIndex = sections.indexOf(DashboardSection.Activity)
     LaunchedEffect(openFinancialRecords) {
-        if (openFinancialRecords) {
+        if (openFinancialRecords && activityIndex >= 0) {
             activityExpanded = true
-            listState.scrollToItem(if (firstShop == null) 2 else 3)
+            listState.scrollToItem(activityIndex)
             onFinancialRecordsOpened()
         }
     }
-    LazyColumn(
-        modifier,
-        state = listState,
-        contentPadding = PaddingValues(horizontal = SequoDesign.ScreenGutter, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
-    ) {
-        item(key = "work") {
-            DashboardWork(
-                priorities, ordersCheckedAt, ordersFailure, ordersLoading,
-                connectionState == DashboardConnectionState.ErrorFallback, timezone,
-                onRefreshOrders, onOpenOrder, onOrdersClick,
-            )
-        }
-        firstShop?.let { checklist -> item(key = "first-shop") { checklist() } }
-        item(key = "shop") {
-            VendorCard {
-                Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (storeLoading) {
-                        VendorLoadingIndicator(appText(Res.string.store_sync_loading))
-                    } else {
-                        StoreStatusSummary(store, appText(Res.string.dashboard_store_status), isCurrent = storeStatusCurrent)
-                        if (storeFailure != null) VendorInlineError(appText(storeFailure.userMessage))
-                        if (storePendingRetry) Text(appText(Res.string.store_pending_confirmation))
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f))
-                    FlowRow(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        DashboardShortcut(Icons.Outlined.Schedule, appText(Res.string.dashboard_hours), onStoreClick, Modifier.weight(1f))
-                        DashboardShortcut(Icons.Outlined.Inventory2, appText(Res.string.catalog_stock), onStockClick, Modifier.weight(1f))
-                        DashboardShortcut(Icons.Outlined.Handshake, appText(Res.string.dashboard_negotiations), onNegotiationsClick, Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-        item(key = "activity") {
-            MerchantActivityPanel(
-                snapshot = activity,
-                loading = activityLoading,
-                failure = activityFailure,
-                localMode = connectionState == DashboardConnectionState.Demo,
-                timezone = timezone,
-                onRefresh = onRefreshActivity,
-                onOpenReturns = onOpenReturns,
-                expanded = activityExpanded,
-                onExpandedChange = { activityExpanded = it },
-            )
-        }
-    }
-}
 
-@Composable
-private fun DashboardShortcut(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        modifier = modifier.widthIn(min = 88.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = colors.surfaceContainerLow,
+    PullToRefreshBox(
+        isRefreshing = ordersLoading || returnsLoading || negotiationsLoading || activityLoading,
+        onRefresh = onRefreshWork,
+        modifier = modifier,
     ) {
-        Column(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp), tint = colors.primary)
-            Text(label, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
-@Composable
-private fun DashboardWork(
-    priorities: DashboardOrderPriorities?,
-    checkedAt: String?,
-    failure: ApiFailure?,
-    loading: Boolean,
-    stale: Boolean,
-    timezone: String,
-    onRefresh: () -> Unit,
-    onOpenOrder: (MerchantSubOrder) -> Unit,
-    onAllOrders: () -> Unit,
-) {
-    VendorCard {
-        Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(appText(Res.string.dashboard_work), Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = onAllOrders) {
-                    Text(appText(Res.string.nav_orders))
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.padding(start = 5.dp).size(18.dp))
-                }
-            }
-            when {
-                stale -> {
-                    VendorInlineError(appText(failure?.userMessage ?: Res.string.error_generic_detail))
-                    if (priorities != null && checkedAt != null) {
-                        Text(
-                            appText(Res.string.dashboard_work_stale).replace("{time}", orderTimeLabel(checkedAt, timezone)),
-                            style = MaterialTheme.typography.bodySmall,
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(horizontal = SequoDesign.ScreenGutter, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
+        ) {
+            items(sections, key = { it.name }) { section ->
+                when (section) {
+                    DashboardSection.Today -> {
+                        val sales = insights.salesTodayCfa
+                        val yesterday = insights.salesYesterdayCfa
+                        val comparison = if (sales != null && yesterday != null && yesterday > 0) {
+                            val change = ((sales - yesterday).toDouble() / yesterday * 100).roundToLong()
+                            val sign = if (change > 0) "+" else ""
+                            DashboardFigureNote(
+                                appText(Res.string.dashboard_today_sales_change).replace("{change}", "$sign$change%"),
+                                when {
+                                    change > 0 -> VendorStatusTone.Active
+                                    change < 0 -> VendorStatusTone.Attention
+                                    else -> VendorStatusTone.Neutral
+                                },
+                            )
+                        } else DashboardFigureNote(appText(
+                            if (sales != null) Res.string.dashboard_today_delivered
+                            else if (activityLoading) Res.string.dashboard_today_loading else Res.string.dashboard_today_unavailable,
+                        ))
+                        val incoming = priorities?.incoming?.size
+                        DashboardTodayFigures(
+                            sales = sales?.formatCfa() ?: "—",
+                            salesNote = comparison,
+                            orders = insights.ordersToday?.toString() ?: "—",
+                            ordersNote = when {
+                                incoming != null && incoming > 0 -> DashboardFigureNote(
+                                    appText(Res.string.dashboard_today_order_pending).replace("{count}", incoming.toString()),
+                                    VendorStatusTone.Active,
+                                )
+                                insights.ordersToday == null -> DashboardFigureNote(appText(
+                                    if (activityLoading) Res.string.dashboard_today_loading else Res.string.dashboard_today_unavailable,
+                                ))
+                                else -> null
+                            },
+                            returns = actionableReturns?.size,
+                            offers = offers?.size,
+                            loadingFollowUp = returnsLoading || negotiationsLoading,
                         )
                     }
-                    TextButton(onClick = onRefresh, enabled = !loading) { Text(appText(Res.string.orders_retry)) }
-                }
-                priorities == null && loading -> VendorLoadingIndicator(appText(Res.string.orders_loading))
-                priorities == null -> {
-                    VendorInlineError(appText(Res.string.error_generic_detail))
-                    TextButton(onClick = onRefresh) { Text(appText(Res.string.orders_retry)) }
-                }
-                priorities.incoming.isEmpty() && priorities.preparation.isEmpty() && priorities.handoff.isEmpty() -> {
-                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary)
-                            Text(appText(Res.string.dashboard_work_clear), style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DashboardSection.Setup -> firstShop?.invoke()
+                    DashboardSection.Work -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DashboardHeading(Res.string.dashboard_today_work, count = taskCount?.takeIf { it > 0 })
+                        if (!orderTasks.isNullOrEmpty()) {
+                            val pending = priorities.incoming.count { !it.underReview }
+                            val preparing = priorities.preparation.count { !it.underReview }
+                            val ready = priorities.handoff.count { !it.underReview }
+                            val overview = when {
+                                overdue > 0 -> dashboardCount(Res.string.dashboard_today_overdue, overdue)
+                                underReview > 0 -> dashboardCount(Res.string.dashboard_today_review_orders, underReview)
+                                else -> listOfNotNull(
+                                    dashboardCount(Res.string.dashboard_orders_preview_pending, pending).takeIf { pending > 0 },
+                                    dashboardCount(Res.string.dashboard_orders_preview_preparing, preparing).takeIf { preparing > 0 },
+                                    dashboardCount(Res.string.dashboard_orders_preview_ready, ready).takeIf { ready > 0 },
+                                ).joinToString(" · ")
+                            }
+                            DashboardTaskCard(
+                                icon = Icons.AutoMirrored.Outlined.Assignment,
+                                title = "${appText(Res.string.dashboard_work)} · ${orderTasks.size}",
+                                detail = overview,
+                                action = appText(Res.string.dashboard_view_orders),
+                                onClick = onOrdersClick,
+                                actionStyle = DashboardActionStyle.Primary,
+                            )
+                        } else if (ordersStale) {
+                            DashboardTaskCard(
+                                icon = Icons.AutoMirrored.Outlined.Assignment,
+                                title = appText(Res.string.nav_orders),
+                                detail = appText(Res.string.dashboard_today_unavailable),
+                                action = appText(Res.string.dashboard_view_orders),
+                                onClick = onOrdersClick,
+                                actionStyle = DashboardActionStyle.Outline,
+                            )
+                        }
+                        if (!actionableReturns.isNullOrEmpty()) {
+                            DashboardTaskCard(
+                                icon = Icons.AutoMirrored.Outlined.Undo,
+                                title = dashboardCount(Res.string.dashboard_today_return_work, actionableReturns.size),
+                                action = appText(Res.string.dashboard_today_review),
+                                onClick = onOpenReturns,
+                                actionStyle = DashboardActionStyle.Outline,
+                            )
+                        }
+                        if (!offers.isNullOrEmpty()) {
+                            val thread = offers.first()
+                            val product = thread.displayProductName()
+                            DashboardTaskCard(
+                                icon = Icons.Outlined.Handshake,
+                                title = dashboardCount(Res.string.dashboard_today_offer_work, offers.size),
+                                detail = thread.pendingBuyerPrice()?.let { amount -> "$product · ${amount.formatCfa()}" } ?: product,
+                                action = appText(Res.string.dashboard_today_view_offers),
+                                onClick = onNegotiationsClick,
+                                actionStyle = DashboardActionStyle.Tonal,
+                            )
+                        }
+                        if (!hasWork && !ordersStale) {
+                            if (workLoading) VendorLoadingIndicator(appText(Res.string.dashboard_today_loading))
+                            else VendorNotice(
+                                Icons.Outlined.Schedule, appText(Res.string.dashboard_today_tasks_unavailable), attention = false,
+                            )
                         }
                     }
+                    DashboardSection.Recent -> DashboardRecentOrders(
+                        orders = insights.recentOrders.take(2), timezone = timezone, now = now,
+                        loading = ordersLoading || activityLoading,
+                        known = insights.ordersToday != null,
+                        onOrdersClick = onOrdersClick, onOpenOrder = onOpenOrder,
+                    )
+                    DashboardSection.Alerts -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DashboardHeading(Res.string.dashboard_today_alerts)
+                        if (negotiationsFailure != null) {
+                            VendorNotice(Icons.Outlined.WarningAmber, appText(Res.string.dashboard_offers_unavailable))
+                            TextButton(onClick = onRefreshWork, enabled = !negotiationsLoading) {
+                                Text(appText(Res.string.orders_retry))
+                            }
+                        }
+                        if (storeLoading) VendorLoadingIndicator(appText(Res.string.store_sync_loading))
+                        val shopNotice = when {
+                            storePendingRetry -> Res.string.store_pending_confirmation
+                            storeFailure != null -> storeFailure.userMessage
+                            !storeStatusCurrent && store.openStatus != "UNAVAILABLE" -> Res.string.store_last_confirmed
+                            else -> null
+                        }
+                        if (shopNotice != null) {
+                            VendorNotice(Icons.Outlined.WarningAmber, appText(shopNotice), onClick = onStoreClick)
+                        }
+                    }
+                    DashboardSection.Activity -> MerchantActivityPanel(
+                        snapshot = activity,
+                        loading = activityLoading,
+                        failure = activityFailure,
+                        localMode = connectionState == DashboardConnectionState.Demo,
+                        timezone = timezone,
+                        onRefresh = onRefreshActivity,
+                        expanded = activityExpanded,
+                        onExpandedChange = { activityExpanded = it },
+                    )
                 }
             }
-            if (priorities != null) {
-                DashboardTaskGroup(Res.string.dashboard_incoming, priorities.incoming, Res.string.dashboard_response_due, timezone, stale, onOpenOrder)
-                if (priorities.incoming.isNotEmpty() && priorities.preparation.isNotEmpty()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                DashboardTaskGroup(Res.string.dashboard_preparation, priorities.preparation, Res.string.dashboard_packing_due, timezone, stale, onOpenOrder)
-                if (priorities.handoff.isNotEmpty() && (priorities.incoming.isNotEmpty() || priorities.preparation.isNotEmpty())) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                DashboardTaskGroup(
-                    Res.string.dashboard_handoff, priorities.handoff, null, timezone, stale, onOpenOrder, showPackages = true,
+        }
+    }
+}
+
+@Composable
+private fun DashboardRecentOrders(
+    orders: List<MerchantSubOrder>,
+    timezone: String,
+    now: Instant,
+    loading: Boolean,
+    known: Boolean,
+    onOrdersClick: () -> Unit,
+    onOpenOrder: (MerchantSubOrder) -> Unit,
+) {
+    val confirmedEmpty = orders.isEmpty() && known && !loading
+    val viewAll: (@Composable () -> Unit)? = if (confirmedEmpty || loading && orders.isEmpty()) null else {
+        {
+            TextButton(onClick = onOrdersClick) {
+                Text(appText(Res.string.dashboard_view_orders))
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null,
+                    modifier = Modifier.padding(start = 4.dp).size(18.dp),
                 )
             }
         }
     }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        DashboardHeading(Res.string.dashboard_recent_orders, action = viewAll)
+        when {
+            confirmedEmpty -> DashboardCard {
+                SequoEmptyState(
+                    visual = EmptyStateVisual.Orders,
+                    title = appText(Res.string.dashboard_today_recent_empty),
+                    detail = appText(Res.string.dashboard_today_recent_empty_detail),
+                    actionLabel = appText(Res.string.dashboard_open_orders),
+                    onAction = onOrdersClick,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    compact = true,
+                )
+            }
+            orders.isEmpty() && loading -> VendorLoadingIndicator(appText(Res.string.orders_loading))
+            orders.isEmpty() -> VendorNotice(
+                Icons.Outlined.WarningAmber, appText(Res.string.dashboard_today_recent_unknown), attention = false,
+            )
+        }
+        orders.forEachIndexed { index, order ->
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            DashboardRecentOrder(order, timezone, now) { onOpenOrder(order) }
+        }
+    }
 }
 
 @Composable
-private fun DashboardTaskGroup(
-    title: StringResource,
-    tasks: List<DashboardOrderTask>,
-    deadlineLabel: StringResource?,
-    timezone: String,
-    stale: Boolean,
-    onOpenOrder: (MerchantSubOrder) -> Unit,
-    showPackages: Boolean = false,
-) {
-    if (tasks.isEmpty()) return
-    val label = appText(title)
-    Text(
-        if (stale) label else "$label · ${tasks.size}",
-        Modifier.semantics { heading() },
-        style = MaterialTheme.typography.titleSmall,
-    )
-    tasks.take(2).forEach { task ->
-        val order = task.order
-        Surface(
-            onClick = { onOpenOrder(order) },
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(order.displayReference, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    VendorStatusBadge(
-                        if (task.underReview) appText(Res.string.incoming_order_review) else order.status.label(),
-                        if (task.underReview) VendorStatusTone.Attention else order.status.statusTone(),
-                    )
-                    if (deadlineLabel != null && task.deadlineAt != null) {
-                        Text(
-                            "${appText(deadlineLabel)} · ${orderTimeLabel(task.deadlineAt, timezone)}",
-                            color = if (!stale && task.pastDeadlineAtSnapshot) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (!stale && task.pastDeadlineAtSnapshot) {
-                            Text(appText(Res.string.order_sla_overdue), style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                    if (showPackages && order.packageCount > 0) {
-                        Text("${appText(Res.string.order_packages)} · ${order.packageCount}", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+private fun DashboardRecentOrder(order: MerchantSubOrder, timezone: String, now: Instant, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val timestamp = order.createdAt ?: order.orderCreatedAt
+    val products = order.lines.map { it.productName }.filter(String::isNotBlank).distinct()
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 60.dp).padding(vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(order.displayReference, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            if (products.isNotEmpty()) {
+                Text(
+                    products.first() + if (products.size > 1) " · +${products.size - 1}" else "",
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                )
+            }
+            if (timestamp != null) {
+                Text(
+                    recentOrderTime(timestamp, timezone, now), style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
             }
         }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(order.itemSubtotalCfa.formatCfa(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            val (status, tone) = when {
+                order.cancellationReviewPending || order.orderUnderReview == true ->
+                    appText(Res.string.incoming_order_review) to VendorStatusTone.Attention
+                order.orderStatus.equals("DELIVERED", ignoreCase = true) ->
+                    appText(Res.string.dashboard_today_delivered_order) to VendorStatusTone.Active
+                order.orderStatus.equals("CANCELLED", ignoreCase = true) ->
+                    MerchantSubOrderStatus.CANCELLED.label() to VendorStatusTone.Cancelled
+                else -> order.status.label() to order.status.statusTone()
+            }
+            VendorStatusBadge(status, tone, showIcon = false)
+        }
+    }
+}
+
+@Composable
+private fun recentOrderTime(timestamp: String, timezone: String, now: Instant): String {
+    val then = runCatching { Instant.parse(timestamp) }.getOrNull()
+    val elapsed = then?.takeIf { it <= now }?.let { now - it }
+    return when {
+        elapsed == null -> readableVendorTime(timestamp, timezone, now)
+        elapsed.inWholeMinutes == 0L -> appText(Res.string.catalog_age_just_now)
+        elapsed.inWholeHours == 0L -> appText(Res.string.catalog_age_minutes).replace("{value}", elapsed.inWholeMinutes.toString())
+        elapsed.inWholeDays == 0L -> appText(Res.string.catalog_age_hours).replace("{value}", elapsed.inWholeHours.toString())
+        else -> readableVendorTime(timestamp, timezone, now)
     }
 }
 

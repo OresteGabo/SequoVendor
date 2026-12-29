@@ -73,6 +73,10 @@ class FirstShopReadinessClientTest {
             assertEquals(FirstShopNextStep.FinishProduct(soldOut), acceptingOrders.dashboardNextStep(null))
             val inStock = soldOut.copy(orderable = true, requirements = emptyList())
             assertEquals(FirstShopNextStep.PreviewStorefront, acceptingOrders.copy(products = listOf(inStock)).dashboardNextStep(null))
+            val unconfiguredHours = acceptingOrders.copy(
+                storeConfigured = false, storeStatus = "NOT_CONFIGURED", products = listOf(inStock),
+            )
+            assertEquals(FirstShopNextStep.PreviewStorefront, unconfiguredHours.dashboardNextStep(null))
         }
     }
 
@@ -86,7 +90,7 @@ class FirstShopReadinessClientTest {
         assertEquals(FirstShopNextStep.AwaitApproval, shop.copy(approvalStatus = "NOT_APPROVED").dashboardNextStep(null))
         assertEquals(FirstShopNextStep.SetPublicProfile(true), shop.dashboardNextStep(null))
         assertEquals(FirstShopNextStep.SetPublicProfile(false), shop.copy(canEditStorefrontProfile = false).dashboardNextStep(null))
-        assertEquals(FirstShopNextStep.ReviewHours("NOT_CONFIGURED", false), profileSaved.dashboardNextStep(null))
+        assertEquals(FirstShopNextStep.ReviewHours("NOT_CONFIGURED"), profileSaved.dashboardNextStep(null))
         assertEquals(FirstShopNextStep.StartProduct(null), acceptingOrders.dashboardNextStep(null))
         assertEquals(FirstShopNextStep.StartProduct("draft-1"), acceptingOrders.dashboardNextStep("draft-1"))
         assertEquals(FirstShopNextStep.ReviewVisibility,

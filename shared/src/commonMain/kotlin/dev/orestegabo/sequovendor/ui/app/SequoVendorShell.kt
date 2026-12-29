@@ -239,7 +239,10 @@ import dev.orestegabo.sequovendor.ui.chrome.VendorPrimarySections
 import dev.orestegabo.sequovendor.ui.chrome.VendorTopAppBar
 import dev.orestegabo.sequovendor.ui.dashboard.DashboardConnectionState
 import dev.orestegabo.sequovendor.ui.dashboard.DashboardContent
+import dev.orestegabo.sequovendor.ui.dashboard.DashboardShopHeader
 import dev.orestegabo.sequovendor.ui.dashboard.FirstShopChecklist
+import dev.orestegabo.sequovendor.ui.dashboard.FirstShopNextStep
+import dev.orestegabo.sequovendor.ui.dashboard.dashboardNextStep
 import dev.orestegabo.sequovendor.ui.dashboard.PublicStorefrontPreview
 import dev.orestegabo.sequovendor.ui.notifications.NotificationSettingsContent
 import dev.orestegabo.sequovendor.ui.notifications.NotificationsContent
@@ -254,6 +257,7 @@ import dev.orestegabo.sequovendor.ui.store.StoreContent
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import sequovendor.shared.generated.resources.Res
+import sequovendor.shared.generated.resources.nav_dashboard
 import sequovendor.shared.generated.resources.account_negotiation_thread
 import sequovendor.shared.generated.resources.store_sync_loading
 import sequovendor.shared.generated.resources.store_sync_conflict
@@ -1007,6 +1011,7 @@ internal fun SequoVendorShell(
     LaunchedEffect(workspaceKey) { reopenOrdersFor = null }
     var approvedShopSetup by remember(workspaceKey) { mutableStateOf<VendorApplicationStatus?>(null) }
     val currentSection = destinations.last()
+    val dashboardVisible = currentSection == VendorSection.Dashboard
     fun isNegotiationsOpen() = destinations.last() == VendorSection.Negotiations
     val negotiationsOpen = currentSection == VendorSection.Negotiations
     var negotiationActionInProgressId by remember(workspaceKey) { mutableStateOf<String?>(null) }
@@ -1110,6 +1115,10 @@ internal fun SequoVendorShell(
     val negotiationDrafts = remember(workspaceKey) { NegotiationDrafts() }
     val negotiationActionFailures = remember(workspaceKey) { mutableStateMapOf<String, ApiFailure>() }
     var negotiationReplyPending by remember(workspaceKey) { mutableStateOf(false) }
+    var dashboardNegotiations by remember(workspaceKey) { mutableStateOf<List<VendorNegotiationThread>?>(null) }
+    var dashboardNegotiationsLoading by remember(workspaceKey) { mutableStateOf(false) }
+    var dashboardNegotiationsFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    var dashboardNegotiationsRefresh by remember(workspaceKey) { mutableStateOf(0) }
     var activitySnapshot by remember(workspaceKey) { mutableStateOf<MerchantActivitySnapshot?>(null) }
     var activityLoading by remember(workspaceKey) { mutableStateOf(false) }
     var activityFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
@@ -2562,10 +2571,9 @@ internal fun SequoVendorShell(
         }
     }
 
-    val activityVisible = currentSection == VendorSection.Dashboard
-    LaunchedEffect(activityClient, activityVisible, workspaceResumed, activityRefresh) {
+    LaunchedEffect(activityClient, dashboardVisible, workspaceResumed, activityRefresh) {
         val client = activityClient ?: return@LaunchedEffect
-        if (!activityVisible || !workspaceResumed || !sameMerchantSession()) return@LaunchedEffect
+        if (!dashboardVisible || !workspaceResumed || !sameMerchantSession()) return@LaunchedEffect
         val request = activityRefresh
         fun current() = sameMerchantSession() && workspaceResumed &&
             destinations.last() == VendorSection.Dashboard && activityRefresh == request
@@ -2586,10 +2594,12 @@ internal fun SequoVendorShell(
 
     LaunchedEffect(activityClient, currentSection, workspaceResumed, returnsRefresh) {
         val client = activityClient ?: return@LaunchedEffect
-        if (currentSection != VendorSection.Returns || !workspaceResumed || !sameMerchantSession()) return@LaunchedEffect
+        if ((!dashboardVisible && currentSection != VendorSection.Returns) ||
+            !workspaceResumed || !sameMerchantSession()
+        ) return@LaunchedEffect
         val request = returnsRefresh
         fun current() = sameMerchantSession() && workspaceResumed &&
-            destinations.last() == VendorSection.Returns && returnsRefresh == request
+            destinations.last() == currentSection && returnsRefresh == request
         returnsLoading = true
         returnsFailure = null
         try {
@@ -2609,7 +2619,7 @@ internal fun SequoVendorShell(
                 }
             }
         } finally {
-            if (sameMerchantSession() && returnsRefresh == request) returnsLoading = false
+            if (current()) returnsLoading = false
         }
     }
 
@@ -2884,6 +2894,32 @@ internal fun SequoVendorShell(
         if (negotiationsOpen && workspaceResumed) refreshNegotiations()
         else negotiationDetailCurrent = false
     }
+    LaunchedEffect(negotiationRepository, dashboardVisible, workspaceResumed, dashboardNegotiationsRefresh) {
+        if (!dashboardVisible || !workspaceResumed || !sameMerchantSession()) return@LaunchedEffect
+        val request = dashboardNegotiationsRefresh
+        fun current() = sameMerchantSession() && workspaceResumed &&
+            destinations.last() == VendorSection.Dashboard && dashboardNegotiationsRefresh == request
+        dashboardNegotiationsLoading = true
+        dashboardNegotiationsFailure = null
+        try {
+            val result = negotiationRequests.withLock {
+                if (!current()) return@LaunchedEffect
+                negotiationRepository.listThreads(activeSession.merchantId)
+            }
+            if (!current()) return@LaunchedEffect
+            when (result) {
+                is ApiResult.Success -> dashboardNegotiations = result.value
+                is ApiResult.Failure -> {
+                    dashboardNegotiationsFailure = result.error
+                    if (result.error.kind == ApiFailureKind.PermissionDenied || result.error.kind == ApiFailureKind.SessionExpired) {
+                        dashboardNegotiations = null
+                    }
+                }
+            }
+        } finally {
+            if (current()) dashboardNegotiationsLoading = false
+        }
+    }
     LaunchedEffect(negotiationEvents, workspaceResumed, activeSession.accessToken) {
         val events = negotiationEvents ?: return@LaunchedEffect
         val token = activeSession.accessToken?.takeIf(String::isNotBlank) ?: return@LaunchedEffect
@@ -2891,6 +2927,7 @@ internal fun SequoVendorShell(
         events.listen(workspaceKey, token) { signal ->
             if (!sameMerchantSession() || !workspaceResumed) return@listen
             if (isNegotiationsOpen()) refreshNegotiations(includeInbox = true)
+            else if (destinations.last() == VendorSection.Dashboard) dashboardNegotiationsRefresh++
             refreshNotifications(showLoading = false, expectedMessageId = (signal as? VendorNegotiationSignal.Updated)?.messageId)
         }
     }
@@ -2932,10 +2969,21 @@ internal fun SequoVendorShell(
     val viewingReturns = currentSection == VendorSection.Returns
     val viewingHelp = currentSection == VendorSection.SellerHelp
     val showStoreStatus = viewingStore && ((storeBusy && storeShowLoading) || storeFailure != null || storePendingRetry || storeMayDiscardPending)
+    val shopName = activeShop?.name?.takeIf(String::isNotBlank)
+        ?: approvedShopSetup?.takeIf { it.approvedMerchantId == activeSession.merchantId }
+            ?.businessName?.takeIf(String::isNotBlank)
+        ?: displayedReadiness?.storefront?.name?.takeIf(String::isNotBlank)
+    val dashboardShopName = shopName ?: activeSession.displayName.takeIf { activeSession.localMode && it.isNotBlank() }
+        ?: appText(Res.string.nav_dashboard)
+    val firstShopDraftId = catalogSnapshot.products.firstOrNull {
+        it.syncState == CatalogProductSyncState.LOCAL_DRAFT &&
+            it.draftTargetId == null && it.merchantId == activeSession.merchantId
+    }?.id
+    val firstShopStep = displayedReadiness?.dashboardNextStep(firstShopDraftId)
+    val showDashboardSetup = firstShopClient != null && !shopSuspended && (
+        firstShopFailure != null || firstShopStep != null && firstShopStep != FirstShopNextStep.PreviewStorefront
+    )
     val storeSubtitle = if (viewingStore) {
-        val shopName = activeShop?.name?.takeIf(String::isNotBlank)
-            ?: approvedShopSetup?.businessName?.takeIf(String::isNotBlank)
-            ?: firstShopReadiness?.storefront?.name?.takeIf(String::isNotBlank)
         val timezone = store.takeUnless { it.openStatus == "UNAVAILABLE" }?.editableStoreSettings()?.timezone
         listOfNotNull(shopName, timezone).joinToString(" · ").takeIf(String::isNotBlank)
     } else null
@@ -2968,6 +3016,17 @@ internal fun SequoVendorShell(
     fun openOrdersInbox() {
         closeOrderDetail()
         openSection(VendorSection.Orders)
+    }
+
+    fun refreshDashboardWork() {
+        if (!sameMerchantSession() || !workspaceResumed || destinations.last() != VendorSection.Dashboard) return
+        activityRefresh++
+        returnsRefresh++
+        dashboardNegotiationsRefresh++
+        scope.launch { refreshMerchantOrders() }
+        if (!storePendingRetry && storeFailure?.kind !in setOf(ApiFailureKind.PermissionDenied, ApiFailureKind.SessionExpired)) {
+            refreshStore()
+        }
     }
 
     fun openFinancialRecords() {
@@ -3009,7 +3068,17 @@ internal fun SequoVendorShell(
             containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onBackground,
             topBar = {
-                if (!catalogUsesOwnHeader) Column {
+                if (dashboardVisible) {
+                    DashboardShopHeader(
+                        shopName = dashboardShopName,
+                        store = displayedStore,
+                        statusCurrent = displayedStoreCurrent && !storeBusy,
+                        unreadCount = notificationsUnread,
+                        onMenuClick = { scope.launch { drawerState.open() } },
+                        onNotificationsClick = { openSection(VendorSection.Notifications) },
+                        modifier = Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding(),
+                    )
+                } else if (!catalogUsesOwnHeader) Column {
                     VendorTopAppBar(
                         section = currentSection,
                         modifier = Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding(),
@@ -3066,7 +3135,7 @@ internal fun SequoVendorShell(
                     .padding(paddingValues)
                     .consumeWindowInsets(paddingValues)
                     .padding(top = when {
-                        catalogUsesOwnHeader -> 0.dp
+                        dashboardVisible || catalogUsesOwnHeader -> 0.dp
                         viewingStore -> 12.dp
                         else -> SequoDesign.SectionGap
                     }),
@@ -3118,9 +3187,15 @@ internal fun SequoVendorShell(
                             ordersFailure = ordersReadFailure,
                             ordersLoading = ordersLoading,
                             connectionState = dashboardConnectionState,
-                            onRefreshOrders = { scope.launch { refreshMerchantOrders() } },
                             onOpenOrder = { openIncomingOrder(it, keepFocus = true, verifyBeforeActions = true) },
                             onOrdersClick = ::openOrdersInbox,
+                            onRefreshWork = ::refreshDashboardWork,
+                            returns = merchantReturns,
+                            returnsLoading = returnsLoading,
+                            returnsFailure = returnsFailure,
+                            negotiations = dashboardNegotiations,
+                            negotiationsLoading = dashboardNegotiationsLoading,
+                            negotiationsFailure = dashboardNegotiationsFailure,
                             store = displayedStore,
                             storeStatusCurrent = displayedStoreCurrent,
                             storeLoading = storeBusy && store.openStatus == "UNAVAILABLE",
@@ -3128,7 +3203,6 @@ internal fun SequoVendorShell(
                             storePendingRetry = storePendingRetry,
                             timezone = store.editableStoreSettings().timezone,
                             onStoreClick = { openSection(VendorSection.Store) },
-                            onStockClick = { openCatalogEntry(CatalogEntryRequest.Stock) },
                             onNegotiationsClick = { openNegotiations() },
                             activity = activitySnapshot,
                             activityLoading = activityLoading,
@@ -3138,14 +3212,10 @@ internal fun SequoVendorShell(
                             openFinancialRecords = financialRecordsRequested,
                             onFinancialRecordsOpened = { financialRecordsRequested = false },
                             modifier = Modifier.fillMaxSize(),
-                            firstShop = if (firstShopClient != null && !shopSuspended) {
+                            firstShop = if (showDashboardSetup) {
                                 {
                                     FirstShopChecklist(
-                                        readiness = firstShopReadiness,
-                                        localDraft = catalogSnapshot.products.firstOrNull {
-                                            it.syncState == CatalogProductSyncState.LOCAL_DRAFT &&
-                                                it.draftTargetId == null && it.merchantId == activeSession.merchantId
-                                        },
+                                        step = firstShopStep,
                                         loading = firstShopLoading,
                                         failure = firstShopFailure,
                                         onRefresh = { firstShopRefresh++ },
@@ -3158,7 +3228,6 @@ internal fun SequoVendorShell(
                                         onStore = { openSection(VendorSection.Store) },
                                         onAddProduct = { openCatalogEntry(CatalogEntryRequest.Add) },
                                         onEditProduct = { id -> openCatalogEntry(CatalogEntryRequest.Edit(id)) },
-                                        onPreview = { openPublicPreview() },
                                     )
                                 }
                             } else null,
