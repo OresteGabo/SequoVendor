@@ -1353,10 +1353,8 @@
     <string name="dashboard_today_overdue">Délais de commande dépassés · {count}</string>
     <string name="dashboard_offers_unavailable">Impossible de vérifier les offres de négociation.</string>
     <string name="dashboard_today_recent_empty">Aucune commande récente.</string>
-    <string name="dashboard_today_recent_empty_detail">Les nouvelles commandes de votre boutique s’afficheront ici.</string>
     <string name="dashboard_today_recent_unknown">Les commandes récentes sont indisponibles.</string>
     <string name="dashboard_today_delivered_order">Livrée</string>
-    <string name="dashboard_open_orders">Voir les commandes</string>
     <string name="dashboard_view_orders">Tout voir</string>
     <string name="dashboard_today_orders">Commandes du jour</string>
     <string name="dashboard_new_today_badge">+{count} à traiter</string>

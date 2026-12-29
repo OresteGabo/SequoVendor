@@ -1353,10 +1353,8 @@
     <string name="dashboard_today_overdue">Order deadlines passed · {count}</string>
     <string name="dashboard_offers_unavailable">Couldn’t check negotiation offers.</string>
     <string name="dashboard_today_recent_empty">No recent orders.</string>
-    <string name="dashboard_today_recent_empty_detail">New orders will appear here as your shop receives them.</string>
     <string name="dashboard_today_recent_unknown">Recent orders are unavailable.</string>
     <string name="dashboard_today_delivered_order">Delivered</string>
-    <string name="dashboard_open_orders">View orders</string>
     <string name="dashboard_view_orders">View all</string>
     <string name="dashboard_today_orders">Today’s orders</string>
     <string name="dashboard_new_today_badge">+{count} new</string>

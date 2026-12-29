@@ -55,8 +55,6 @@ import dev.orestegabo.sequovendor.model.formatCfa
 import dev.orestegabo.sequovendor.ui.account.displayProductName
 import dev.orestegabo.sequovendor.ui.account.pendingBuyerPrice
 import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
-import dev.orestegabo.sequovendor.ui.components.EmptyStateVisual
-import dev.orestegabo.sequovendor.ui.components.SequoEmptyState
 import dev.orestegabo.sequovendor.ui.components.VendorNotice
 import dev.orestegabo.sequovendor.ui.components.VendorStatusBadge
 import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
@@ -324,8 +322,29 @@ private fun DashboardRecentOrders(
     onOrdersClick: () -> Unit,
     onOpenOrder: (MerchantSubOrder) -> Unit,
 ) {
-    val confirmedEmpty = orders.isEmpty() && known && !loading
-    val viewAll: (@Composable () -> Unit)? = if (confirmedEmpty || loading && orders.isEmpty()) null else {
+    if (orders.isEmpty() && known && !loading) {
+        val color = MaterialTheme.colorScheme.onSurfaceVariant
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.Assignment,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = color,
+            )
+            Text(
+                text = appText(Res.string.dashboard_today_recent_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = color,
+            )
+        }
+        return
+    }
+
+    val viewAll: (@Composable () -> Unit)? = if (loading && orders.isEmpty()) null else {
         {
             TextButton(onClick = onOrdersClick) {
                 Text(appText(Res.string.dashboard_view_orders))
@@ -339,17 +358,6 @@ private fun DashboardRecentOrders(
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         DashboardHeading(Res.string.dashboard_recent_orders, action = viewAll)
         when {
-            confirmedEmpty -> DashboardCard {
-                SequoEmptyState(
-                    visual = EmptyStateVisual.Orders,
-                    title = appText(Res.string.dashboard_today_recent_empty),
-                    detail = appText(Res.string.dashboard_today_recent_empty_detail),
-                    actionLabel = appText(Res.string.dashboard_open_orders),
-                    onAction = onOrdersClick,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    compact = true,
-                )
-            }
             orders.isEmpty() && loading -> VendorLoadingIndicator(appText(Res.string.orders_loading))
             orders.isEmpty() -> VendorNotice(
                 Icons.Outlined.WarningAmber, appText(Res.string.dashboard_today_recent_unknown), attention = false,
