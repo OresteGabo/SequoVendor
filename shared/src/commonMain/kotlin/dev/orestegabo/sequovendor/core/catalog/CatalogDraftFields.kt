@@ -2,6 +2,7 @@ package dev.orestegabo.sequovendor.core.catalog
 
 import dev.orestegabo.sequovendor.model.CatalogFoodOption
 import dev.orestegabo.sequovendor.model.CatalogFoodOptionGroup
+import dev.orestegabo.sequovendor.model.CatalogProduct
 import dev.orestegabo.sequovendor.model.CatalogVolumeUnit
 
 private val volumePattern = Regex("[0-9]{1,10}([.,][0-9]{1,3})?")
@@ -13,6 +14,10 @@ private val knownClothingNames = setOf(
     "chemise coton", "chemise en coton", "chemise en lin", "chemise manches longues", "chemise a manches longues",
     "pantalon", "pantalon droit", "pantalon enfant", "pantalon chino sable", "pantalon cargo olive",
     "pantalon a taille elastique", "pantalon de jogging ado",
+)
+private val clothingSubcategories = setOf(
+    "clothing", "clothes", "vetements", "vetements adultes", "vetements enfants", "vetements faciles a enfiler",
+    "chemises", "pantalons", "robes", "t-shirts", "t shirts",
 )
 private const val MaxVariantChoices = 50
 private const val MaxVariantLabelLength = 140
@@ -35,6 +40,22 @@ internal fun catalogDraftSubtype(category: String, savedSubtype: String, referen
     savedSubtype.ifBlank {
         reference?.takeIf { it.category.equals(category.trim(), ignoreCase = true) }?.knownSubtype().orEmpty()
     }
+
+internal fun CatalogProduct.usesAutomaticClothingDeliveryWeight(
+    category: String? = this.category,
+    subcategory: String? = this.subcategory,
+    reference: CatalogProductReference? = productReference,
+    bulky: Boolean = this.bulky,
+    linkedPack: Boolean = productLibraryItemId != null,
+): Boolean {
+    if (!"fashion".equals(category?.trim(), ignoreCase = true) || bulky || linkedPack ||
+        unitDeliveryWeightGrams != null || (packQuantity.takeUnless { packQuantityCleared } ?: 1) != 1 ||
+        foodOptionGroups.any { it.active && it.type.equals("MEASURE", ignoreCase = true) }
+    ) return false
+    val savedType = subcategory?.trim().orEmpty()
+    if (savedType.isNotEmpty()) return savedType.searchKey() in clothingSubcategories
+    return reference != null && reference.category.equals("fashion", ignoreCase = true) && reference.id in clothingReferences
+}
 
 internal data class CatalogProductCapabilities(
     val allowsPackagedVolume: Boolean,

@@ -86,6 +86,7 @@ import dev.orestegabo.sequovendor.core.catalog.catalogPackageVolumeInput
 import dev.orestegabo.sequovendor.core.catalog.catalogPackageVolumeMl
 import dev.orestegabo.sequovendor.core.catalog.compatibleWith
 import dev.orestegabo.sequovendor.core.catalog.knownSubtype
+import dev.orestegabo.sequovendor.core.catalog.usesAutomaticClothingDeliveryWeight
 import dev.orestegabo.sequovendor.model.CatalogVolumeUnit
 import sequovendor.shared.generated.resources.catalog_wizard_untitled
 import sequovendor.shared.generated.resources.catalog_wizard_hide_keyboard
@@ -216,6 +217,7 @@ import sequovendor.shared.generated.resources.catalog_editor_bargaining_title
 import sequovendor.shared.generated.resources.catalog_editor_bulky
 import sequovendor.shared.generated.resources.catalog_editor_delivery_attributes
 import sequovendor.shared.generated.resources.catalog_editor_delivery_weight_hint
+import sequovendor.shared.generated.resources.catalog_wizard_automatic_clothing_weight
 import sequovendor.shared.generated.resources.catalog_editor_cancel
 import sequovendor.shared.generated.resources.catalog_editor_category
 import sequovendor.shared.generated.resources.catalog_editor_detail
@@ -1192,6 +1194,13 @@ private fun ProductEditorCard(
     val categoryInvalid = category.isNotBlank() && !categoryCode.matches(category.trim())
     val linkedCategoryMismatch = !linkedPack && sharedReference?.compatibleWith(category) == false
     val originalOffer = currentOffer ?: product
+    val automaticDeliveryWeight = weightInput.isBlank() && originalOffer.usesAutomaticClothingDeliveryWeight(
+        category = category,
+        subcategory = subcategory,
+        reference = sharedReference,
+        bulky = bulky,
+        linkedPack = linkedPack,
+    )
     val changedLinkedClassification = category.trim() != originalOffer.category.orEmpty() ||
         sharedReference?.id != originalOffer.productReference?.id
     val capacityAllowed = !linkedPack && catalogProductCapabilities(category, subcategory, sharedReference).allowsPackagedVolume
@@ -1780,14 +1789,18 @@ private fun ProductEditorCard(
                                     }
                                 }
                             }
-                            CatalogEditorInput(
-                                weightInput, { weightInput = it }, Res.string.catalog_editor_unit_weight,
-                                modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Weight)),
-                                error = fieldErrors[CatalogEditorField.Weight], enabled = !isSaving, numeric = true,
-                            )
-                            Text(appText(Res.string.catalog_editor_delivery_weight_hint), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                             CatalogCheckbox(Res.string.catalog_editor_bulky, bulky, !isSaving, onCheckedChange = { bulky = it })
+                            if (automaticDeliveryWeight) {
+                                Text(appText(Res.string.catalog_wizard_automatic_clothing_weight),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                CatalogEditorInput(
+                                    weightInput, { weightInput = it }, Res.string.catalog_editor_unit_weight,
+                                    modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Weight)),
+                                    error = fieldErrors[CatalogEditorField.Weight], enabled = !isSaving, numeric = true,
+                                    help = Res.string.catalog_editor_delivery_weight_hint,
+                                )
+                            }
                         }
                         if (isLocalDraft && onDiscardDraft != null) {
                             TextButton(onClick = { confirmDiscard = true }, enabled = !isSaving, modifier = Modifier.fillMaxWidth()) {

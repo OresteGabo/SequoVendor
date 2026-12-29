@@ -21,6 +21,7 @@ import dev.orestegabo.sequovendor.core.catalog.parseCatalogDraftVariantInput
 import dev.orestegabo.sequovendor.core.catalog.toDomain
 import dev.orestegabo.sequovendor.core.catalog.toManageCatalogProductRequest
 import dev.orestegabo.sequovendor.core.catalog.toPatchCatalogProductRequest
+import dev.orestegabo.sequovendor.core.catalog.usesAutomaticClothingDeliveryWeight
 import dev.orestegabo.sequovendor.core.network.ApiResult
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
 import dev.orestegabo.sequovendor.core.network.defaultNetworkJson
@@ -87,6 +88,34 @@ class VendorCatalogDraftFieldsTest {
         assertNull(CatalogProductReference("ref-other-category", "Chemise coton", "home").knownSubtype())
         assertEquals("Beverages", water.knownSubtype())
         assertEquals("Shoes", CatalogProductReference("ref-sneakers", "Baskets", "fashion").knownSubtype())
+    }
+
+    @Test
+    fun automaticDeliveryWeightAppliesOnlyToOrdinaryClothingWithoutRecordedWeight() {
+        val trousers = CatalogProduct(
+            id = "trousers", name = "Pantalon droit", category = "fashion",
+            productReference = CatalogProductReference("ref-trousers", "Pantalon", "fashion"),
+        )
+        val manuallyClassified = trousers.copy(productReference = null)
+        assertTrue(trousers.usesAutomaticClothingDeliveryWeight())
+        assertTrue(manuallyClassified.copy(subcategory = "Vêtements adultes").usesAutomaticClothingDeliveryWeight())
+        assertTrue(manuallyClassified.copy(subcategory = "Vetements faciles a enfiler").usesAutomaticClothingDeliveryWeight())
+        assertTrue(manuallyClassified.copy(subcategory = "T-shirts", packQuantity = 1).usesAutomaticClothingDeliveryWeight())
+        assertFalse(manuallyClassified.usesAutomaticClothingDeliveryWeight())
+        assertFalse(trousers.copy(subcategory = "Tissus").usesAutomaticClothingDeliveryWeight())
+        assertFalse(trousers.copy(category = "footwear").usesAutomaticClothingDeliveryWeight())
+        assertFalse(trousers.copy(bulky = true).usesAutomaticClothingDeliveryWeight())
+        assertFalse(trousers.copy(unitDeliveryWeightGrams = 750).usesAutomaticClothingDeliveryWeight())
+        assertFalse(trousers.copy(productLibraryItemId = "pack").usesAutomaticClothingDeliveryWeight())
+        assertFalse(trousers.copy(packQuantity = 2).usesAutomaticClothingDeliveryWeight())
+        val measure = CatalogFoodOptionGroup(id = "measure", name = "Poids", type = "MEASURE", unit = "KG")
+        assertFalse(trousers.copy(foodOptionGroups = listOf(measure)).usesAutomaticClothingDeliveryWeight())
+        assertTrue(trousers.copy(foodOptionGroups = listOf(measure.copy(active = false))).usesAutomaticClothingDeliveryWeight())
+        val customReference = CatalogProductReference("ref-custom-trousers", "Pantalon à taille élastique", "fashion")
+        assertEquals("Clothing", customReference.knownSubtype())
+        assertFalse(trousers.copy(productReference = customReference).usesAutomaticClothingDeliveryWeight())
+        assertTrue(trousers.copy(productReference = customReference, subcategory = customReference.knownSubtype())
+            .usesAutomaticClothingDeliveryWeight())
     }
 
     @Test

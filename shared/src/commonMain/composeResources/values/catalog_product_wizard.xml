@@ -30,6 +30,7 @@
     <string name="catalog_wizard_variant_required">Add a size or color, or turn off product options.</string>
     <string name="catalog_wizard_weight_optional">Packed weight per item (g, optional)</string>
     <string name="catalog_wizard_weight_details">We use this weight to estimate eligible deliveries. Include the packaging.</string>
+    <string name="catalog_wizard_automatic_clothing_weight">Everyday clothing is sold by the piece. Sequo estimates its weight for delivery.</string>
     <string name="catalog_wizard_photo_next">Save the offer first, then take a photo to make this item available for sale.</string>
     <string name="catalog_wizard_save_for_photo">Save and add photo</string>
     <string name="catalog_wizard_sealed_help">Use this for eligible factory-sealed or prepackaged items.</string>

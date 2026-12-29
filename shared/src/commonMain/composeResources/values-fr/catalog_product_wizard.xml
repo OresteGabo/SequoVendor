@@ -30,6 +30,7 @@
     <string name="catalog_wizard_variant_required">Ajoutez une taille ou une couleur, ou désactivez les options du produit.</string>
     <string name="catalog_wizard_weight_optional">Poids par article emballé (g, facultatif)</string>
     <string name="catalog_wizard_weight_details">Ce poids sert au calcul des livraisons éligibles. Incluez l’emballage.</string>
+    <string name="catalog_wizard_automatic_clothing_weight">Les vêtements courants sont vendus à la pièce. Sequo estime leur poids pour la livraison.</string>
     <string name="catalog_wizard_photo_next">Enregistrez l’offre, puis prenez une photo pour mettre cet article en vente.</string>
     <string name="catalog_wizard_save_for_photo">Enregistrer et ajouter une photo</string>
     <string name="catalog_wizard_sealed_help">Utilisez cette option pour les articles éligibles scellés ou préemballés.</string>

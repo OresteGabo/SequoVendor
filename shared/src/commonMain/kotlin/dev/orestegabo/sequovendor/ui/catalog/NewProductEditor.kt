@@ -64,6 +64,7 @@ import dev.orestegabo.sequovendor.core.catalog.catalogProductCapabilities
 import dev.orestegabo.sequovendor.core.catalog.compatibleWith
 import dev.orestegabo.sequovendor.core.catalog.knownSubtype
 import dev.orestegabo.sequovendor.core.catalog.parseCatalogDraftVariantInput
+import dev.orestegabo.sequovendor.core.catalog.usesAutomaticClothingDeliveryWeight
 import dev.orestegabo.sequovendor.core.network.ApiFailure
 import dev.orestegabo.sequovendor.core.network.defaultNetworkJson
 import dev.orestegabo.sequovendor.feature.settings.LocalAppLanguage
@@ -251,6 +252,13 @@ internal fun NewProductEditor(
     val minimumOffer = form.minimumOffer.catalogWholeNumber()
     val volume = catalogPackageVolumeMl(form.volume, form.volumeUnit)
     val deliveryWeight = form.deliveryWeight.catalogWholeNumber()?.takeIf { it > 0 }
+    val automaticDeliveryWeight = form.deliveryWeight.isBlank() && product.usesAutomaticClothingDeliveryWeight(
+        category = form.category,
+        subcategory = form.effectiveSubtype,
+        reference = form.reference,
+        bulky = form.bulky,
+        linkedPack = isLinked,
+    )
     val sizes = parseCatalogDraftVariantInput(form.sizes)
     val colors = parseCatalogDraftVariantInput(form.colors)
     val variantEligible = !isLinked && (caps.allowsSizes || caps.allowsColors)
@@ -553,10 +561,14 @@ internal fun NewProductEditor(
                     WizardHelp(Res.string.catalog_wizard_capacity_help)
                 }
                 WizardPanel {
-                    CatalogEditorInput(form.deliveryWeight, { form = form.copy(deliveryWeight = it) },
-                        Res.string.catalog_wizard_weight_optional, numeric = true,
-                        help = Res.string.catalog_wizard_weight_details, enabled = !isSaving)
                     CatalogCheckbox(Res.string.catalog_editor_bulky, form.bulky, !isSaving) { form = form.copy(bulky = it) }
+                    if (automaticDeliveryWeight) {
+                        WizardHelp(Res.string.catalog_wizard_automatic_clothing_weight)
+                    } else {
+                        CatalogEditorInput(form.deliveryWeight, { form = form.copy(deliveryWeight = it) },
+                            Res.string.catalog_wizard_weight_optional, numeric = true,
+                            help = Res.string.catalog_wizard_weight_details, enabled = !isSaving)
+                    }
                     if (isLinked) {
                         CatalogSwitch(Res.string.catalog_out_of_stock, form.outOfStock, !isSaving) {
                             form = form.copy(outOfStock = it)
