@@ -73,7 +73,7 @@ private fun CatalogProduct.matches(terms: List<String>, displayCategory: String)
 
 private val searchWhitespace = Regex("\\s+")
 
-private fun String.searchKey(): String = buildString {
+internal fun String.searchKey(): String = buildString {
     for (character in this@searchKey.lowercase()) {
         when (character) {
             'à', 'á', 'â', 'ä', 'ã', 'å' -> append('a')

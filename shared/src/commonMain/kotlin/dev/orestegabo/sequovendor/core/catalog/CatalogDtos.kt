@@ -333,5 +333,10 @@ internal fun List<CatalogFoodOptionGroup>.toOptionsRequest(
 }, expectedRevision, variantMatrix)
 
 @Serializable
-data class CatalogProductReference(val id: String, val name: String, val category: String,
-    val aliases: List<String> = emptyList())
+data class CatalogProductReference(
+    val id: String,
+    val name: String,
+    val category: String,
+    val aliases: List<String> = emptyList(),
+    val suggestedSubcategory: String? = null,
+)

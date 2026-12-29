@@ -8,17 +8,33 @@ private val volumePattern = Regex("[0-9]{1,10}([.,][0-9]{1,3})?")
 private val beverageSubcategories = setOf("beverages", "beverage", "drinks", "drink", "boissons", "boisson", "water", "eau")
 private val footwearSubcategories = setOf("footwear", "shoes", "shoe", "chaussures", "chaussure", "sneakers", "baskets", "sandals", "sandales")
 private val footwearReferences = setOf("ref-sneakers", "ref-sandals")
+private val clothingReferences = setOf("ref-shirt", "ref-tshirt", "ref-jeans", "ref-dress", "ref-trousers")
+private val knownClothingNames = setOf(
+    "chemise coton", "chemise en coton", "chemise en lin", "chemise manches longues", "chemise a manches longues",
+    "pantalon", "pantalon droit", "pantalon enfant", "pantalon chino sable", "pantalon cargo olive",
+    "pantalon a taille elastique", "pantalon de jogging ado",
+)
 private const val MaxVariantChoices = 50
 private const val MaxVariantLabelLength = 140
 
 internal fun CatalogProductReference.compatibleWith(category: String?): Boolean =
     category.isNullOrBlank() || this.category.equals(category.trim(), ignoreCase = true)
 
-internal fun CatalogProductReference.knownSubtype(): String? = when (id) {
-    "ref-water" -> "Beverages"
-    in footwearReferences -> "Shoes"
-    else -> null
+internal fun CatalogProductReference.knownSubtype(): String? {
+    suggestedSubcategory?.trim()?.takeIf(String::isNotEmpty)?.let { return it }
+    return when {
+        id == "ref-water" -> "Beverages"
+        id in footwearReferences -> "Shoes"
+        category.equals("fashion", ignoreCase = true) &&
+            (id in clothingReferences || name.trim().searchKey() in knownClothingNames) -> "Clothing"
+        else -> null
+    }
 }
+
+internal fun catalogDraftSubtype(category: String, savedSubtype: String, reference: CatalogProductReference?): String =
+    savedSubtype.ifBlank {
+        reference?.takeIf { it.category.equals(category.trim(), ignoreCase = true) }?.knownSubtype().orEmpty()
+    }
 
 internal data class CatalogProductCapabilities(
     val allowsPackagedVolume: Boolean,

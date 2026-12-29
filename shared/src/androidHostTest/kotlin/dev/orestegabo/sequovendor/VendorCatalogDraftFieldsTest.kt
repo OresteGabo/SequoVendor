@@ -8,6 +8,7 @@ import dev.orestegabo.sequovendor.core.catalog.NetworkVendorCatalogRepository
 import dev.orestegabo.sequovendor.core.catalog.VendorCatalogDraft
 import dev.orestegabo.sequovendor.core.catalog.VendorCatalogDraftScope
 import dev.orestegabo.sequovendor.core.catalog.VendorCatalogDrafts
+import dev.orestegabo.sequovendor.core.catalog.catalogDraftSubtype
 import dev.orestegabo.sequovendor.core.catalog.catalogDraftVariantGroups
 import dev.orestegabo.sequovendor.core.catalog.catalogDraftVariantInput
 import dev.orestegabo.sequovendor.core.catalog.catalogPackageVolumeInput
@@ -15,6 +16,7 @@ import dev.orestegabo.sequovendor.core.catalog.catalogPackageVolumeMl
 import dev.orestegabo.sequovendor.core.catalog.catalogProductCapabilities
 import dev.orestegabo.sequovendor.core.catalog.compatibleWith
 import dev.orestegabo.sequovendor.core.catalog.confirmedBy
+import dev.orestegabo.sequovendor.core.catalog.knownSubtype
 import dev.orestegabo.sequovendor.core.catalog.parseCatalogDraftVariantInput
 import dev.orestegabo.sequovendor.core.catalog.toDomain
 import dev.orestegabo.sequovendor.core.catalog.toManageCatalogProductRequest
@@ -69,6 +71,31 @@ class VendorCatalogDraftFieldsTest {
         assertTrue(catalogProductCapabilities("food", "Boissons", null).allowsPackagedVolume)
         assertFalse(catalogProductCapabilities("grocery", "Pantry", null).allowsPackagedVolume)
         assertFalse(catalogProductCapabilities("fashion", "Accessories", null).sizesAreForShoes)
+    }
+
+    @Test
+    fun referenceSubcategoryUsesServerMetadataAndKeepsReviewedFallbacks() {
+        val reference = defaultNetworkJson.decodeFromString(
+            CatalogProductReference.serializer(),
+            """{"id":"ref-shirt","name":"Chemise","category":"fashion","suggestedSubcategory":"  Clothing  "}""",
+        )
+        assertEquals("Clothing", reference.knownSubtype())
+        assertEquals("Vêtements enfants", reference.copy(suggestedSubcategory = "Vêtements enfants").knownSubtype())
+        assertEquals("Clothing", reference.copy(suggestedSubcategory = null).knownSubtype())
+        assertEquals("Clothing", CatalogProductReference("ref-custom-shirt", "Chemise coton", "fashion").knownSubtype())
+        assertNull(CatalogProductReference("ref-custom-unknown", "Chemise de présentation", "fashion").knownSubtype())
+        assertNull(CatalogProductReference("ref-other-category", "Chemise coton", "home").knownSubtype())
+        assertEquals("Beverages", water.knownSubtype())
+        assertEquals("Shoes", CatalogProductReference("ref-sneakers", "Baskets", "fashion").knownSubtype())
+    }
+
+    @Test
+    fun recalledDraftFillsCompatibleBlankSubtypeAndKeepsExistingClassification() {
+        val shirt = CatalogProductReference("ref-shirt", "Chemise", "fashion")
+        assertEquals("Clothing", catalogDraftSubtype("fashion", "", shirt))
+        assertEquals("Vetements adultes", catalogDraftSubtype("fashion", "Vetements adultes", shirt))
+        assertEquals("", catalogDraftSubtype("home", "", shirt))
+        assertEquals("", catalogDraftSubtype("fashion", "", null))
     }
 
     @Test

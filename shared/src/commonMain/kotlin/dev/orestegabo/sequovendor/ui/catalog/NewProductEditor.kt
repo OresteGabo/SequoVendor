@@ -55,6 +55,7 @@ import dev.orestegabo.sequovendor.core.catalog.CatalogProductReference
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryItem
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryItemUnavailable
 import dev.orestegabo.sequovendor.core.catalog.ProductLibraryOfferAlreadyLinked
+import dev.orestegabo.sequovendor.core.catalog.catalogDraftSubtype
 import dev.orestegabo.sequovendor.core.catalog.catalogDraftVariantGroups
 import dev.orestegabo.sequovendor.core.catalog.catalogDraftVariantInput
 import dev.orestegabo.sequovendor.core.catalog.catalogPackageVolumeInput
@@ -117,6 +118,9 @@ private data class ProductForm(
     val libraryItem: ProductLibraryItem? = null,
     val outOfStock: Boolean = false,
 ) {
+    val effectiveSubtype: String
+        get() = catalogDraftSubtype(category, subtype, reference)
+
     companion object {
         fun from(product: CatalogProduct): ProductForm {
             val sizes = catalogDraftVariantInput(product.foodOptionGroups, "SIZE")
@@ -232,7 +236,7 @@ internal fun NewProductEditor(
             onStepChanged()
         }
     }
-    val caps = catalogProductCapabilities(form.category, form.subtype, form.reference)
+    val caps = catalogProductCapabilities(form.category, form.effectiveSubtype, form.reference)
     val allowSealed = !isLinked && (form.category == "grocery" || form.category in setOf("home", "beauty", "baby", "pharmacy"))
     val sealed = isLinked || form.sealed && allowSealed
     val needsPhoto = !sealed
@@ -265,7 +269,7 @@ internal fun NewProductEditor(
             form.name.isBlank() && required -> Res.string.catalog_editor_name_required
             form.reference?.compatibleWith(form.category) == false && required -> Res.string.catalog_wizard_category_mismatch
             form.category.isBlank() && required -> Res.string.catalog_wizard_category_required
-            form.subtype.catalogTextInvalid(128) -> Res.string.catalog_editor_subcategory_invalid
+            form.effectiveSubtype.catalogTextInvalid(128) -> Res.string.catalog_editor_subcategory_invalid
             form.detail.catalogTextInvalid(500) -> Res.string.catalog_editor_description_invalid
             form.note.catalogTextInvalid(240) -> Res.string.catalog_editor_option_hint_invalid
             else -> null
@@ -301,7 +305,7 @@ internal fun NewProductEditor(
             productLibraryItem = selectedPack,
             sharedReferenceCleared = !isLinked && form.referenceCleared,
             category = if (isLinked) selectedPack?.category else form.category.trim().ifBlank { null },
-            subcategory = if (isLinked) selectedPack?.subcategory else form.subtype.trim().ifBlank { null },
+            subcategory = if (isLinked) selectedPack?.subcategory else form.effectiveSubtype.trim().ifBlank { null },
             detail = if (isLinked) selectedPack?.description else form.detail.trim().ifBlank { null },
             optionHint = form.note.trim().ifBlank { null },
             kind = if (sealed) CatalogProductKind.GenericSealedItem else CatalogProductKind.SellerSpecific,
@@ -462,7 +466,7 @@ internal fun NewProductEditor(
                             showSuggestions = form.reference == null
                         }, Res.string.catalog_editor_name, enabled = !isSaving)
                         val reference = form.reference
-                        val categoryLine = catalogCategorySummary(form.category, form.subtype, language, categoryLabels[form.category])
+                        val categoryLine = catalogCategorySummary(form.category, form.effectiveSubtype, language, categoryLabels[form.category])
                         if (reference == null) {
                             ProductReferenceOptions(
                                 suggestions = suggestions,
