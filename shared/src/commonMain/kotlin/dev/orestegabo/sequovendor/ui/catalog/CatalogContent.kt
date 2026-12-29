@@ -48,6 +48,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Lightbulb
@@ -113,6 +114,12 @@ import sequovendor.shared.generated.resources.catalog_remove_offer_title
 import sequovendor.shared.generated.resources.catalog_remove_offer_detail
 import sequovendor.shared.generated.resources.catalog_offer_removed
 import sequovendor.shared.generated.resources.catalog_edit_bulky_hint
+import sequovendor.shared.generated.resources.catalog_edit_original_price_example
+import sequovendor.shared.generated.resources.catalog_edit_original_price_help
+import sequovendor.shared.generated.resources.catalog_edit_negotiation_hint
+import sequovendor.shared.generated.resources.catalog_edit_minimum_example
+import sequovendor.shared.generated.resources.catalog_edit_minimum_help
+import sequovendor.shared.generated.resources.catalog_edit_minimum_disabled
 import sequovendor.shared.generated.resources.catalog_edit_listing_active
 import sequovendor.shared.generated.resources.catalog_edit_listing_customer_visible
 import sequovendor.shared.generated.resources.catalog_edit_note_example
@@ -217,18 +224,13 @@ import sequovendor.shared.generated.resources.catalog_availability_invalid
 import sequovendor.shared.generated.resources.catalog_availability_saving
 import sequovendor.shared.generated.resources.catalog_in_stock
 import sequovendor.shared.generated.resources.catalog_editor_bargaining
-import sequovendor.shared.generated.resources.catalog_editor_bargaining_agreements
 import sequovendor.shared.generated.resources.catalog_editor_bargaining_disabled
-import sequovendor.shared.generated.resources.catalog_editor_bargaining_eligibility
 import sequovendor.shared.generated.resources.catalog_editor_bargaining_enabled
 import sequovendor.shared.generated.resources.catalog_editor_bargaining_floor
 import sequovendor.shared.generated.resources.catalog_editor_bargaining_floor_clear
-import sequovendor.shared.generated.resources.catalog_editor_bargaining_floor_help
 import sequovendor.shared.generated.resources.catalog_editor_bargaining_floor_invalid
-import sequovendor.shared.generated.resources.catalog_editor_bargaining_local_note
 import sequovendor.shared.generated.resources.catalog_editor_bargaining_no_price_range
 import sequovendor.shared.generated.resources.catalog_editor_bargaining_open_threads
-import sequovendor.shared.generated.resources.catalog_editor_bargaining_saved
 import sequovendor.shared.generated.resources.catalog_editor_bargaining_title
 import sequovendor.shared.generated.resources.catalog_editor_bulky
 import sequovendor.shared.generated.resources.catalog_editor_delivery_attributes
@@ -1166,7 +1168,11 @@ private fun ProductEditorCard(
     val initialBargainFloor = if (product.bargainFloorCleared) null
         else product.bargainFloorCfa ?: currentOffer?.bargainFloorCfa
     var changedBargainFloor by rememberSaveable(product.id) { mutableStateOf<String?>(null) }
-    val bargainFloorInput = changedBargainFloor ?: initialBargainFloor?.toString().orEmpty()
+    val initialBargainFloorInput = initialBargainFloor?.toString().orEmpty()
+    val draftBargainFloor = changedBargainFloor ?: initialBargainFloorInput
+    val bargainFloorInput = if (!bargainingEnabled && draftBargainFloor.isNotBlank() && draftBargainFloor.catalogWholeNumber() == null) {
+        initialBargainFloorInput
+    } else draftBargainFloor
     var weightInput by rememberSaveable(product.id) { mutableStateOf(product.unitDeliveryWeightGrams?.toString().orEmpty()) }
     var bulky by rememberSaveable(product.id) { mutableStateOf(product.bulky) }
 
@@ -1346,7 +1352,7 @@ private fun ProductEditorCard(
         bargainingEnabled = bargainingEnabled,
         bargainFloorCfa = parsedBargainFloor,
         bargainFloorCleared = bargainFloorInput.isBlank() &&
-            (product.bargainFloorCleared || changedBargainFloor != null && initialBargainFloor != null),
+            (product.bargainFloorCleared || changedBargainFloor?.isBlank() == true && initialBargainFloor != null),
         unitDeliveryWeightGrams = unitWeight,
         packageVolumeMl = if (linkedPack) currentOffer?.packageVolumeMl ?: product.packageVolumeMl else packageVolume,
         packageVolumeCleared = !linkedPack && packageVolume == null &&
@@ -1624,58 +1630,67 @@ private fun ProductEditorCard(
                         }
                     }
                     CatalogEditorTab.Pricing -> {
-                        CatalogEditorSection {
+                        CatalogEditorSection(contentSpacing = 14.dp) {
                             CatalogEditorStepHeading(activeTab)
                             CatalogEditorInput(
                                 price, { price = it }, Res.string.catalog_editor_price,
                                 modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Price)),
                                 error = fieldErrors[CatalogEditorField.Price].takeIf { priceInvalid || reviewRequiredPrice },
-                                enabled = !isSaving, numeric = true,
+                                enabled = !isSaving, numeric = true, compact = true, required = priceRequired, unit = "CFA",
                             )
                             CatalogEditorInput(
                                 originalPrice, { originalPrice = it }, Res.string.catalog_editor_original_price,
                                 modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.OriginalPrice)),
                                 error = fieldErrors[CatalogEditorField.OriginalPrice], enabled = !isSaving, numeric = true,
+                                compact = true, unit = "CFA",
+                                placeholder = Res.string.catalog_edit_original_price_example,
+                                help = Res.string.catalog_edit_original_price_help,
                             )
                         }
-                        CatalogEditorSection {
-                            currentOffer?.takeIf { it.bargainingEnabled != bargainingEnabled }?.let { confirmed ->
-                                KeyValueRow(appText(Res.string.catalog_editor_bargaining_saved),
-                                    appText(if (confirmed.bargainingEnabled) Res.string.catalog_editor_bargaining_enabled
-                                        else Res.string.catalog_editor_bargaining_disabled))
+                        CatalogEditorSection(contentSpacing = 14.dp) {
+                            Text(
+                                appText(Res.string.catalog_editor_bargaining_title),
+                                modifier = Modifier.semantics { heading() },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            CatalogSwitch(
+                                Res.string.catalog_editor_bargaining, bargainingEnabled, !isSaving,
+                                help = Res.string.catalog_edit_negotiation_hint,
+                            ) {
+                                if (!it) focusManager.clearFocus()
+                                bargainingEnabled = it
                             }
-                            CatalogSwitch(Res.string.catalog_editor_bargaining, bargainingEnabled, !isSaving) { bargainingEnabled = it }
-                            Text(appText(Res.string.catalog_editor_bargaining_eligibility), style = MaterialTheme.typography.bodySmall)
+                            val clearMinimum: (@Composable () -> Unit)? = if (bargainingEnabled && bargainFloorInput.isNotBlank()) {
+                                {
+                                    IconButton(onClick = { changedBargainFloor = "" }, enabled = !isSaving) {
+                                        Icon(Icons.Filled.Close, contentDescription = appText(Res.string.catalog_editor_bargaining_floor_clear))
+                                    }
+                                }
+                            } else null
                             CatalogEditorInput(
-                                bargainFloorInput,
-                                { changedBargainFloor = it },
-                                Res.string.catalog_editor_bargaining_floor,
+                                bargainFloorInput, { changedBargainFloor = it }, Res.string.catalog_editor_bargaining_floor,
                                 modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.BargainingFloor)),
                                 error = fieldErrors[CatalogEditorField.BargainingFloor],
-                                enabled = !isSaving,
-                                numeric = true,
-                                help = Res.string.catalog_editor_bargaining_floor_help,
+                                enabled = bargainingEnabled && !isSaving, numeric = true,
+                                help = if (bargainingEnabled) Res.string.catalog_edit_minimum_help else Res.string.catalog_edit_minimum_disabled,
+                                compact = true, muted = !bargainingEnabled, unit = "CFA",
+                                placeholder = Res.string.catalog_edit_minimum_example,
+                                trailingIcon = clearMinimum,
                             )
-                            if (bargainFloorInput.isNotBlank()) {
-                                TextButton(onClick = { changedBargainFloor = "" }, enabled = !isSaving) {
-                                    Text(appText(Res.string.catalog_editor_bargaining_floor_clear))
-                                }
-                            }
                             if (bargainingEnabled && !priceInvalid && bargainFloorError == null &&
                                 (parsedPrice == null || parsedPrice <= maxOf(1, parsedBargainFloor ?: 0))
                             ) {
-                                Text(appText(Res.string.catalog_editor_bargaining_no_price_range), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    appText(Res.string.catalog_editor_bargaining_no_price_range),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                            if (currentOffer != null) {
-                                Text(appText(Res.string.catalog_editor_bargaining_open_threads), style = MaterialTheme.typography.bodySmall)
-                                Text(appText(Res.string.catalog_editor_bargaining_agreements), style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (currentOffer == null || bargainingEnabled != currentOffer.bargainingEnabled ||
-                                parsedBargainFloor != currentOffer.bargainFloorCfa
-                            ) {
-                                Text(appText(Res.string.catalog_editor_bargaining_local_note), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (!bargainingEnabled && currentOffer?.bargainingEnabled == true) {
+                                Text(
+                                    appText(Res.string.catalog_editor_bargaining_open_threads),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }

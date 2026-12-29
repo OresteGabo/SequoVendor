@@ -631,7 +631,13 @@
     <string name="catalog_edit_basics_tab">Basics</string>
     <string name="catalog_edit_basics_heading">Basic information</string>
     <string name="catalog_edit_pricing_tab">Pricing &amp; Offers</string>
-    <string name="catalog_edit_pricing_heading">Price &amp; negotiation</string>
+    <string name="catalog_edit_pricing_heading">Sale price</string>
+    <string name="catalog_edit_original_price_example">e.g. 15 000</string>
+    <string name="catalog_edit_original_price_help">Shown crossed out when higher than the sale price.</string>
+    <string name="catalog_edit_negotiation_hint">Customers can offer a lower price.</string>
+    <string name="catalog_edit_minimum_example">e.g. 10 000</string>
+    <string name="catalog_edit_minimum_help">Offers below this amount are blocked.</string>
+    <string name="catalog_edit_minimum_disabled">Turn on negotiation to edit the minimum.</string>
     <string name="catalog_edit_photos_tab">Photos</string>
     <string name="catalog_edit_photos_heading">Product photos</string>
     <string name="catalog_edit_stock_tab">Stock &amp; delivery</string>
@@ -679,9 +685,7 @@
     <string name="catalog_editor_photo_status">Photo status</string>
     <string name="catalog_editor_return_eligible">Return eligible</string>
     <string name="catalog_editor_bargaining">Allow price negotiation</string>
-    <string name="catalog_editor_bargaining_local_note">Takes effect after the server confirms the product save.</string>
     <string name="catalog_editor_bargaining_title">Price negotiation</string>
-    <string name="catalog_editor_bargaining_saved">Saved setting</string>
     <string name="catalog_editor_bargaining_enabled">Enabled</string>
     <string name="catalog_editor_bargaining_disabled">Disabled</string>
     <string name="catalog_editor_bargaining_eligibility">Signed-in customers can offer a price below the listed price for an active, in-stock product from a visible shop.</string>
@@ -690,8 +694,7 @@
     <string name="catalog_editor_bargaining_floor_invalid">Enter a non-negative whole CFA amount.</string>
     <string name="catalog_editor_bargaining_floor_clear">Clear private minimum</string>
     <string name="catalog_editor_bargaining_no_price_range">Set a listed price above the minimum and above 1 CFA to allow new offers.</string>
-    <string name="catalog_editor_bargaining_open_threads">Turning negotiation off pauses open threads. New offers and acceptances use the current minimum and listed price.</string>
-    <string name="catalog_editor_bargaining_agreements">Accepted prices remain locked until expiry while the product is orderable and its listed price is at least the agreed amount.</string>
+    <string name="catalog_editor_bargaining_open_threads">Saving this change pauses open negotiations.</string>
     <string name="catalog_editor_photo_policy">Seller-specific photos must come from real-time camera capture. Gallery or internet uploads are not allowed unless backend policy allows generic sealed items.</string>
     <string name="catalog_editor_food_policy">Food and perishables use preparation options, not general goods variants.</string>
     <string name="catalog_editor_food_title">Food options</string>
