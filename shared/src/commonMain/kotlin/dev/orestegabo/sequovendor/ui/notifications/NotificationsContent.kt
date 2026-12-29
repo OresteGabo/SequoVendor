@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
@@ -74,6 +75,7 @@ import sequovendor.shared.generated.resources.account_negotiation_open_thread
 import sequovendor.shared.generated.resources.account_negotiations
 import sequovendor.shared.generated.resources.notifications_action_failed
 import sequovendor.shared.generated.resources.notifications_archive
+import sequovendor.shared.generated.resources.notifications_catalog_updates
 import sequovendor.shared.generated.resources.notifications_delivery_problems
 import sequovendor.shared.generated.resources.notifications_in_app
 import sequovendor.shared.generated.resources.notifications_loading
@@ -193,11 +195,13 @@ internal fun NotificationsContent(
     val newOrders = visible.filter { it.eventType in NewOrderEvents }
     val slaWarnings = visible.filter { it.eventType == VendorNotificationEventType.MERCHANT_SLA_WARNING }
     val deliveryProblems = visible.filter { it.eventType in DeliveryProblemEvents }
+    val catalogUpdates = visible.filter { it.eventType == VendorNotificationEventType.MERCHANT_PRODUCT_RECLASSIFIED }
     val negotiations = visible.filter { it.negotiationLinkFor(workspace) != null }
     val newOrdersTitle = appText(Res.string.notifications_new_orders)
     val slaWarningsTitle = appText(Res.string.notifications_sla_warnings)
     val deliveryProblemsTitle = appText(Res.string.notifications_delivery_problems)
     val negotiationsTitle = appText(Res.string.account_negotiations)
+    val catalogUpdatesTitle = appText(Res.string.notifications_catalog_updates)
 
     LazyColumn(
         modifier.padding(horizontal = SequoDesign.ScreenGutter),
@@ -300,6 +304,16 @@ internal fun NotificationsContent(
             onArchive = onArchive,
             onUnarchive = onUnarchive,
             onOpenNegotiation = onOpenNegotiation,
+        )
+        notificationSection(
+            title = catalogUpdatesTitle,
+            notifications = catalogUpdates,
+            workspace = workspace,
+            timezone = timezone,
+            onOpenOrder = onOpenOrder,
+            onMarkRead = onMarkRead,
+            onArchive = onArchive,
+            onUnarchive = onUnarchive,
         )
     }
 }
@@ -520,6 +534,7 @@ private fun VendorNotification.icon(): ImageVector =
     when (eventType) {
         VendorNotificationEventType.ORDER_CREATED -> Icons.Filled.Schedule
         VendorNotificationEventType.MERCHANT_SLA_WARNING -> Icons.Filled.Warning
+        VendorNotificationEventType.MERCHANT_PRODUCT_RECLASSIFIED -> Icons.Filled.Inventory2
         VendorNotificationEventType.ORDER_READY_FOR_PICKUP -> Icons.Filled.CheckCircle
         VendorNotificationEventType.DELIVERY_PROBLEM_REPORTED,
         VendorNotificationEventType.MISSING_DEPOT_BLOCKED_TOUR,

@@ -369,6 +369,7 @@
     <string name="notifications_order_ready">Order ready for pickup</string>
     <string name="notifications_sla_due">SLA reminder</string>
     <string name="notifications_new_orders">New orders</string>
+    <string name="notifications_catalog_updates">Catalog updates</string>
     <string name="notifications_sla_warnings">SLA warnings</string>
     <string name="notifications_delivery_problems">Delivery / problems</string>
     <string name="notifications_preferences">Preferences</string>

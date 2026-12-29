@@ -14,6 +14,7 @@ import dev.orestegabo.sequovendor.core.notifications.negotiationLinkFor
 import dev.orestegabo.sequovendor.core.notifications.orderLinkFor
 import dev.orestegabo.sequovendor.model.DemoVendorData
 import dev.orestegabo.sequovendor.model.VendorNotification
+import dev.orestegabo.sequovendor.model.VendorNotificationEventType
 import dev.orestegabo.sequovendor.model.VendorNotificationPreference
 import dev.orestegabo.sequovendor.model.VendorNotificationPreferenceEventType
 import io.ktor.client.engine.mock.MockEngine
@@ -101,6 +102,31 @@ class VendorNotificationClientTest {
                 "sequo://merchant/sub-orders/current-order%2Fprevious-order",
             )) assertNull(current.copy(actionUrl = unsupported).orderLinkFor(workspace))
             assertFalse(snapshot.isOffline)
+        } finally { client.close() }
+    }
+
+    @Test
+    fun reclassificationIsReadAsACatalogNoticeInTheMerchantInbox() = runBlocking<Unit> {
+        val client = createSequoVendorHttpClient(origin, engine = MockEngine { request ->
+            assertEquals(workspace.merchantId, request.url.parameters["merchantId"])
+            respond(
+                """[{"id":"catalog-notice","eventId":"catalog-change","recipientUserId":"${workspace.userId}",
+                    "merchantId":"${workspace.merchantId}","appFamily":"SEQUO_MERCHANT",
+                    "eventType":"MERCHANT_PRODUCT_RECLASSIFIED","severity":"INFO",
+                    "title":"Catégorie de produit mise à jour","body":"La catégorie de votre tissu a été corrigée.",
+                    "actionUrl":null,"createdAt":"2026-11-08T10:00:00Z"}]""".trimIndent(),
+                HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        })
+        try {
+            val inbox = NetworkVendorNotificationsRepository(NotificationsApiClient(origin, client, workspace)).loadInboxSnapshot()
+            val notice = inbox.notifications.single()
+            assertEquals(VendorNotificationEventType.MERCHANT_PRODUCT_RECLASSIFIED, notice.eventType)
+            assertEquals("Catégorie de produit mise à jour", notice.title)
+            assertEquals("La catégorie de votre tissu a été corrigée.", notice.body)
+            assertNull(notice.orderLinkFor(workspace))
+            assertNull(notice.negotiationLinkFor(workspace))
+            assertFalse(inbox.isOffline)
         } finally { client.close() }
     }
 

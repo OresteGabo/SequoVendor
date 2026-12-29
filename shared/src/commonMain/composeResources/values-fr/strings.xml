@@ -369,6 +369,7 @@
     <string name="notifications_order_ready">Commande prete au retrait</string>
     <string name="notifications_sla_due">Rappel SLA</string>
     <string name="notifications_new_orders">Nouvelles commandes</string>
+    <string name="notifications_catalog_updates">Mises à jour du catalogue</string>
     <string name="notifications_sla_warnings">Alertes SLA</string>
     <string name="notifications_delivery_problems">Livraison / problemes</string>
     <string name="notifications_preferences">Préférences</string>
