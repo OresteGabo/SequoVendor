@@ -84,7 +84,6 @@ import kotlin.uuid.Uuid
 import org.jetbrains.compose.resources.StringResource
 import sequovendor.shared.generated.resources.*
 
-@OptIn(ExperimentalUuidApi::class)
 @Composable
 internal fun VendorOnboardingContent(
     user: CurrentUser,
