@@ -1,14 +1,18 @@
 package dev.orestegabo.sequovendor.ui.catalog
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -18,8 +22,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoActionButton as Button
+import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequovendor.core.catalog.CatalogOptionsWriteResult
 import dev.orestegabo.sequovendor.core.catalog.catalogProductCapabilities
 import dev.orestegabo.sequovendor.core.network.defaultNetworkJson
@@ -328,20 +334,29 @@ internal fun FoodOptionsEditor(
         val weight = appText(Res.string.selling_weight)
         val measure = appText(Res.string.selling_type_measure)
         val canAddMeasure = canAddGroup && groups.none { it.group.active && it.group.type == "MEASURE" }
-        if (!food) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!food) FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             if (capabilities.allowsSizes && !capabilities.sizesAreForShoes) {
-                TextButton(enabled = canAddGroup,
-                    onClick = { addGroup(clothing, "SIZE", listOf("XS", "S", "M", "L", "XL", "XXL")) }) { Text(clothing) }
+                SellingOptionPreset(clothing, enabled = canAddGroup) {
+                    addGroup(clothing, "SIZE", listOf("XS", "S", "M", "L", "XL", "XXL"))
+                }
             }
             if (capabilities.sizesAreForShoes || capabilities.allowsSizes && product.subcategory.isNullOrBlank()) {
-                TextButton(enabled = canAddGroup, onClick = { addGroup(shoes, "SIZE", (36..46).map(Int::toString)) }) { Text(shoes) }
+                SellingOptionPreset(shoes, enabled = canAddGroup) {
+                    addGroup(shoes, "SIZE", (36..46).map(Int::toString))
+                }
             }
-            TextButton(enabled = canAddGroup, onClick = { addGroup(color, "COLOR") }) { Text(color) }
-            TextButton(enabled = canAddGroup, onClick = { addGroup(pack, "SIZE", packLabels) }) { Text(pack) }
+            SellingOptionPreset(color, enabled = canAddGroup) { addGroup(color, "COLOR") }
+            SellingOptionPreset(pack, enabled = canAddGroup) { addGroup(pack, "SIZE", packLabels) }
             if (defaultMeasureUnit != null) {
-                TextButton(enabled = canAddMeasure, onClick = { addGroup(measure, "MEASURE", unit = defaultMeasureUnit) }) { Text(measure) }
-                TextButton(enabled = canAddMeasure,
-                    onClick = { addGroup(measure, "MEASURE", listOf("0.5", "1", "2", "5"), "KG") }) { Text(weight) }
+                SellingOptionPreset(measure, enabled = canAddMeasure) {
+                    addGroup(measure, "MEASURE", unit = defaultMeasureUnit)
+                }
+                SellingOptionPreset(weight, enabled = canAddMeasure) {
+                    addGroup(measure, "MEASURE", listOf("0.5", "1", "2", "5"), "KG")
+                }
             }
         }
         groups.forEachIndexed { index, group ->
@@ -383,6 +398,31 @@ internal fun FoodOptionsEditor(
                 draft.edited && !requiresPreparationType && !hasDuplicateDraftNames && groupsValid && measurePolicyValid,
             onClick = { draft.reviewedRevision?.let { onSave(it, requestedGroups) } },
         ) { Text(appText(Res.string.catalog_options_save)) }
+    }
+}
+
+@Composable
+private fun SellingOptionPreset(label: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier.clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .sizeIn(minWidth = SequoDesign.ControlHeight, minHeight = SequoDesign.ControlHeight),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = colors.surfaceContainerLow,
+            contentColor = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f),
+            border = BorderStroke(1.dp, colors.outlineVariant),
+        ) {
+            Text(
+                label,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                style = MaterialTheme.typography.labelLarge,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 

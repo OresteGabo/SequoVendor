@@ -16,9 +16,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import dev.orestegabo.sequo.design.SequoDesign
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
@@ -48,6 +50,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
@@ -63,7 +66,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import dev.orestegabo.sequo.design.SequoOutlineButton as OutlinedButton
+import dev.orestegabo.sequovendor.ui.components.VendorFieldLabel
+import dev.orestegabo.sequovendor.ui.components.VendorFormFieldShape
+import dev.orestegabo.sequovendor.ui.components.VendorLabeledTextField
 import dev.orestegabo.sequovendor.ui.components.VendorTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
@@ -105,20 +112,28 @@ import sequovendor.shared.generated.resources.catalog_remove_offer
 import sequovendor.shared.generated.resources.catalog_remove_offer_title
 import sequovendor.shared.generated.resources.catalog_remove_offer_detail
 import sequovendor.shared.generated.resources.catalog_offer_removed
-import sequovendor.shared.generated.resources.catalog_edit_save_as_draft
-import sequovendor.shared.generated.resources.catalog_edit_save_changes
+import sequovendor.shared.generated.resources.catalog_edit_bulky_hint
+import sequovendor.shared.generated.resources.catalog_edit_listing_active
+import sequovendor.shared.generated.resources.catalog_edit_listing_customer_visible
+import sequovendor.shared.generated.resources.catalog_edit_note_example
+import sequovendor.shared.generated.resources.catalog_edit_photo_tip_angles
+import sequovendor.shared.generated.resources.catalog_edit_photo_tip_lighting
+import sequovendor.shared.generated.resources.catalog_edit_photo_tip_real_item
+import sequovendor.shared.generated.resources.catalog_edit_reference_shared
+import sequovendor.shared.generated.resources.catalog_edit_photo_tips_title
+import sequovendor.shared.generated.resources.catalog_edit_pick_essential
+import sequovendor.shared.generated.resources.catalog_edit_shared_reference
+import sequovendor.shared.generated.resources.catalog_edit_shared_reference_hint
 import sequovendor.shared.generated.resources.catalog_edit_status_settings
 import dev.orestegabo.sequovendor.core.catalog.hasUnavailableRequiredOptions
 import dev.orestegabo.sequovendor.core.catalog.isDraft
 import dev.orestegabo.sequovendor.core.catalog.isMissingPhoto
 import dev.orestegabo.sequovendor.core.catalog.matchesCatalogFilter
-import sequovendor.shared.generated.resources.catalog_shared_hint
 import sequovendor.shared.generated.resources.catalog_shared_selected
 import sequovendor.shared.generated.resources.catalog_shared_unlink
 import sequovendor.shared.generated.resources.catalog_shared_unavailable
 import sequovendor.shared.generated.resources.catalog_shared_none
 import sequovendor.shared.generated.resources.catalog_shared_loading
-import sequovendor.shared.generated.resources.catalog_essentials_choose
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -139,6 +154,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.error as accessibilityError
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
@@ -1426,17 +1442,11 @@ private fun ProductEditorCard(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(
                     start = SequoDesign.ScreenGutter,
                     end = SequoDesign.ScreenGutter,
-                    top = 14.dp,
+                    top = 6.dp,
                     bottom = SequoDesign.SectionGap,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    appText(activeTab.heading),
-                    modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
                 if (mustReview || currentOffer == null) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                         if (currentOffer == null && isRefreshing) {
@@ -1474,6 +1484,7 @@ private fun ProductEditorCard(
                             )
                         }
                         CatalogEditorSection {
+                            CatalogEditorStepHeading(activeTab)
                             if (linkedPack) {
                                 Text(appText(Res.string.catalog_library_managed), style = MaterialTheme.typography.labelLarge)
                                 if (libraryItem != null) {
@@ -1488,23 +1499,9 @@ private fun ProductEditorCard(
                                 CatalogEditorInput(
                                     name, { name = it; showSuggestions = true }, Res.string.catalog_editor_name,
                                     modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Name)),
-                                    error = fieldErrors[CatalogEditorField.Name].takeIf { nameInvalid || reviewRequiredName }, enabled = !isSaving,
+                                    error = fieldErrors[CatalogEditorField.Name].takeIf { nameInvalid || reviewRequiredName },
+                                    enabled = !isSaving, compact = true, required = true,
                                 )
-                                sharedReference?.let { reference ->
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            appText(Res.string.catalog_shared_selected).replace("{name}", reference.name),
-                                            modifier = Modifier.weight(1f),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                        TextButton(onClick = {
-                                            encodedReference = null
-                                            referenceCleared = true
-                                            showSuggestions = false
-                                        }, enabled = !isSaving) { Text(appText(Res.string.catalog_shared_unlink)) }
-                                    }
-                                }
                                 if (showSuggestions && name.trim().length >= 2 && !nameInvalid) {
                                     when {
                                         suggestionsLoading -> Text(appText(Res.string.catalog_shared_loading), style = MaterialTheme.typography.bodySmall)
@@ -1521,32 +1518,50 @@ private fun ProductEditorCard(
                                         }
                                     }
                                 }
+                                CatalogEditorReferencePanel(
+                                    referenceName = sharedReference?.name,
+                                    enabled = !isSaving,
+                                    onUnlink = {
+                                        encodedReference = null
+                                        referenceCleared = true
+                                        showSuggestions = false
+                                    },
+                                    onChooseEssential = {
+                                        focusManager.clearFocus()
+                                        essentialsOpen = true
+                                    },
+                                )
                                 if (editCategoryCode || categoryInvalid) {
                                     CatalogEditorInput(
                                         category, { category = it }, Res.string.catalog_editor_category,
                                         modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Category)),
                                         error = fieldErrors[CatalogEditorField.Category], enabled = !isSaving && sharedReference == null,
+                                        compact = true,
                                     )
                                 }
-                                if (sharedReference == null) {
-                                    OutlinedButton(
-                                        onClick = { focusManager.clearFocus(); categoryPickerOpen = true },
-                                        enabled = !isSaving,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        if (category.isBlank() || editCategoryCode || categoryInvalid) {
-                                            Text(appText(Res.string.catalog_category_choose))
-                                        } else {
-                                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(appText(Res.string.catalog_category_label), style = MaterialTheme.typography.labelMedium)
-                                                Text(catalogCategoryLabel(category, language), style = MaterialTheme.typography.bodyLarge)
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    if (!editCategoryCode && !categoryInvalid && category.isNotBlank()) {
-                                        KeyValueRow(appText(Res.string.catalog_category_label), catalogCategoryLabel(category, language))
-                                    }
+                                CatalogEditorCategoryFields(
+                                    categoryField = {
+                                        val displayCategory = category.takeIf { it.isNotBlank() && !editCategoryCode && !categoryInvalid }
+                                            ?.let { catalogCategoryLabel(it, language) }
+                                        CatalogEditorCategoryField(
+                                            value = displayCategory,
+                                            enabled = !isSaving,
+                                            onChoose = if (sharedReference == null) ({
+                                                focusManager.clearFocus()
+                                                categoryPickerOpen = true
+                                            }) else null,
+                                        )
+                                    },
+                                    subcategoryField = {
+                                        CatalogEditorInput(
+                                            subcategory, { subcategory = it }, Res.string.catalog_editor_subcategory,
+                                            modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Subcategory)),
+                                            error = fieldErrors[CatalogEditorField.Subcategory], enabled = !isSaving,
+                                            compact = true, muted = sharedReference != null,
+                                        )
+                                    },
+                                )
+                                if (sharedReference != null) {
                                     Text(appText(Res.string.catalog_wizard_category_linked), style = MaterialTheme.typography.bodySmall)
                                     if (linkedCategoryMismatch) {
                                         OutlinedButton(onClick = { chooseReference(sharedReference) }, enabled = !isSaving) {
@@ -1555,14 +1570,10 @@ private fun ProductEditorCard(
                                     }
                                 }
                                 CatalogEditorInput(
-                                    subcategory, { subcategory = it }, Res.string.catalog_editor_subcategory,
-                                    modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Subcategory)),
-                                    error = fieldErrors[CatalogEditorField.Subcategory], enabled = !isSaving,
-                                )
-                                CatalogEditorInput(
                                     detail, { detail = it.catalogSingleParagraph() }, Res.string.catalog_editor_detail,
                                     modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Detail)),
-                                    error = fieldErrors[CatalogEditorField.Detail], enabled = !isSaving, minLines = 3,
+                                    error = fieldErrors[CatalogEditorField.Detail], enabled = !isSaving, minLines = 2,
+                                    compact = true,
                                 )
                             }
                             CatalogEditorInput(
@@ -1570,6 +1581,8 @@ private fun ProductEditorCard(
                                 if (preparationGuidance) Res.string.catalog_editor_preparation_guidance else Res.string.catalog_editor_option_hint,
                                 modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.OptionHint)),
                                 error = fieldErrors[CatalogEditorField.OptionHint], enabled = !isSaving,
+                                compact = true,
+                                placeholder = Res.string.catalog_edit_note_example.takeUnless { preparationGuidance },
                                 help = when {
                                     acceptsPreparationNotes -> Res.string.catalog_editor_preparation_guidance_note_help
                                     hasPreparationOptions -> Res.string.catalog_editor_preparation_guidance_help
@@ -1603,14 +1616,6 @@ private fun ProductEditorCard(
                                 }
                             }
                         }
-                        if (!linkedPack) {
-                            CatalogEditorSection {
-                                Text(appText(Res.string.catalog_shared_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                OutlinedButton(onClick = { focusManager.clearFocus(); essentialsOpen = true }, enabled = !isSaving, modifier = Modifier.fillMaxWidth()) {
-                                    Text(appText(Res.string.catalog_essentials_choose))
-                                }
-                            }
-                        }
                         if (onPreviewProduct != null) {
                             TextButton(onClick = onPreviewProduct, enabled = !isSaving) {
                                 Icon(Icons.Outlined.Visibility, contentDescription = null, modifier = Modifier.padding(end = 7.dp).size(18.dp))
@@ -1620,6 +1625,7 @@ private fun ProductEditorCard(
                     }
                     CatalogEditorTab.Pricing -> {
                         CatalogEditorSection {
+                            CatalogEditorStepHeading(activeTab)
                             CatalogEditorInput(
                                 price, { price = it }, Res.string.catalog_editor_price,
                                 modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Price)),
@@ -1674,35 +1680,36 @@ private fun ProductEditorCard(
                         }
                     }
                     CatalogEditorTab.Photos -> {
-                        if (linkedPack) {
-                            CatalogEditorSection { PublishedPackPhotos(currentOffer, loadConfirmedPhoto) }
-                        } else if (currentOffer != null) {
-                            if (readFailure != null && !isRefreshing &&
-                                (confirmedGallery?.revision ?: Long.MIN_VALUE) > (currentOffer.revision ?: Long.MIN_VALUE)
-                            ) {
-                                VendorInlineError(appText(readFailure.userMessage))
-                                OutlinedButton(onClick = onRefresh, enabled = !isSaving) {
-                                    Text(appText(Res.string.catalog_editor_refresh_offer))
-                                }
-                            }
-                            val offerImageUrl = currentOffer.imageUrl
-                            val previewLoader: (suspend (CatalogProduct) -> ByteArray?)? = if (offerImageUrl?.startsWith("/api/catalog/products/") == true) {
-                                loadConfirmedPhoto
-                            } else if (offerImageUrl?.startsWith("https://") == true && galleryActions != null) {
-                                { offer ->
-                                    val gallery = confirmedGallery?.takeIf { it.productId == offer.id && it.revision == offer.revision }
-                                        ?: (galleryActions.load(offer) as? ApiResult.Success)?.value
-                                    val coverId = gallery?.coverId
-                                    val cover = gallery?.images?.firstOrNull {
-                                        it.id == coverId && it.moderationStatus.equals("Approved", ignoreCase = true)
-                                    }
-                                    cover?.let { approvedCover ->
-                                        approvedCover.publicUrl?.takeIf { it == offerImageUrl }
-                                            ?.let { source -> galleryActions.loadImage(offer, approvedCover.id, source) }
+                        CatalogEditorSection {
+                            CatalogEditorStepHeading(activeTab)
+                            if (linkedPack) {
+                                PublishedPackPhotos(currentOffer, loadConfirmedPhoto)
+                            } else if (currentOffer != null) {
+                                if (readFailure != null && !isRefreshing &&
+                                    (confirmedGallery?.revision ?: Long.MIN_VALUE) > (currentOffer.revision ?: Long.MIN_VALUE)
+                                ) {
+                                    VendorInlineError(appText(readFailure.userMessage))
+                                    OutlinedButton(onClick = onRefresh, enabled = !isSaving) {
+                                        Text(appText(Res.string.catalog_editor_refresh_offer))
                                     }
                                 }
-                            } else null
-                            CatalogEditorSection {
+                                val offerImageUrl = currentOffer.imageUrl
+                                val previewLoader: (suspend (CatalogProduct) -> ByteArray?)? = if (offerImageUrl?.startsWith("/api/catalog/products/") == true) {
+                                    loadConfirmedPhoto
+                                } else if (offerImageUrl?.startsWith("https://") == true && galleryActions != null) {
+                                    { offer ->
+                                        val gallery = confirmedGallery?.takeIf { it.productId == offer.id && it.revision == offer.revision }
+                                            ?: (galleryActions.load(offer) as? ApiResult.Success)?.value
+                                        val coverId = gallery?.coverId
+                                        val cover = gallery?.images?.firstOrNull {
+                                            it.id == coverId && it.moderationStatus.equals("Approved", ignoreCase = true)
+                                        }
+                                        cover?.let { approvedCover ->
+                                            approvedCover.publicUrl?.takeIf { it == offerImageUrl }
+                                                ?.let { source -> galleryActions.loadImage(offer, approvedCover.id, source) }
+                                        }
+                                    }
+                                } else null
                                 CatalogPhotoPanel(
                                     product = currentOffer,
                                     captureState = captureState,
@@ -1719,55 +1726,49 @@ private fun ProductEditorCard(
                                     onManageGallery = galleryActions?.let { { galleryMode = CatalogGalleryMode.Gallery } },
                                     onChooseApprovedReference = galleryActions?.let { { galleryMode = CatalogGalleryMode.ApprovedReferences } },
                                 )
+                                if (onAttachPhoto != null) CatalogEditorPhotoTips()
+                            } else {
+                                Text(appText(Res.string.catalog_editor_draft_media), style = MaterialTheme.typography.bodySmall)
                             }
-                        } else {
-                            Text(appText(Res.string.catalog_editor_draft_media), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     CatalogEditorTab.Stock -> {
-                        if (currentOffer != null && onSetProductActive != null && onSetProductAvailability != null) {
-                            val failure = availabilityReceipt?.error
-                            CatalogAvailabilityPanel(
-                                offer = currentOffer,
-                                publicationBlocker = activationBlocker,
-                                enabled = !isSaving && !isRefreshing,
-                                saving = isSaving && offerBeforeAvailabilityChange != null,
-                                failure = failure,
-                                awaitingRefresh = failure?.code != ProductLibraryOfferAlreadyLinked &&
-                                    (failure?.statusCode == 409 || failure?.statusCode == 412) &&
-                                    availabilityReceipt.reviewedRevision == currentOffer.revision,
-                                onSetActive = { active ->
-                                    offerBeforeAvailabilityChange = currentOffer
-                                    onSetProductActive(currentOffer, active)
-                                },
-                                onSetOutOfStock = { outOfStock ->
-                                    offerBeforeAvailabilityChange = currentOffer
-                                    onSetProductAvailability(currentOffer, outOfStock)
-                                },
-                                onRefresh = onRefresh,
-                            )
-                        }
-                        if (editsListingWithDetails) {
-                            CatalogEditorSection {
-                                CatalogSwitch(Res.string.catalog_editor_available_for_sale, available, canToggleAvailability) { available = it }
-                                if (missingRequiredPhoto && currentOffer?.status != CatalogProductStatus.ACTIVE) {
-                                    Text(
-                                        appText(Res.string.catalog_photo_pending),
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-                                }
-                            }
-                        } else if (missingRequiredPhoto && currentOffer?.status != CatalogProductStatus.ACTIVE) {
-                            Text(appText(Res.string.catalog_photo_pending), style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (!linkedPack && !isLocalDraft && currentOffer != null && onSaveOptions != null) {
-                            CatalogEditorSection {
-                                FoodOptionsEditor(currentOffer, isSaving, isRefreshing, optionsWriteResult, onRefresh, onSaveOptions)
-                            }
-                        } else if (product.draftTargetId != null && currentOffer == null) {
-                            Text(appText(Res.string.catalog_editor_draft_media), style = MaterialTheme.typography.bodySmall)
-                        }
                         CatalogEditorSection {
+                            CatalogEditorStepHeading(activeTab)
+                            Text(
+                                appText(Res.string.catalog_editor_availability),
+                                modifier = Modifier.semantics { heading() },
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            if (currentOffer != null && onSetProductActive != null && onSetProductAvailability != null) {
+                                val failure = availabilityReceipt?.error
+                                CatalogAvailabilityPanel(
+                                    offer = currentOffer,
+                                    publicationBlocker = activationBlocker,
+                                    enabled = !isSaving && !isRefreshing,
+                                    saving = isSaving && offerBeforeAvailabilityChange != null,
+                                    failure = failure,
+                                    awaitingRefresh = failure?.code != ProductLibraryOfferAlreadyLinked &&
+                                        (failure?.statusCode == 409 || failure?.statusCode == 412) &&
+                                        availabilityReceipt.reviewedRevision == currentOffer.revision,
+                                    onSetActive = { active ->
+                                        offerBeforeAvailabilityChange = currentOffer
+                                        onSetProductActive(currentOffer, active)
+                                    },
+                                    onSetOutOfStock = { outOfStock ->
+                                        offerBeforeAvailabilityChange = currentOffer
+                                        onSetProductAvailability(currentOffer, outOfStock)
+                                    },
+                                    onRefresh = onRefresh,
+                                )
+                            }
+                            if (editsListingWithDetails) {
+                                CatalogSwitch(Res.string.catalog_editor_available_for_sale, available, canToggleAvailability) { available = it }
+                            }
+                            if (missingRequiredPhoto && currentOffer?.status != CatalogProductStatus.ACTIVE) {
+                                Text(appText(Res.string.catalog_photo_pending), style = MaterialTheme.typography.bodySmall)
+                            }
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
                             Text(appText(Res.string.catalog_editor_delivery_attributes), modifier = Modifier.semantics { heading() },
                                 style = MaterialTheme.typography.titleMedium)
                             if (capacityAllowed) {
@@ -1777,6 +1778,7 @@ private fun ProductEditorCard(
                                     enabled = !isSaving, decimal = true,
                                     error = Res.string.catalog_wizard_capacity_invalid.takeIf { invalidVolume },
                                     help = Res.string.catalog_wizard_capacity_help,
+                                    compact = true, unit = if (volumeUnit == CatalogVolumeUnit.ML) "mL" else "L",
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     CatalogVolumeUnit.entries.forEach { unit ->
@@ -1789,7 +1791,6 @@ private fun ProductEditorCard(
                                     }
                                 }
                             }
-                            CatalogCheckbox(Res.string.catalog_editor_bulky, bulky, !isSaving, onCheckedChange = { bulky = it })
                             if (automaticDeliveryWeight) {
                                 Text(appText(Res.string.catalog_wizard_automatic_clothing_weight),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1799,51 +1800,175 @@ private fun ProductEditorCard(
                                     modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus.getValue(CatalogEditorField.Weight)),
                                     error = fieldErrors[CatalogEditorField.Weight], enabled = !isSaving, numeric = true,
                                     help = Res.string.catalog_editor_delivery_weight_hint,
+                                    compact = true, unit = "g",
                                 )
                             }
-                        }
-                        if (isLocalDraft && onDiscardDraft != null) {
-                            TextButton(onClick = { confirmDiscard = true }, enabled = !isSaving, modifier = Modifier.fillMaxWidth()) {
-                                Text(appText(Res.string.catalog_editor_discard_draft))
+                            CatalogCheckbox(Res.string.catalog_editor_bulky, bulky, !isSaving,
+                                help = Res.string.catalog_edit_bulky_hint, onCheckedChange = { bulky = it })
+                            if (!linkedPack && !isLocalDraft && currentOffer != null && onSaveOptions != null) {
+                                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                FoodOptionsEditor(currentOffer, isSaving, isRefreshing, optionsWriteResult, onRefresh, onSaveOptions)
+                            } else if (product.draftTargetId != null && currentOffer == null) {
+                                Text(appText(Res.string.catalog_editor_draft_media), style = MaterialTheme.typography.bodySmall)
                             }
-                        }
-                        if (currentOffer?.revision != null) {
-                            TextButton(
-                                onClick = { removalTarget = currentOffer },
-                                enabled = !isSaving && !isRefreshing && readFailure == null,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            ) { Text(appText(Res.string.catalog_remove_offer)) }
                         }
                     }
                 }
             }
         }
-        HorizontalDivider()
         if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) {
+            HorizontalDivider()
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.Center,
             ) {
                 TextButton(onClick = { focusManager.clearFocus(); keyboard?.hide() }) {
                     Text(appText(Res.string.catalog_wizard_hide_keyboard))
                 }
             }
         } else {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            CatalogEditorStepActions(
+                activeTab = activeTab,
+                onSelectStep = ::selectTab,
+                onSaveOffer = { if (validate(forOnlineSave = true)) onSave(editedProduct()) },
+                onSaveDraft = { if (validate(forOnlineSave = false)) onSaveDraft(editedProduct()) },
+                onDiscardDraft = if (isLocalDraft && onDiscardDraft != null) ({ confirmDiscard = true }) else null,
+                onRemove = currentOffer?.takeIf { it.revision != null && !isRefreshing && readFailure == null }
+                    ?.let { offer -> { removalTarget = offer } },
+                canSaveOffer = canSaveOnline,
+                saving = isSaving,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CatalogEditorReferencePanel(
+    referenceName: String?,
+    enabled: Boolean,
+    onUnlink: () -> Unit,
+    onChooseEssential: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                appText(Res.string.catalog_edit_shared_reference),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            HorizontalDivider()
+            if (referenceName != null) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(referenceName, style = MaterialTheme.typography.bodyLarge)
+                    VendorStatusBadge(appText(Res.string.catalog_edit_reference_shared), VendorStatusTone.Neutral)
+                }
+            }
+            Text(appText(Res.string.catalog_edit_shared_reference_hint),
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            HorizontalDivider()
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = if (referenceName != null) Arrangement.SpaceBetween else Arrangement.Start,
             ) {
-                Button(
-                    onClick = { if (validate(forOnlineSave = true)) onSave(editedProduct()) },
-                    enabled = canSaveOnline,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(appText(Res.string.catalog_edit_save_changes)) }
-                OutlinedButton(
-                    onClick = { if (validate(forOnlineSave = false)) onSaveDraft(editedProduct()) },
-                    enabled = !isSaving,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(appText(Res.string.catalog_edit_save_as_draft)) }
+                if (referenceName != null) {
+                    TextButton(onClick = onUnlink, enabled = enabled,
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.error)) {
+                        Text(appText(Res.string.catalog_shared_unlink))
+                    }
+                }
+                TextButton(onClick = onChooseEssential, enabled = enabled) {
+                    Text(appText(Res.string.catalog_edit_pick_essential))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogEditorCategoryField(value: String?, enabled: Boolean, onChoose: (() -> Unit)?) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = if (onChoose == null) Modifier else {
+        Modifier.clip(VendorFormFieldShape).clickable(enabled = enabled, role = Role.Button, onClick = onChoose)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        VendorFieldLabel(appText(Res.string.catalog_category_label))
+        Surface(
+            modifier = Modifier.fillMaxWidth().then(interaction),
+            shape = VendorFormFieldShape,
+            color = if (onChoose == null) colors.surfaceContainerLow else colors.surface,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+        ) {
+            Row(
+                Modifier.heightIn(min = SequoDesign.ControlHeight).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    value ?: appText(Res.string.catalog_category_choose).takeIf { onChoose != null }.orEmpty(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (onChoose == null || value == null) colors.onSurfaceVariant else colors.onSurface,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogEditorCategoryFields(
+    categoryField: @Composable () -> Unit,
+    subcategoryField: @Composable () -> Unit,
+) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth.value / fontScale >= 265f) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(Modifier.weight(1f)) { categoryField() }
+                Column(Modifier.weight(1f)) { subcategoryField() }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                categoryField()
+                subcategoryField()
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogEditorPhotoTips() {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.tertiary)
+                Text(appText(Res.string.catalog_edit_photo_tips_title), style = MaterialTheme.typography.titleSmall)
+            }
+            for (tip in listOf(Res.string.catalog_edit_photo_tip_angles, Res.string.catalog_edit_photo_tip_lighting,
+                Res.string.catalog_edit_photo_tip_real_item)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("•", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Text(appText(tip), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
             }
         }
     }
@@ -1886,54 +2011,59 @@ private fun CatalogAvailabilityPanel(
     val conflict = failure?.statusCode == 409 || failure?.statusCode == 412
     val canChange = enabled && offer.revision != null && !awaitingRefresh
     val canSetActive = canChange && (active || !offer.photoRequired || !offer.imageUrl.isNullOrBlank())
-    CatalogEditorSection {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .toggleable(value = active, enabled = canSetActive, role = Role.Switch, onValueChange = onSetActive),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(appText(Res.string.catalog_availability_listing), style = MaterialTheme.typography.titleSmall)
-                Text(offer.status.label(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = active, enabled = canSetActive, role = Role.Switch, onValueChange = onSetActive),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(appText(if (active) Res.string.catalog_edit_listing_active else Res.string.catalog_availability_listing),
+                style = MaterialTheme.typography.titleSmall)
+            val visibility = when {
+                active -> appText(Res.string.catalog_edit_listing_customer_visible)
+                else -> offer.status.label()
             }
-            Switch(checked = active, onCheckedChange = null, enabled = canSetActive)
+            Text(visibility,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(appText(Res.string.catalog_availability_listing_hint),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (!active && !saving && publicationBlocker != null) CatalogPublishingHelp(publicationBlocker)
-        HorizontalDivider()
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(appText(Res.string.catalog_stock), style = MaterialTheme.typography.titleSmall)
-                Text(appText(offer.stockLabel()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            OutlinedButton(enabled = canChange, onClick = { onSetOutOfStock(!offer.outOfStock) }) {
-                Text(appText(if (offer.outOfStock) Res.string.catalog_availability_set_in_stock else Res.string.catalog_availability_set_out_of_stock))
-            }
+        Switch(checked = active, onCheckedChange = null, enabled = canSetActive)
+    }
+    Text(appText(Res.string.catalog_availability_listing_hint),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (!active && !saving && publicationBlocker != null) CatalogPublishingHelp(publicationBlocker)
+    HorizontalDivider()
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(appText(Res.string.catalog_stock), style = MaterialTheme.typography.titleSmall)
+            VendorStatusBadge(appText(offer.stockLabel()),
+                if (offer.outOfStock) VendorStatusTone.Attention else VendorStatusTone.Active)
         }
-        Text(appText(Res.string.catalog_availability_stock_hint),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (offer.hasUnavailableRequiredOptions()) {
-            Text(appText(Res.string.catalog_options_unavailable), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error)
+        OutlinedButton(enabled = canChange, onClick = { onSetOutOfStock(!offer.outOfStock) }) {
+            Text(appText(if (offer.outOfStock) Res.string.catalog_availability_set_in_stock else Res.string.catalog_availability_set_out_of_stock))
         }
-        if (saving) VendorLoadingIndicator(appText(Res.string.catalog_availability_saving))
-        if (offer.revision == null || failure != null) {
-            val label = when {
-                failure?.code == ProductLibraryOfferAlreadyLinked -> Res.string.catalog_library_already_linked
-                offer.revision == null || conflict -> Res.string.catalog_availability_stale
-                failure?.statusCode == 400 || failure?.statusCode == 422 -> Res.string.catalog_availability_invalid
-                else -> failure?.userMessage ?: Res.string.catalog_availability_invalid
-            }
-            VendorInlineError(appText(label))
-            TextButton(onClick = onRefresh, enabled = enabled) { Text(appText(Res.string.catalog_editor_refresh_offer)) }
+    }
+    Text(appText(Res.string.catalog_availability_stock_hint),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (offer.hasUnavailableRequiredOptions()) {
+        Text(appText(Res.string.catalog_options_unavailable), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error)
+    }
+    if (saving) VendorLoadingIndicator(appText(Res.string.catalog_availability_saving))
+    if (offer.revision == null || failure != null) {
+        val label = when {
+            failure?.code == ProductLibraryOfferAlreadyLinked -> Res.string.catalog_library_already_linked
+            offer.revision == null || conflict -> Res.string.catalog_availability_stale
+            failure?.statusCode == 400 || failure?.statusCode == 422 -> Res.string.catalog_availability_invalid
+            else -> failure?.userMessage ?: Res.string.catalog_availability_invalid
         }
+        VendorInlineError(appText(label))
+        TextButton(onClick = onRefresh, enabled = enabled) { Text(appText(Res.string.catalog_editor_refresh_offer)) }
     }
 }
 
@@ -2088,39 +2218,75 @@ internal fun CatalogEditorInput(
     minLines: Int = 1,
     help: StringResource? = null,
     decimal: Boolean = false,
+    compact: Boolean = false,
+    required: Boolean = false,
+    muted: Boolean = false,
+    unit: String? = null,
+    placeholder: StringResource? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     val message = error?.let { appText(it) }
-    VendorTextField(
-        value = value,
-        onValueChange = { onValueChange(it.take(2_000)) },
-        label = { Text(appText(label)) },
-        singleLine = minLines == 1,
-        minLines = minLines,
-        enabled = enabled,
-        isError = error != null,
-        supportingText = when {
-            message != null -> {
-                { Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-            }
-            help != null -> {
-                { Text(appText(help)) }
-            }
-            else -> null
+    val fieldModifier = if (message == null) modifier else modifier.semantics { accessibilityError(message) }
+    val supportingText: (@Composable () -> Unit)? = when {
+        message != null -> {
+            { Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        }
+        help != null -> {
+            { Text(appText(help)) }
+        }
+        else -> null
+    }
+    val keyboard = KeyboardOptions(
+        keyboardType = when {
+            decimal -> KeyboardType.Decimal
+            numeric -> KeyboardType.Number
+            else -> KeyboardType.Text
         },
-        keyboardOptions = KeyboardOptions(
-            keyboardType = when {
-                decimal -> KeyboardType.Decimal
-                numeric -> KeyboardType.Number
-                else -> KeyboardType.Text
-            },
-            imeAction = if (minLines == 1) ImeAction.Next else ImeAction.Default,
-        ),
-        modifier = if (message == null) modifier else modifier.semantics { accessibilityError(message) },
+        imeAction = if (minLines == 1) ImeAction.Next else ImeAction.Default,
     )
+    val labelText = appText(label)
+    if (compact) {
+        VendorLabeledTextField(
+            value = value,
+            onValueChange = { onValueChange(it.take(2_000)) },
+            label = labelText,
+            modifier = fieldModifier,
+            enabled = enabled,
+            required = required,
+            muted = muted,
+            unit = unit,
+            placeholder = placeholder?.let { appText(it) },
+            trailingIcon = trailingIcon,
+            isError = error != null,
+            supportingText = supportingText,
+            keyboardOptions = keyboard,
+            minLines = minLines,
+        )
+    } else {
+        VendorTextField(
+            value = value,
+            onValueChange = { onValueChange(it.take(2_000)) },
+            label = { Text(labelText) },
+            trailingIcon = trailingIcon,
+            singleLine = minLines == 1,
+            minLines = minLines,
+            enabled = enabled,
+            isError = error != null,
+            supportingText = supportingText,
+            keyboardOptions = keyboard,
+            modifier = fieldModifier,
+        )
+    }
 }
 
 @Composable
-internal fun CatalogSwitch(label: StringResource, checked: Boolean, enabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
+internal fun CatalogSwitch(
+    label: StringResource,
+    checked: Boolean,
+    enabled: Boolean,
+    help: StringResource? = null,
+    onCheckedChange: (Boolean) -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
             value = checked,
@@ -2131,13 +2297,27 @@ internal fun CatalogSwitch(label: StringResource, checked: Boolean, enabled: Boo
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(appText(label), modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(appText(label))
+            if (help != null) {
+                Text(
+                    appText(help), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
 @Composable
-internal fun CatalogCheckbox(label: StringResource, checked: Boolean, enabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
+internal fun CatalogCheckbox(
+    label: StringResource,
+    checked: Boolean,
+    enabled: Boolean,
+    help: StringResource? = null,
+    onCheckedChange: (Boolean) -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
             value = checked,
@@ -2149,7 +2329,12 @@ internal fun CatalogCheckbox(label: StringResource, checked: Boolean, enabled: B
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
-        Text(appText(label))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(appText(label))
+            if (help != null) {
+                Text(appText(help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 

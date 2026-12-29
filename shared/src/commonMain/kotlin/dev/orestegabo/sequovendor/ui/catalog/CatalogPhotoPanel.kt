@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -47,8 +48,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import dev.orestegabo.sequo.design.SequoActionButton
-import dev.orestegabo.sequo.design.SequoOutlineButton
+import dev.orestegabo.sequovendor.ui.components.VendorFormButton
 import dev.orestegabo.sequovendor.core.catalog.CatalogCameraUploadTarget
 import dev.orestegabo.sequovendor.core.catalog.isMissingPhoto
 import dev.orestegabo.sequovendor.core.network.ApiFailure
@@ -78,6 +78,7 @@ import sequovendor.shared.generated.resources.catalog_photo_add_to_gallery
 import sequovendor.shared.generated.resources.catalog_photo_added_to_gallery
 import sequovendor.shared.generated.resources.catalog_gallery_photo_limit
 import sequovendor.shared.generated.resources.catalog_gallery_stale
+import sequovendor.shared.generated.resources.catalog_edit_main_photo
 import sequovendor.shared.generated.resources.catalog_editor_photo_status
 import sequovendor.shared.generated.resources.catalog_generic_photo
 import sequovendor.shared.generated.resources.catalog_gallery_manage
@@ -194,7 +195,11 @@ internal fun CatalogPhotoPanel(
     ) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
             itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(appText(Res.string.catalog_editor_photo_status), style = MaterialTheme.typography.labelLarge)
+            Text(
+                appText(if (hasCover) Res.string.catalog_photo_current else Res.string.catalog_editor_photo_status),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleSmall,
+            )
             VendorStatusBadge(appText(product.photoStatusLabel()), when {
                 product.isMissingPhoto() -> VendorStatusTone.Attention
                 product.cameraVerified -> VendorStatusTone.Active
@@ -228,7 +233,7 @@ internal fun CatalogPhotoPanel(
                 )
             }
             if (notice == Res.string.catalog_camera_permission_denied) {
-                SequoOutlineButton(
+                VendorFormButton(
                     onClick = {
                         captureState.settingsUnavailable = false
                         captureState.openSettings()
@@ -259,7 +264,7 @@ internal fun CatalogPhotoPanel(
         }
         if (submittedCapture != null) {
             val preview = rememberPhotoPreview(submittedCapture) { submittedCapture.jpeg }
-            PhotoPreview(Res.string.catalog_photo_pending_preview, preview)
+            PhotoPreview(preview, headingLabel = Res.string.catalog_photo_pending_preview)
             val uploadLabel = when {
                 failedUpload?.requiresNewCapture == true || onSubmit == null -> null
                 failedUpload != null -> appText(Res.string.catalog_photo_retry_upload)
@@ -270,7 +275,8 @@ internal fun CatalogPhotoPanel(
                 firstLabel = uploadLabel,
                 secondLabel = appText(Res.string.catalog_photo_retake),
                 firstAction = { label, modifier ->
-                    SequoActionButton(
+                    VendorFormButton(
+                        primary = true,
                         onClick = { onSubmit?.invoke(submittedCapture, captureState.target) },
                         enabled = canChangePhoto && preview is PhotoPreviewState.Ready,
                         modifier = modifier,
@@ -281,7 +287,7 @@ internal fun CatalogPhotoPanel(
                     }
                 },
                 secondAction = { label, modifier ->
-                    SequoOutlineButton(
+                    VendorFormButton(
                         onClick = {
                             captureState.notice = null
                             captureState.openCamera()
@@ -319,7 +325,7 @@ internal fun CatalogPhotoPanel(
                 } else null,
                 secondLabel = if (onManageGallery != null) appText(Res.string.catalog_gallery_manage) else null,
                 firstAction = { label, modifier ->
-                    SequoOutlineButton(
+                    VendorFormButton(
                         onClick = {
                             captureState.notice = null
                             captureState.target = if (hasCover) CatalogCameraUploadTarget.Gallery else CatalogCameraUploadTarget.Cover
@@ -340,7 +346,7 @@ internal fun CatalogPhotoPanel(
                 },
             )
             if (isGeneric && onChooseApprovedReference != null) {
-                SequoOutlineButton(
+                VendorFormButton(
                     onClick = onChooseApprovedReference,
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
@@ -395,7 +401,7 @@ private fun CatalogPhotoActions(
 
 @Composable
 private fun CatalogManageGalleryButton(label: String, onClick: () -> Unit, enabled: Boolean, modifier: Modifier) {
-    SequoOutlineButton(onClick = onClick, enabled = enabled, modifier = modifier, contentPadding = PhotoActionPadding) {
+    VendorFormButton(onClick = onClick, enabled = enabled, modifier = modifier, contentPadding = PhotoActionPadding) {
         Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
         Text(label)
     }
@@ -429,7 +435,7 @@ private fun ConfirmedPhotoPreview(product: CatalogProduct, loadPhoto: suspend (C
     var retries by remember(product.id, product.imageUrl, product.capturedAtLabel) { mutableStateOf(0) }
     val requestKey = listOf(product.id, product.imageUrl, product.capturedAtLabel, product.cameraVerified, retries)
     val preview = rememberPhotoPreview(requestKey) { loadPhoto(product) }
-    PhotoPreview(Res.string.catalog_photo_current, preview)
+    PhotoPreview(preview, cover = true)
     if (preview is PhotoPreviewState.Unavailable) {
         TextButton(onClick = { retries++ }) { Text(appText(Res.string.catalog_photo_retry_preview)) }
     }
@@ -474,11 +480,13 @@ internal fun rememberPhotoPreview(requestKey: Any, imageBytes: suspend () -> Byt
 
 @Composable
 private fun PhotoPreview(
-    label: StringResource,
     state: PhotoPreviewState,
+    headingLabel: StringResource? = null,
+    cover: Boolean = false,
 ) {
-    val title = appText(label)
-    Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge)
+    headingLabel?.let { label ->
+        Text(appText(label), modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge)
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         Surface(
             modifier = Modifier.fillMaxWidth().height((maxWidth * 0.625f).coerceIn(116.dp, 224.dp)),
@@ -491,7 +499,23 @@ private fun PhotoPreview(
             ) {
                 when (state) {
                     PhotoPreviewState.Loading -> Text(appText(Res.string.catalog_photo_loading_preview), style = MaterialTheme.typography.bodySmall)
-                    is PhotoPreviewState.Ready -> Image(state.bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    is PhotoPreviewState.Ready -> {
+                        Image(state.bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        if (cover) {
+                            Surface(
+                                modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.inverseSurface,
+                                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                            ) {
+                                Text(
+                                    appText(Res.string.catalog_edit_main_photo),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                    }
                     PhotoPreviewState.Unavailable -> Text(appText(Res.string.catalog_photo_preview_unavailable), style = MaterialTheme.typography.bodySmall)
                 }
             }
