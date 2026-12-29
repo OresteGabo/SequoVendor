@@ -114,6 +114,16 @@ class CatalogApiClient(
         PatchCatalogProductRequest(expectedRevision = expectedRevision, outOfStock = outOfStock),
     )
 
+    internal suspend fun updateAvailability(
+        merchantId: String,
+        productId: String,
+        request: CatalogAvailabilityRequest,
+    ): CatalogProduct =
+        httpClient.put(NetworkConfig.apiUrl("merchant/catalog/products/$productId/availability", baseUrl)) {
+            parameter("merchantId", merchantId)
+            setBody(request)
+        }.body<CatalogProductDto>().toDomain()
+
     internal suspend fun patchMerchantProduct(
         productId: String,
         merchantId: String?,

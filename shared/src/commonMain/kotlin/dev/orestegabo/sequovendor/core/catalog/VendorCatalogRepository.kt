@@ -52,6 +52,12 @@ interface VendorCatalogRepository {
         active: Boolean,
     ): ApiResult<CatalogProduct>
 
+    suspend fun updateAvailability(
+        merchantId: String,
+        product: CatalogProduct,
+        change: CatalogAvailabilityChange,
+    ): ApiResult<VendorCatalogDraftResult>
+
     suspend fun deactivateDraftLocally(
         merchantId: String,
         product: CatalogProduct,
@@ -302,6 +308,38 @@ class NetworkVendorCatalogRepository internal constructor(
                 } ?: return result
             }
         }
+        return finishArchive(merchantId, archived)
+    }
+
+    override suspend fun updateAvailability(
+        merchantId: String,
+        product: CatalogProduct,
+        change: CatalogAvailabilityChange,
+    ): ApiResult<VendorCatalogDraftResult> {
+        val result = updateOffer(merchantId, product) { revision ->
+            val request = CatalogAvailabilityRequest(
+                expectedRevision = revision,
+                availability = change.availability,
+                estimatedRestockDate = change.estimatedRestockDate,
+                pauseReason = change.pauseReason,
+            )
+            apiClient.updateAvailability(merchantId, product.id, request).also { check(change.matches(it)) }
+        }
+        val confirmed = when (result) {
+            is ApiResult.Success -> result.value
+            is ApiResult.Failure -> {
+                if (!result.error.mayHaveSavedCatalogWrite()) return result
+                val revision = product.revision ?: return result
+                (readPatchedProduct(merchantId, product.id) as? ApiResult.Success)?.value?.takeIf {
+                    it.merchantId == merchantId && it.revision?.let { saved -> saved >= revision } == true && change.matches(it)
+                } ?: return result
+            }
+        }
+        return if (change.availability == CatalogAvailability.ARCHIVED) finishArchive(merchantId, confirmed)
+        else ApiResult.Success(VendorCatalogDraftResult(confirmed, CatalogDraftState.SERVER_SYNCED))
+    }
+
+    private suspend fun finishArchive(merchantId: String, archived: CatalogProduct): ApiResult<VendorCatalogDraftResult> {
         val cleanup = when (val loaded = loadDrafts(merchantId)) {
             is ApiResult.Failure -> loaded
             is ApiResult.Success -> drafts.removeForOffer(merchantId, archived.id)
@@ -528,22 +566,59 @@ class FakeVendorCatalogRepository(
         merchantId: String,
         product: CatalogProduct,
         outOfStock: Boolean,
-    ): ApiResult<CatalogProduct> = updateOffer(merchantId, product) { it.copy(outOfStock = outOfStock) }
+    ): ApiResult<CatalogProduct> = updateOffer(merchantId, product) {
+        it.copy(
+            availability = null,
+            outOfStock = outOfStock,
+            estimatedRestockDate = it.estimatedRestockDate.takeIf { _ -> outOfStock },
+        )
+    }
 
     override suspend fun setProductActive(
         merchantId: String,
         product: CatalogProduct,
         active: Boolean,
-    ): ApiResult<CatalogProduct> = updateOffer(merchantId, product) { it.copy(status = publicationStatus(active)) }
+    ): ApiResult<CatalogProduct> = updateOffer(merchantId, product) {
+        it.copy(
+            status = publicationStatus(active),
+            availability = null,
+            estimatedRestockDate = it.estimatedRestockDate.takeIf { _ -> active },
+            pauseReason = null,
+        )
+    }
 
     override suspend fun archiveProduct(merchantId: String, product: CatalogProduct): ApiResult<VendorCatalogDraftResult> =
-        when (val result = updateOffer(merchantId, product) { it.copy(status = CatalogProductStatus.ARCHIVED) }) {
+        updateAvailability(merchantId, product, CatalogAvailabilityChange(CatalogAvailability.ARCHIVED))
+
+    override suspend fun updateAvailability(
+        merchantId: String,
+        product: CatalogProduct,
+        change: CatalogAvailabilityChange,
+    ): ApiResult<VendorCatalogDraftResult> {
+        val status = when (change.availability) {
+            CatalogAvailability.IN_STOCK, CatalogAvailability.OUT_OF_STOCK -> CatalogProductStatus.ACTIVE
+            CatalogAvailability.PAUSED -> CatalogProductStatus.INACTIVE
+            CatalogAvailability.ARCHIVED -> CatalogProductStatus.ARCHIVED
+        }
+        return when (val result = updateOffer(merchantId, product) {
+            it.copy(
+                status = status,
+                availability = change.availability,
+                outOfStock = change.availability == CatalogAvailability.OUT_OF_STOCK,
+                estimatedRestockDate = change.estimatedRestockDate,
+                pauseReason = change.pauseReason,
+            )
+        }) {
             is ApiResult.Failure -> result
             is ApiResult.Success -> {
-                localProducts = localProducts.filterNot { it.merchantId == merchantId && it.draftTargetId == product.id }
-                ApiResult.Success(VendorCatalogDraftResult(result.value, CatalogDraftState.ARCHIVED))
+                val state = if (status == CatalogProductStatus.ARCHIVED) {
+                    localProducts = localProducts.filterNot { it.merchantId == merchantId && it.draftTargetId == product.id }
+                    CatalogDraftState.ARCHIVED
+                } else CatalogDraftState.SERVER_SYNCED
+                ApiResult.Success(VendorCatalogDraftResult(result.value, state))
             }
         }
+    }
 
     private fun updateOffer(
         merchantId: String,

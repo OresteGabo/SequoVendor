@@ -115,6 +115,7 @@ import dev.orestegabo.sequovendor.core.catalog.CatalogCameraUploadTarget
 import dev.orestegabo.sequovendor.core.catalog.CatalogDraftState
 import dev.orestegabo.sequovendor.core.catalog.CatalogGalleryPreviewClient
 import dev.orestegabo.sequovendor.core.catalog.CatalogOptionsWriteResult
+import dev.orestegabo.sequovendor.core.catalog.CatalogAvailabilityChange
 import dev.orestegabo.sequovendor.core.catalog.CatalogAvailabilityWriteResult
 import dev.orestegabo.sequovendor.core.catalog.FirstShopReadiness
 import dev.orestegabo.sequovendor.core.catalog.FirstShopReadinessClient
@@ -1811,6 +1812,20 @@ internal fun SequoVendorShell(
         catalogRepository.setProductAvailability(merchantId, product, outOfStock)
     }
 
+    fun updateCatalogAvailability(product: CatalogProduct, change: CatalogAvailabilityChange) =
+        changeProductAvailability(product) { merchantId ->
+            when (val result = catalogRepository.updateAvailability(merchantId, product, change)) {
+                is ApiResult.Failure -> result
+                is ApiResult.Success -> {
+                    if (sameMerchantSession() && result.value.state == CatalogDraftState.ARCHIVED) {
+                        result.value.cleanupFailure?.let { catalogDraftReadFailure = it }
+                        applyLocalCatalogDrafts()
+                    }
+                    ApiResult.Success(result.value.product)
+                }
+            }
+        }
+
     fun saveProductOptions(product: CatalogProduct, reviewedRevision: Long, groups: List<CatalogFoodOptionGroup>) {
         val repository = catalogRepository as? NetworkVendorCatalogRepository ?: return
         if (catalogSaveInProgress || !sameMerchantSession()) return
@@ -3381,6 +3396,7 @@ internal fun SequoVendorShell(
                             onSetProductActive = ::setProductActive,
                             onSetProductAvailability = ::setProductAvailability,
                             availabilityWriteResult = availabilityWriteResult,
+                            onUpdateCatalogAvailability = ::updateCatalogAvailability,
                             entryRequest = catalogEntryRequest,
                             onEntryRequestConsumed = { request ->
                                 if (catalogEntryRequest == request) catalogEntryRequest = null

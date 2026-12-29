@@ -1,5 +1,7 @@
 package dev.orestegabo.sequovendor.model
 
+import dev.orestegabo.sequovendor.core.catalog.CatalogAvailability
+import dev.orestegabo.sequovendor.core.catalog.CatalogPauseReason
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -282,6 +284,9 @@ data class CatalogProduct(
     val taxonomyReviewed: Boolean = false,
     val thumbnailUrl: String? = null,
     val variantMatrix: CatalogVariantMatrix? = null,
+    val availability: CatalogAvailability? = null,
+    val estimatedRestockDate: String? = null,
+    val pauseReason: CatalogPauseReason? = null,
 )
 
 @Serializable

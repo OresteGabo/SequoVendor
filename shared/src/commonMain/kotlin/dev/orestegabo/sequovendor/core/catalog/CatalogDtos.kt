@@ -49,6 +49,17 @@ data class CatalogProductDto(
     val thumbnailUrl: String? = null,
     val packQuantity: Int? = null,
     val variantMatrix: CatalogVariantMatrix? = null,
+    val availability: CatalogAvailability? = null,
+    val estimatedRestockDate: String? = null,
+    val pauseReason: CatalogPauseReason? = null,
+)
+
+@Serializable
+internal data class CatalogAvailabilityRequest(
+    val expectedRevision: Long,
+    val availability: CatalogAvailability,
+    val estimatedRestockDate: String? = null,
+    val pauseReason: CatalogPauseReason? = null,
 )
 
 @Serializable
@@ -145,6 +156,9 @@ fun CatalogProductDto.toDomain(): CatalogProduct =
         outOfStock = outOfStock,
         packQuantity = packQuantity,
         variantMatrix = variantMatrix,
+        availability = availability,
+        estimatedRestockDate = estimatedRestockDate,
+        pauseReason = pauseReason,
     )
 
 private fun String.toCatalogProductStatus(): CatalogProductStatus =

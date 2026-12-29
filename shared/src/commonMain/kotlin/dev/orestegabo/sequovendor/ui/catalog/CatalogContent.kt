@@ -19,6 +19,7 @@ import dev.orestegabo.sequo.design.SequoDesign
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
@@ -180,6 +182,9 @@ import dev.orestegabo.sequovendor.feature.settings.catalogCategoryLabel
 import dev.orestegabo.sequovendor.feature.settings.catalogCategorySummary
 import dev.orestegabo.sequovendor.ui.navigation.VendorBackHandler
 import dev.orestegabo.sequovendor.core.catalog.CatalogDraftState
+import dev.orestegabo.sequovendor.core.catalog.CatalogAvailability
+import dev.orestegabo.sequovendor.core.catalog.CatalogAvailabilityChange
+import dev.orestegabo.sequovendor.core.catalog.catalogAvailability
 import dev.orestegabo.sequovendor.core.catalog.CatalogAvailabilityWriteResult
 import dev.orestegabo.sequovendor.core.catalog.CatalogOptionsWriteResult
 import dev.orestegabo.sequovendor.core.catalog.FirstShopReadiness
@@ -214,6 +219,8 @@ import sequovendor.shared.generated.resources.catalog_category_label
 import sequovendor.shared.generated.resources.catalog_empty
 import sequovendor.shared.generated.resources.catalog_edit
 import sequovendor.shared.generated.resources.catalog_editor_availability
+import sequovendor.shared.generated.resources.catalog_availability_title
+import sequovendor.shared.generated.resources.catalog_availability_updated
 import sequovendor.shared.generated.resources.catalog_availability_listing
 import sequovendor.shared.generated.resources.catalog_availability_listing_hint
 import sequovendor.shared.generated.resources.catalog_availability_set_out_of_stock
@@ -364,6 +371,7 @@ internal fun CatalogContent(
     onSetProductActive: ((CatalogProduct, Boolean) -> Unit)? = null,
     onSetProductAvailability: ((CatalogProduct, Boolean) -> Unit)? = null,
     availabilityWriteResult: CatalogAvailabilityWriteResult? = null,
+    onUpdateCatalogAvailability: ((CatalogProduct, CatalogAvailabilityChange) -> Unit)? = null,
     entryRequest: CatalogEntryRequest? = null,
     onEntryRequestConsumed: (CatalogEntryRequest) -> Unit = {},
     publicPreviewProductIds: Set<String> = emptySet(),
@@ -384,6 +392,8 @@ internal fun CatalogContent(
     var jumpToSavedPhoto by rememberSaveable { mutableStateOf(false) }
     var photoTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     var showSavedOfferNotice by rememberSaveable { mutableStateOf(false) }
+    var availabilityTarget by remember { mutableStateOf<CatalogProduct?>(null) }
+    var showAvailabilityNotice by rememberSaveable { mutableStateOf(false) }
 
     fun backToList() {
         editingProductId = null
@@ -403,6 +413,7 @@ internal fun CatalogContent(
     fun openNewProduct() {
         onClearSaveResult()
         showSavedOfferNotice = false
+        showAvailabilityNotice = false
         editingDraftTarget = null
         photoTargetId = null
         addingProduct = true
@@ -412,6 +423,7 @@ internal fun CatalogContent(
     fun openProduct(product: CatalogProduct, showPhotos: Boolean = false) {
         onClearSaveResult()
         showSavedOfferNotice = false
+        showAvailabilityNotice = false
         jumpToSavedPhoto = false
         addingProduct = false
         editingDraftTarget = product.draftTargetId
@@ -643,6 +655,41 @@ internal fun CatalogContent(
         selectedFilter = CatalogListFilter.All.name
     }
 
+    availabilityTarget?.let { target ->
+        val result = availabilityWriteResult?.takeIf {
+            it.productId == target.id && it.reviewedRevision == target.revision
+        }
+        val confirmed = result?.confirmedRevision
+        LaunchedEffect(confirmed) {
+            if (confirmed != null) {
+                availabilityTarget = null
+                showAvailabilityNotice = true
+            }
+        }
+        val current = products.firstOrNull { it.id == target.id }
+        val failure = result?.error
+        val stale = current?.revision != target.revision ||
+            (failure?.statusCode == 409 || failure?.statusCode == 412) && failure.code != ProductLibraryOfferAlreadyLinked
+        val message = when {
+            confirmed != null -> null
+            stale -> Res.string.catalog_availability_stale
+            failure?.code == ProductLibraryOfferAlreadyLinked -> Res.string.catalog_library_already_linked
+            failure?.statusCode == 400 || failure?.statusCode == 422 -> Res.string.catalog_availability_invalid
+            else -> failure?.userMessage
+        }
+        CatalogAvailabilitySheet(
+            product = target,
+            saving = saveInProgress,
+            error = message?.let { appText(it) },
+            onDismiss = { availabilityTarget = null },
+            onSave = { change -> onUpdateCatalogAvailability?.invoke(target, change) },
+            onReload = if (stale) ({
+                availabilityTarget = null
+                onRefresh()
+            }) else null,
+        )
+    }
+
     if (filtersOpen && products.isNotEmpty()) {
         ModalBottomSheet(onDismissRequest = { filtersOpen = false }) {
             Column(
@@ -712,6 +759,9 @@ internal fun CatalogContent(
                         )
                     }
                 }
+            }
+            if (showAvailabilityNotice) item(key = "availability-notice") {
+                VendorConfirmedMessage(appText(Res.string.catalog_availability_updated))
             }
             val saveNotice = lastSaveState ?: CatalogDraftState.SERVER_SYNCED.takeIf { showSavedOfferNotice }
             if (saveNotice != null) item(key = "save-notice") {
@@ -806,6 +856,15 @@ internal fun CatalogContent(
                     loadConfirmedPhoto = loadConfirmedPhoto,
                     enabled = !saveInProgress,
                     onEdit = { openProduct(draft ?: product) },
+                    onAvailability = if (onUpdateCatalogAvailability != null &&
+                        product.syncState == CatalogProductSyncState.SERVER_SYNCED && product.revision != null
+                    ) ({
+                        focusManager.clearFocus()
+                        onClearSaveResult()
+                        showSavedOfferNotice = false
+                        showAvailabilityNotice = false
+                        availabilityTarget = product
+                    }) else null,
                     onAddPhoto = if (canAddPhoto) ({ openProduct(draft ?: product, showPhotos = true) }) else null,
                 )
             }
@@ -884,21 +943,36 @@ private fun ProductCard(
     loadConfirmedPhoto: (suspend (CatalogProduct) -> ByteArray?)?,
     enabled: Boolean,
     onEdit: () -> Unit,
+    onAvailability: (() -> Unit)?,
     onAddPhoto: (() -> Unit)?,
 ) {
     val localDraft = product.syncState == CatalogProductSyncState.LOCAL_DRAFT
     val isDraft = product.isDraft()
     val missingPhoto = product.isMissingPhoto()
-    val status = if (isDraft) CatalogProductStatus.DRAFT else product.status
+    val status = when {
+        isDraft -> CatalogProductStatus.DRAFT
+        product.catalogAvailability() == CatalogAvailability.PAUSED -> CatalogProductStatus.PAUSED
+        else -> product.status
+    }
     val action = appText(when {
         product.pendingCreate -> Res.string.catalog_review_pending
         localDraft || hasEditDraft -> Res.string.catalog_resume_draft
         else -> Res.string.catalog_edit
     })
     val colors = MaterialTheme.colorScheme
+    val availabilityLabel = appText(Res.string.catalog_availability_title)
+    val interaction = if (onAvailability != null) {
+        Modifier.combinedClickable(
+            enabled = enabled,
+            onClickLabel = action,
+            onClick = onEdit,
+            onLongClickLabel = availabilityLabel,
+            onLongClick = onAvailability,
+        )
+    } else Modifier
     VendorCard {
         Column(
-            Modifier.fillMaxWidth().padding(SequoDesign.CardPadding),
+            Modifier.fillMaxWidth().then(interaction).padding(SequoDesign.CardPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
@@ -957,7 +1031,7 @@ private fun ProductCard(
                             },
                             showActiveDot = status == CatalogProductStatus.ACTIVE,
                         )
-                        if (!isDraft) {
+                        if (!isDraft && status != CatalogProductStatus.PAUSED) {
                             VendorStatusBadge(
                                 appText(product.stockLabel()),
                                 if (product.outOfStock) VendorStatusTone.Attention else VendorStatusTone.Active,
@@ -980,6 +1054,11 @@ private fun ProductCard(
                         },
                         modifier = Modifier.padding(top = 3.dp),
                     )
+                }
+                if (onAvailability != null) {
+                    IconButton(onClick = onAvailability, enabled = enabled) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = availabilityLabel, tint = colors.onSurfaceVariant)
+                    }
                 }
             }
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = .55f))
@@ -2002,6 +2081,9 @@ private fun CatalogProduct.withoutPhotoRevision() = copy(
 private fun CatalogProduct.withoutAvailabilityRevision() = copy(
     status = CatalogProductStatus.INACTIVE,
     outOfStock = false,
+    availability = null,
+    estimatedRestockDate = null,
+    pauseReason = null,
     stockSummary = null,
     revision = null,
     updatedAt = null,
@@ -2037,6 +2119,7 @@ private fun CatalogAvailabilityPanel(
                 style = MaterialTheme.typography.titleSmall)
             val visibility = when {
                 active -> appText(Res.string.catalog_edit_listing_customer_visible)
+                offer.catalogAvailability() == CatalogAvailability.PAUSED -> CatalogProductStatus.PAUSED.label()
                 else -> offer.status.label()
             }
             Text(visibility,
