@@ -1,5 +1,8 @@
 package dev.orestegabo.sequovendor.ui.catalog
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -7,9 +10,21 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Checkroom
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,8 +38,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -190,7 +209,7 @@ internal fun NewProductEditor(
         if (!showSuggestions || form.name.trim().length < 2 || form.name.catalogTextInvalid(180)) return@LaunchedEffect
         delay(300)
         try {
-            suggestions = fetchSuggestions(form.name.trim()).take(3)
+            suggestions = fetchSuggestions(form.name.trim()).take(4)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -443,7 +462,24 @@ internal fun NewProductEditor(
                             showSuggestions = form.reference == null
                         }, Res.string.catalog_editor_name, enabled = !isSaving)
                         val reference = form.reference
-                        if (reference != null) {
+                        val categoryLine = catalogCategorySummary(form.category, form.subtype, language, categoryLabels[form.category])
+                        if (reference == null) {
+                            ProductReferenceOptions(
+                                suggestions = suggestions,
+                                categoryLabel = ::label,
+                                selectedCategory = categoryLine,
+                                enabled = !isSaving,
+                                onSelect = ::chooseReference,
+                                onChooseCategory = {
+                                    focus.clearFocus()
+                                    showCategories = true
+                                },
+                                onChooseEssential = {
+                                    focus.clearFocus()
+                                    showEssentials = true
+                                },
+                            )
+                        } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     appText(Res.string.catalog_shared_selected).replace("{name}", reference.name),
@@ -459,22 +495,6 @@ internal fun NewProductEditor(
                                     enabled = !isSaving,
                                 ) { Text(appText(Res.string.catalog_shared_unlink)) }
                             }
-                        } else {
-                            suggestions.forEach { suggestion ->
-                                SequoOutlineButton(onClick = { chooseReference(suggestion) }, Modifier.fillMaxWidth(), enabled = !isSaving) {
-                                    Text("${suggestion.name} · ${label(suggestion.category)}")
-                                }
-                            }
-                            SequoOutlineButton(onClick = { focus.clearFocus(); showEssentials = true }, Modifier.fillMaxWidth(), enabled = !isSaving) {
-                                Text(appText(Res.string.catalog_essentials_choose))
-                            }
-                        }
-                        val categoryLine = catalogCategorySummary(form.category, form.subtype, language, categoryLabels[form.category])
-                        if (reference == null) {
-                            SequoOutlineButton(onClick = { focus.clearFocus(); showCategories = true }, Modifier.fillMaxWidth(), enabled = !isSaving) {
-                                Text(categoryLine.ifEmpty { appText(Res.string.catalog_category_choose) })
-                            }
-                        } else {
                             Text(categoryLine.ifEmpty { label(reference.category) }, style = MaterialTheme.typography.titleMedium)
                             WizardHelp(Res.string.catalog_wizard_category_linked)
                             if (!reference.compatibleWith(form.category)) {
@@ -681,6 +701,144 @@ private fun ProductTypePicker(form: ProductForm, enabled: Boolean, onSelect: (St
     }
     if (presets.isEmpty() || custom) {
         CatalogEditorInput(form.subtype, onSelect, Res.string.catalog_editor_subcategory, enabled = enabled)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProductReferenceOptions(
+    suggestions: List<CatalogProductReference>,
+    categoryLabel: (String) -> String,
+    selectedCategory: String,
+    enabled: Boolean,
+    onSelect: (CatalogProductReference) -> Unit,
+    onChooseCategory: () -> Unit,
+    onChooseEssential: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    if (suggestions.isNotEmpty()) {
+        Column {
+            ReferenceSectionHeading(Res.string.catalog_wizard_suggestions)
+            suggestions.forEach { suggestion ->
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = enabled, role = Role.Button) { onSelect(suggestion) }
+                        .heightIn(min = SequoDesign.ControlHeight)
+                        .alpha(if (enabled) 1f else 0.38f)
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        if (suggestion.category.equals("fashion", ignoreCase = true)) Icons.Outlined.Checkroom
+                        else Icons.Outlined.Inventory2,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = colors.primary,
+                    )
+                    FlowRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(suggestion.name, style = MaterialTheme.typography.bodyLarge)
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = colors.primaryContainer,
+                            contentColor = colors.onPrimaryContainer,
+                        ) {
+                            Text(
+                                categoryLabel(suggestion.category),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReferenceSectionHeading(Res.string.catalog_wizard_other_options)
+        ReferencePickerRow(
+            icon = Icons.Outlined.FolderOpen,
+            title = appText(
+                if (selectedCategory.isBlank()) Res.string.catalog_wizard_choose_category_manually
+                else Res.string.catalog_category_label,
+            ),
+            description = selectedCategory.ifBlank { appText(Res.string.catalog_wizard_browse_categories) },
+            enabled = enabled,
+            onClick = onChooseCategory,
+        )
+        ReferencePickerRow(
+            icon = Icons.Outlined.AutoAwesome,
+            title = appText(Res.string.catalog_essentials_choose),
+            description = appText(Res.string.catalog_wizard_essentials_hint),
+            enabled = enabled,
+            onClick = onChooseEssential,
+        )
+    }
+}
+
+@Composable
+private fun ReferenceSectionHeading(title: StringResource) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            appText(title).uppercase(),
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.onSurfaceVariant,
+        )
+        HorizontalDivider(modifier = Modifier.weight(1f), color = colors.outlineVariant)
+    }
+}
+
+@Composable
+private fun ReferencePickerRow(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .clip(shape)
+            .background(colors.surfaceContainerLow)
+            .border(1.dp, colors.outlineVariant, shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = SequoDesign.ControlHeight)
+            .alpha(if (enabled) 1f else 0.38f)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = colors.primary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = colors.primary,
+        )
     }
 }
 

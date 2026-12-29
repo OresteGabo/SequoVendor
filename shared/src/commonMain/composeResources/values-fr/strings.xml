@@ -1184,6 +1184,11 @@
     <string name="catalog_shared_none">Aucune référence commune ne correspond. Vous pouvez conserver le nom de votre offre.</string>
     <string name="catalog_shared_loading">Recherche de produits correspondants…</string>
     <string name="catalog_essentials_choose">Choisir parmi les produits essentiels</string>
+    <string name="catalog_wizard_suggestions">Suggestions</string>
+    <string name="catalog_wizard_other_options">Autres options</string>
+    <string name="catalog_wizard_choose_category_manually">Choisir une catégorie manuellement</string>
+    <string name="catalog_wizard_browse_categories">Parcourir toutes les catégories du catalogue</string>
+    <string name="catalog_wizard_essentials_hint">Associer à un article de référence Sequo</string>
     <string name="catalog_essentials_hint">Lait, haricots, riz et produits du quotidien. Choisissez un produit commun, puis ajoutez l’offre de votre boutique.</string>
     <string name="catalog_essentials_title">Produits essentiels</string>
     <string name="catalog_essentials_picker_hint">La référence commune relie les offres de plusieurs boutiques. Le nom, le prix, la marque et le format restent propres à votre offre.</string>

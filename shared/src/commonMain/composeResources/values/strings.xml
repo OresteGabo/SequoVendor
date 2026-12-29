@@ -1184,6 +1184,11 @@
     <string name="catalog_shared_none">No shared reference matches this search. You can keep your own offer name.</string>
     <string name="catalog_shared_loading">Finding matching products…</string>
     <string name="catalog_essentials_choose">Choose from essentials</string>
+    <string name="catalog_wizard_suggestions">Suggestions</string>
+    <string name="catalog_wizard_other_options">Other options</string>
+    <string name="catalog_wizard_choose_category_manually">Choose a category manually</string>
+    <string name="catalog_wizard_browse_categories">Browse all catalog categories</string>
+    <string name="catalog_wizard_essentials_hint">Link to a Sequo product reference</string>
     <string name="catalog_essentials_hint">Milk, beans, rice and everyday basics. Pick a shared product, then add your shop’s offer.</string>
     <string name="catalog_essentials_title">Essential products</string>
     <string name="catalog_essentials_picker_hint">The shared reference links offers across shops. Your name, price, brand and pack size stay with your offer.</string>

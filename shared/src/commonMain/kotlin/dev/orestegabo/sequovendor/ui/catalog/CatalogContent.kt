@@ -582,7 +582,7 @@ internal fun CatalogContent(
                 val keyboard = LocalSoftwareKeyboardController.current
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.Center,
                 ) {
                     TextButton(onClick = {
                         focus.clearFocus()
