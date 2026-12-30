@@ -7,6 +7,7 @@ import dev.orestegabo.sequovendor.core.activity.MerchantSettlementStage
 import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.core.network.ApiResult
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
+import dev.orestegabo.sequovendor.model.MerchantSubOrder
 import dev.orestegabo.sequovendor.model.formatCfa
 import dev.orestegabo.sequovendor.ui.dashboard.payoutStageLabel
 import dev.orestegabo.sequovendor.ui.returns.custodyLabel
@@ -90,6 +91,28 @@ class VendorActivityClientTest {
             assertEquals("2026-11-08T13:00:00Z", data.returns.single().collectedBySequoAt)
             assertEquals(List(6) { MerchantSettlementStage.PENDING } + listOf(MerchantSettlementStage.ISSUED, MerchantSettlementStage.SETTLED, MerchantSettlementStage.FAILED, MerchantSettlementStage.ADJUSTED, MerchantSettlementStage.UNKNOWN), data.payouts.map { it.recordedStage })
             assertTrue(data.payouts.all { it.merchantNetCfa == 1700 && it.activeReturnHold })
+        } finally { client.close() }
+    }
+
+    @Test
+    fun payoutServiceFailureDoesNotPreventTheScopedHistoryRead() = runBlocking<Unit> {
+        val client = MerchantActivityApiClient(baseUrl, createSequoVendorHttpClient(baseUrl, engine = MockEngine { request ->
+            assertEquals("merchant-A", request.url.parameters["merchantId"])
+            when (request.url.encodedPath) {
+                "/api/merchant/sub-orders" -> {
+                    assertEquals("true", request.url.parameters["history"])
+                    respond("[$order]", HttpStatusCode.OK, headers)
+                }
+                "/api/settlements/merchant-payouts" -> respond("{}", HttpStatusCode.ServiceUnavailable, headers)
+                else -> error("Unexpected route")
+            }
+        }))
+        try {
+            val history = assertIs<ApiResult.Success<List<MerchantSubOrder>>>(
+                client.loadOrderHistory("merchant-A"),
+            )
+            assertEquals("Validated", history.value.single().orderPaymentStatus)
+            assertEquals(ApiFailureKind.ServerUnavailable, assertIs<ApiResult.Failure>(client.loadPayouts("merchant-A")).error.kind)
         } finally { client.close() }
     }
 

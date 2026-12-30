@@ -25,30 +25,49 @@ class MerchantActivityApiClient(
     private val httpClient: HttpClient = createSequoVendorHttpClient(baseUrl),
 ) {
     suspend fun load(merchantId: String, includeReturns: Boolean = true): ApiResult<MerchantActivitySnapshot> {
-        return try {
-            val orders = httpClient.get(NetworkConfig.apiUrl("merchant/sub-orders", baseUrl)) {
-                parameter("merchantId", merchantId)
-                parameter("history", true)
-            }.body<List<MerchantSubOrderDto>>().map { it.toDomain() }
-            val returns = if (includeReturns) {
-                when (val result = loadReturns(merchantId)) {
-                    is ApiResult.Success -> result.value
-                    is ApiResult.Failure -> return result
-                }
-            } else emptyList()
-            val payouts = httpClient.get(NetworkConfig.apiUrl("settlements/merchant-payouts", baseUrl)) {
-                parameter("merchantId", merchantId)
-            }.body<List<MerchantPayoutSnapshot>>()
-            if (orders.any { it.merchantId != merchantId } || payouts.any { it.merchantId != merchantId }) {
-                ApiResult.Failure(ApiFailure(ApiFailureKind.PermissionDenied))
-            } else if (!payouts.haveConsistentTransfers()) {
-                ApiResult.Failure(ApiFailure(ApiFailureKind.Unexpected))
-            } else ApiResult.Success(MerchantActivitySnapshot(orders, returns, payouts))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            ApiResult.Failure(error.toApiFailure())
+        val orders = when (val result = loadOrderHistory(merchantId)) {
+            is ApiResult.Success -> result.value
+            is ApiResult.Failure -> return result
         }
+        val returns = if (includeReturns) {
+            when (val result = loadReturns(merchantId)) {
+                is ApiResult.Success -> result.value
+                is ApiResult.Failure -> return result
+            }
+        } else emptyList()
+        return when (val result = loadPayouts(merchantId)) {
+            is ApiResult.Success -> ApiResult.Success(MerchantActivitySnapshot(orders, returns, result.value))
+            is ApiResult.Failure -> result
+        }
+    }
+
+    internal suspend fun loadOrderHistory(merchantId: String): ApiResult<List<MerchantSubOrder>> = try {
+        val orders = httpClient.get(NetworkConfig.apiUrl("merchant/sub-orders", baseUrl)) {
+            parameter("merchantId", merchantId)
+            parameter("history", true)
+        }.body<List<MerchantSubOrderDto>>().map { it.toDomain() }
+        if (orders.any { it.merchantId != merchantId }) {
+            ApiResult.Failure(ApiFailure(ApiFailureKind.PermissionDenied))
+        } else ApiResult.Success(orders)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        ApiResult.Failure(error.toApiFailure())
+    }
+
+    internal suspend fun loadPayouts(merchantId: String): ApiResult<List<MerchantPayoutSnapshot>> = try {
+        val payouts = httpClient.get(NetworkConfig.apiUrl("settlements/merchant-payouts", baseUrl)) {
+            parameter("merchantId", merchantId)
+        }.body<List<MerchantPayoutSnapshot>>()
+        when {
+            payouts.any { it.merchantId != merchantId } -> ApiResult.Failure(ApiFailure(ApiFailureKind.PermissionDenied))
+            !payouts.haveConsistentTransfers() -> ApiResult.Failure(ApiFailure(ApiFailureKind.Unexpected))
+            else -> ApiResult.Success(payouts)
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        ApiResult.Failure(error.toApiFailure())
     }
 
     suspend fun loadReturns(merchantId: String): ApiResult<List<MerchantReturnSnapshot>> = try {
