@@ -263,6 +263,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import sequovendor.shared.generated.resources.Res
 import sequovendor.shared.generated.resources.nav_dashboard
+import sequovendor.shared.generated.resources.negotiations_header_reference
 import sequovendor.shared.generated.resources.account_negotiation_thread
 import sequovendor.shared.generated.resources.store_sync_loading
 import sequovendor.shared.generated.resources.store_sync_conflict
@@ -3240,7 +3241,12 @@ internal fun SequoVendorShell(
                         sectionSubtitle = when {
                             viewingHelp -> appText(Res.string.vendor_seller_help_subtitle)
                             negotiationsOpen && selectedNegotiationId == null -> negotiationInboxSubtitle(negotiations)
-                            negotiationsOpen -> negotiationDetail?.let { it.displayProductName() }
+                            negotiationsOpen -> negotiationDetail?.let { thread ->
+                                val reference = thread.publicReference?.takeIf(String::isNotBlank)?.let {
+                                    appText(Res.string.negotiations_header_reference).replace("{reference}", it)
+                                }
+                                listOfNotNull(thread.displayProductName(), reference).joinToString(" · ")
+                            }
                             else -> storeSubtitle
                         },
                         onRefresh = when {
@@ -3258,6 +3264,7 @@ internal fun SequoVendorShell(
                             else -> !storeBusy
                         },
                         notificationsEnabled = negotiationActionInProgressId == null,
+                        subtitleSelectable = negotiationsOpen && selectedNegotiationId != null,
                     )
                     if (viewingStore) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -3600,6 +3607,15 @@ internal fun SequoVendorShell(
                                 threads = negotiations,
                                 selectedId = threadId,
                                 detail = negotiationDetail,
+                                detailProduct = negotiationDetail?.let { thread ->
+                                    catalogSnapshot.products.firstOrNull {
+                                        it.id == thread.productId && it.merchantId == thread.merchantId &&
+                                            it.syncState == CatalogProductSyncState.SERVER_SYNCED
+                                    }
+                                },
+                                loadProductPhoto = { product ->
+                                    product.imageUrl?.takeIf(String::isNotBlank)?.let { loadGalleryImage(product, it) }
+                                },
                                 loading = negotiationsLoading,
                                 failure = if (threadId == null) negotiationListFailure else negotiationDetailFailure,
                                 actionFailure = threadId?.let(negotiationActionFailures::get),

@@ -32,4 +32,20 @@
     <string name="negotiations_accept_unavailable">Cette offre ne peut plus être acceptée avec les prix actuellement définis.</string>
     <string name="negotiations_product_unavailable">Produit indisponible</string>
     <string name="negotiations_close_rules">Fermer les règles</string>
+    <string name="negotiations_header_reference">Réf. {reference}</string>
+    <string name="negotiations_detail_action_required">Offre client · À traiter</string>
+    <string name="negotiations_offers_remaining">Offres restantes</string>
+    <string name="negotiations_offer_budget">{actor} : {count}</string>
+    <string name="negotiations_current_offer">Offre actuelle</string>
+    <string name="negotiations_below_listed">{amount} sous le prix affiché</string>
+    <string name="negotiations_below_listed_percent">{amount} sous le prix affiché (−{percent} %)</string>
+    <string name="negotiations_offer_origin">{actor} · {time}</string>
+    <string name="negotiations_initial_listing">Prix de départ</string>
+    <string name="negotiations_counter_offer_tab">Contre-offre</string>
+    <string name="negotiations_counter_remaining">{count} restantes</string>
+    <string name="negotiations_accept_checkout_note">Le prix convenu est réservé au client au moment du paiement. Le client passe ensuite sa commande.</string>
+    <string name="negotiations_message_customer">Écrire au client</string>
+    <string name="negotiations_hide_message">Masquer le formulaire de message</string>
+    <string name="negotiations_show_history">Voir tout l’historique</string>
+    <string name="negotiations_hide_history">Masquer l’historique</string>
 </resources>

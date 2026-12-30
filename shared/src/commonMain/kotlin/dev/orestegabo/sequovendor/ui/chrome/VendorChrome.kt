@@ -1,6 +1,7 @@
 package dev.orestegabo.sequovendor.ui.chrome
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ internal fun VendorTopAppBar(
     onRefresh: (() -> Unit)? = null,
     refreshEnabled: Boolean = true,
     notificationsEnabled: Boolean = true,
+    subtitleSelectable: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val isDetail = orderReference != null || sectionTitle != null
@@ -83,13 +85,16 @@ internal fun VendorTopAppBar(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    val subtitleText: @Composable () -> Unit = {
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (subtitleSelectable) SelectionContainer(content = subtitleText) else subtitleText()
                 }
             }
             if (onRefresh != null) {
