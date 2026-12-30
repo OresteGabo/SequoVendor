@@ -80,7 +80,7 @@ import dev.orestegabo.sequovendor.core.auth.workspaceKey
 import dev.orestegabo.sequovendor.core.auth.AuthApiClient
 import dev.orestegabo.sequovendor.core.auth.AppleSignInResult
 import dev.orestegabo.sequovendor.core.activity.MerchantActivityApiClient
-import dev.orestegabo.sequovendor.core.activity.MerchantActivitySnapshot
+import dev.orestegabo.sequovendor.core.activity.MerchantPayoutSnapshot
 import dev.orestegabo.sequovendor.core.activity.MerchantReturnSnapshot
 import dev.orestegabo.sequovendor.core.auth.AuthApiException
 import dev.orestegabo.sequovendor.core.auth.AuthRepository
@@ -1136,9 +1136,12 @@ internal fun SequoVendorShell(
     var dashboardNegotiationsLoading by remember(workspaceKey) { mutableStateOf(false) }
     var dashboardNegotiationsFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
     var dashboardNegotiationsRefresh by remember(workspaceKey) { mutableStateOf(0) }
-    var activitySnapshot by remember(workspaceKey) { mutableStateOf<MerchantActivitySnapshot?>(null) }
-    var activityLoading by remember(workspaceKey) { mutableStateOf(false) }
-    var activityFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    var dashboardOrderHistory by remember(workspaceKey) { mutableStateOf<List<MerchantSubOrder>?>(null) }
+    var dashboardHistoryLoading by remember(workspaceKey) { mutableStateOf(!activeSession.localMode) }
+    var dashboardHistoryFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
+    var activityPayouts by remember(workspaceKey) { mutableStateOf<List<MerchantPayoutSnapshot>?>(null) }
+    var activityPayoutsLoading by remember(workspaceKey) { mutableStateOf(!activeSession.localMode) }
+    var activityPayoutsFailure by remember(workspaceKey) { mutableStateOf<ApiFailure?>(null) }
     var activityRefresh by remember(workspaceKey) { mutableStateOf(0) }
     var merchantReturns by remember(workspaceKey) { mutableStateOf<List<MerchantReturnSnapshot>?>(null) }
     var returnsCheckedAt by remember(workspaceKey) { mutableStateOf<String?>(null) }
@@ -2071,7 +2074,6 @@ internal fun SequoVendorShell(
         if (!order.canRespondToMerchantOrder()) {
             incomingOrders.onHandled(order.id)
             orderResponseDrafts.clear(order.id)
-            activitySnapshot = null
             activityRefresh++
         }
         if (detailOrder?.id == order.id) {
@@ -2192,6 +2194,7 @@ internal fun SequoVendorShell(
         dashboardOrders = emptyList()
         lastConfirmedDashboardOrders = null
         merchantOrderHistory = emptyList()
+        dashboardOrderHistory = null
         ordersCheckedAt = null
         historyCheckedAt = null
         cachedActiveOrders = null
@@ -2602,24 +2605,55 @@ internal fun SequoVendorShell(
         }
     }
 
+    LaunchedEffect(activityClient, dashboardVisible, workspaceResumed, activityRefresh, orderHistoryRefresh) {
+        val client = activityClient ?: return@LaunchedEffect
+        if (!dashboardVisible || !workspaceResumed || !sameMerchantSession()) return@LaunchedEffect
+        val request = activityRefresh
+        val historyRequest = orderHistoryRefresh
+        fun current() = sameMerchantSession() && workspaceResumed &&
+            destinations.last() == VendorSection.Dashboard && activityRefresh == request &&
+            orderHistoryRefresh == historyRequest
+        dashboardHistoryLoading = true
+        try {
+            val result = client.loadOrderHistory(activeSession.merchantId)
+            if (!current()) return@LaunchedEffect
+            when (result) {
+                is ApiResult.Success -> {
+                    dashboardOrderHistory = result.value
+                    dashboardHistoryFailure = null
+                }
+                is ApiResult.Failure -> {
+                    dashboardHistoryFailure = result.error
+                    if (result.error.isOrderAccessDenial()) dashboardOrderHistory = null
+                }
+            }
+        } finally {
+            if (current()) dashboardHistoryLoading = false
+        }
+    }
+
     LaunchedEffect(activityClient, dashboardVisible, workspaceResumed, activityRefresh) {
         val client = activityClient ?: return@LaunchedEffect
         if (!dashboardVisible || !workspaceResumed || !sameMerchantSession()) return@LaunchedEffect
         val request = activityRefresh
         fun current() = sameMerchantSession() && workspaceResumed &&
             destinations.last() == VendorSection.Dashboard && activityRefresh == request
-        activitySnapshot = null
-        activityFailure = null
-        activityLoading = true
+        activityPayoutsLoading = true
         try {
-            val result = client.load(activeSession.merchantId, includeReturns = false)
+            val result = client.loadPayouts(activeSession.merchantId)
             if (!current()) return@LaunchedEffect
             when (result) {
-                is ApiResult.Success -> activitySnapshot = result.value
-                is ApiResult.Failure -> activityFailure = result.error
+                is ApiResult.Success -> {
+                    activityPayouts = result.value
+                    activityPayoutsFailure = null
+                }
+                is ApiResult.Failure -> {
+                    activityPayouts = null
+                    activityPayoutsFailure = result.error
+                }
             }
         } finally {
-            if (sameMerchantSession() && activityRefresh == request) activityLoading = false
+            if (current()) activityPayoutsLoading = false
         }
     }
 
@@ -3249,10 +3283,13 @@ internal fun SequoVendorShell(
                             timezone = store.editableStoreSettings().timezone,
                             onStoreClick = { openSection(VendorSection.Store) },
                             onNegotiationsClick = { openNegotiations() },
-                            activity = activitySnapshot,
-                            activityLoading = activityLoading,
-                            activityFailure = activityFailure,
-                            onRefreshActivity = { activitySnapshot = null; activityRefresh++ },
+                            orderHistory = dashboardOrderHistory,
+                            historyLoading = dashboardHistoryLoading,
+                            historyFailure = dashboardHistoryFailure,
+                            payouts = activityPayouts,
+                            payoutsLoading = activityPayoutsLoading,
+                            payoutsFailure = activityPayoutsFailure,
+                            onRefreshActivity = { activityRefresh++ },
                             onOpenReturns = ::openReturnsInbox,
                             openFinancialRecords = financialRecordsRequested,
                             onFinancialRecordsOpened = { financialRecordsRequested = false },

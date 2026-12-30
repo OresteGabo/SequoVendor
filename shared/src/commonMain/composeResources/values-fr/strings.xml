@@ -1354,6 +1354,7 @@
     <string name="dashboard_offers_unavailable">Impossible de vérifier les offres de négociation.</string>
     <string name="dashboard_today_recent_empty">Aucune commande récente.</string>
     <string name="dashboard_today_recent_unknown">Les commandes récentes sont indisponibles.</string>
+    <string name="dashboard_recent_last_confirmed">Affichage des dernières commandes confirmées.</string>
     <string name="dashboard_today_delivered_order">Livrée</string>
     <string name="dashboard_view_orders">Tout voir</string>
     <string name="dashboard_today_orders">Commandes du jour</string>

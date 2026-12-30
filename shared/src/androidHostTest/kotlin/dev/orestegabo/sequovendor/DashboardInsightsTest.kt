@@ -1,6 +1,5 @@
 package dev.orestegabo.sequovendor
 
-import dev.orestegabo.sequovendor.core.activity.MerchantActivitySnapshot
 import dev.orestegabo.sequovendor.core.activity.MerchantReturnSnapshot
 import dev.orestegabo.sequovendor.model.MerchantSubOrder
 import dev.orestegabo.sequovendor.model.MerchantSubOrderStatus
@@ -34,7 +33,7 @@ class DashboardInsightsTest {
         val rejected = today.copy(id = "rejected", status = MerchantSubOrderStatus.REJECTED)
         val history = snapshot(today, staleDuplicate, yesterday, test, unpaid, rejected)
 
-        val insights = dashboardInsights(merchantId, listOf(current), history, "Africa/Nairobi", now)
+        val insights = dashboardInsights(merchantId, listOf(current), history, "Africa/Nairobi", now, metricsCurrent = true)
 
         assertEquals(2_000L, insights.salesTodayCfa)
         assertEquals(1_500L, insights.salesYesterdayCfa)
@@ -49,7 +48,7 @@ class DashboardInsightsTest {
             serverNow = "2027-01-03T01:20:00Z",
         )
 
-        val insights = dashboardInsights(merchantId, listOf(active), snapshot(verified), "UTC", now)
+        val insights = dashboardInsights(merchantId, listOf(active), snapshot(verified), "UTC", now, metricsCurrent = true)
 
         assertEquals(2_000L, insights.salesTodayCfa)
         assertEquals(listOf(verified), insights.recentOrders)
@@ -60,12 +59,22 @@ class DashboardInsightsTest {
         val current = order("local")
         val wrongShop = order("other").copy(merchantId = "different-shop")
         val unknown = DashboardInsights(null, null, null, listOf(current))
-        assertEquals(unknown, dashboardInsights(merchantId, listOf(current), null, "UTC", now))
-        assertEquals(unknown, dashboardInsights(merchantId, listOf(current), snapshot(wrongShop), "UTC", now))
+        assertEquals(unknown, dashboardInsights(merchantId, listOf(current), null, "UTC", now, metricsCurrent = true))
+        assertEquals(unknown, dashboardInsights(merchantId, listOf(current), snapshot(wrongShop), "UTC", now, metricsCurrent = true))
         assertEquals(
             DashboardInsights(0L, 0L, 0, emptyList()),
-            dashboardInsights(merchantId, listOf(wrongShop), snapshot(), "UTC", now),
+            dashboardInsights(merchantId, listOf(wrongShop), snapshot(), "UTC", now, metricsCurrent = true),
         )
+    }
+
+    @Test
+    fun lastConfirmedOrdersDoNotSupplyCurrentTotals() {
+        val active = order("active", received = "2027-01-03T00:30:00Z")
+        val delivered = order("delivered", delivered = "2027-01-03T01:10:00Z")
+
+        val stale = dashboardInsights(merchantId, listOf(active), listOf(delivered), "UTC", now, metricsCurrent = false)
+
+        assertEquals(DashboardInsights(null, null, null, listOf(active, delivered)), stale)
     }
 
     @Test
@@ -98,7 +107,7 @@ class DashboardInsightsTest {
         assertEquals(listOf(offer), dashboardActionableNegotiations(listOf(offer, messageOnly, waiting, demo), merchantId, now))
     }
 
-    private fun snapshot(vararg orders: MerchantSubOrder) = MerchantActivitySnapshot(orders.toList(), emptyList(), emptyList())
+    private fun snapshot(vararg orders: MerchantSubOrder) = orders.toList()
 
     private fun order(id: String, received: String = "2027-01-02T16:00:00Z", delivered: String? = null) =
         MerchantSubOrder(

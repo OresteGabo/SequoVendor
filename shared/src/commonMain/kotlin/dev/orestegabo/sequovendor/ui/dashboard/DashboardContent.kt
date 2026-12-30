@@ -41,7 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
-import dev.orestegabo.sequovendor.core.activity.MerchantActivitySnapshot
+import dev.orestegabo.sequovendor.core.activity.MerchantPayoutSnapshot
 import dev.orestegabo.sequovendor.core.activity.MerchantReturnSnapshot
 import dev.orestegabo.sequovendor.core.network.ApiFailure
 import dev.orestegabo.sequovendor.core.network.ApiFailureKind
@@ -92,9 +92,12 @@ internal fun DashboardContent(
     timezone: String,
     onStoreClick: () -> Unit,
     onNegotiationsClick: () -> Unit,
-    activity: MerchantActivitySnapshot?,
-    activityLoading: Boolean,
-    activityFailure: ApiFailure?,
+    orderHistory: List<MerchantSubOrder>?,
+    historyLoading: Boolean,
+    historyFailure: ApiFailure?,
+    payouts: List<MerchantPayoutSnapshot>?,
+    payoutsLoading: Boolean,
+    payoutsFailure: ApiFailure?,
     onRefreshActivity: () -> Unit,
     onOpenReturns: () -> Unit,
     openFinancialRecords: Boolean,
@@ -109,21 +112,27 @@ internal fun DashboardContent(
     modifier: Modifier = Modifier,
     firstShop: (@Composable () -> Unit)? = null,
 ) {
-    val now = remember(orders, activity, negotiations, ordersCheckedAt) { Clock.System.now() }
+    val now = remember(orders, orderHistory, negotiations, ordersCheckedAt) { Clock.System.now() }
     val ordersStale = ordersFailure != null || connectionState == DashboardConnectionState.ErrorFallback
-    val currentOrders = orders.takeUnless { ordersStale }
+    val currentOrders = orders.takeUnless { ordersStale || ordersLoading }
     val priorities = remember(currentOrders, merchantId) { dashboardOrderPriorities(currentOrders, merchantId) }
-    val canShowOrderRecords = ordersFailure?.kind !in setOf(ApiFailureKind.PermissionDenied, ApiFailureKind.SessionExpired)
-    val insights = remember(merchantId, orders, activity, timezone, now, canShowOrderRecords) {
+    val orderAccessFailure = listOfNotNull(ordersFailure, historyFailure).firstOrNull {
+        it.kind == ApiFailureKind.PermissionDenied || it.kind == ApiFailureKind.SessionExpired
+    }
+    val canShowOrderRecords = orderAccessFailure == null
+    val orderRecordsLoading = ordersLoading || historyLoading
+    val metricsCurrent = canShowOrderRecords && currentOrders != null && !historyLoading && historyFailure == null
+    val insights = remember(merchantId, orders, orderHistory, timezone, now, canShowOrderRecords, metricsCurrent) {
         dashboardInsights(
-            merchantId, orders.takeIf { canShowOrderRecords }, activity.takeIf { canShowOrderRecords }, timezone, now,
+            merchantId, orders.takeIf { canShowOrderRecords }, orderHistory.takeIf { canShowOrderRecords }, timezone, now,
+            metricsCurrent = metricsCurrent,
         )
     }
-    val actionableReturns = remember(returns, returnsFailure, merchantId) {
-        dashboardActionableReturns(returns.takeIf { returnsFailure == null }, merchantId)
+    val actionableReturns = remember(returns, returnsFailure, returnsLoading, merchantId) {
+        dashboardActionableReturns(returns.takeIf { returnsFailure == null && !returnsLoading }, merchantId)
     }
-    val offers = remember(negotiations, negotiationsFailure, merchantId, now) {
-        dashboardActionableNegotiations(negotiations.takeIf { negotiationsFailure == null }, merchantId, now)
+    val offers = remember(negotiations, negotiationsFailure, negotiationsLoading, merchantId, now) {
+        dashboardActionableNegotiations(negotiations.takeIf { negotiationsFailure == null && !negotiationsLoading }, merchantId, now)
     }
     val orderTasks = priorities?.let { it.incoming + it.preparation + it.handoff }
     val underReview = orderTasks.orEmpty().count { it.underReview }
@@ -159,7 +168,7 @@ internal fun DashboardContent(
     }
 
     PullToRefreshBox(
-        isRefreshing = ordersLoading || returnsLoading || negotiationsLoading || activityLoading,
+        isRefreshing = orderRecordsLoading || returnsLoading || negotiationsLoading,
         onRefresh = onRefreshWork,
         modifier = modifier,
     ) {
@@ -187,7 +196,7 @@ internal fun DashboardContent(
                             )
                         } else DashboardFigureNote(appText(
                             if (sales != null) Res.string.dashboard_today_delivered
-                            else if (activityLoading) Res.string.dashboard_today_loading else Res.string.dashboard_today_unavailable,
+                            else if (orderRecordsLoading) Res.string.dashboard_today_loading else Res.string.dashboard_today_unavailable,
                         ))
                         val incoming = priorities?.incoming?.size
                         DashboardTodayFigures(
@@ -195,12 +204,12 @@ internal fun DashboardContent(
                             salesNote = comparison,
                             orders = insights.ordersToday?.toString() ?: "—",
                             ordersNote = when {
-                                incoming != null && incoming > 0 -> DashboardFigureNote(
+                                insights.ordersToday != null && incoming != null && incoming > 0 -> DashboardFigureNote(
                                     appText(Res.string.dashboard_today_order_pending).replace("{count}", incoming.toString()),
                                     VendorStatusTone.Active,
                                 )
                                 insights.ordersToday == null -> DashboardFigureNote(appText(
-                                    if (activityLoading) Res.string.dashboard_today_loading else Res.string.dashboard_today_unavailable,
+                                    if (orderRecordsLoading) Res.string.dashboard_today_loading else Res.string.dashboard_today_unavailable,
                                 ))
                                 else -> null
                             },
@@ -273,8 +282,9 @@ internal fun DashboardContent(
                     }
                     DashboardSection.Recent -> DashboardRecentOrders(
                         orders = insights.recentOrders.take(2), timezone = timezone, now = now,
-                        loading = ordersLoading || activityLoading,
+                        loading = orderRecordsLoading,
                         known = insights.ordersToday != null,
+                        showingLastConfirmed = connectionState != DashboardConnectionState.Demo && insights.ordersToday == null,
                         onOrdersClick = onOrdersClick, onOpenOrder = onOpenOrder,
                     )
                     DashboardSection.Alerts -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -297,9 +307,12 @@ internal fun DashboardContent(
                         }
                     }
                     DashboardSection.Activity -> MerchantActivityPanel(
-                        snapshot = activity,
-                        loading = activityLoading,
-                        failure = activityFailure,
+                        salesOrders = orderHistory.takeIf { canShowOrderRecords },
+                        salesLoading = historyLoading && canShowOrderRecords,
+                        salesFailure = orderAccessFailure ?: historyFailure,
+                        payouts = payouts,
+                        payoutsLoading = payoutsLoading,
+                        payoutsFailure = payoutsFailure,
                         localMode = connectionState == DashboardConnectionState.Demo,
                         timezone = timezone,
                         onRefresh = onRefreshActivity,
@@ -319,6 +332,7 @@ private fun DashboardRecentOrders(
     now: Instant,
     loading: Boolean,
     known: Boolean,
+    showingLastConfirmed: Boolean,
     onOrdersClick: () -> Unit,
     onOpenOrder: (MerchantSubOrder) -> Unit,
 ) {
@@ -361,6 +375,13 @@ private fun DashboardRecentOrders(
             orders.isEmpty() && loading -> VendorLoadingIndicator(appText(Res.string.orders_loading))
             orders.isEmpty() -> VendorNotice(
                 Icons.Outlined.WarningAmber, appText(Res.string.dashboard_today_recent_unknown), attention = false,
+            )
+        }
+        if (showingLastConfirmed && orders.isNotEmpty()) {
+            Text(
+                appText(Res.string.dashboard_recent_last_confirmed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         orders.forEachIndexed { index, order ->

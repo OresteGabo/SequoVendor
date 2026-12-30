@@ -62,20 +62,33 @@ import sequovendor.shared.generated.resources.*
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MerchantActivityPanel(
-    snapshot: MerchantActivitySnapshot?,
-    loading: Boolean,
-    failure: ApiFailure?,
+    salesOrders: List<MerchantSubOrder>?,
+    salesLoading: Boolean,
+    salesFailure: ApiFailure?,
+    payouts: List<MerchantPayoutSnapshot>?,
+    payoutsLoading: Boolean,
+    payoutsFailure: ApiFailure?,
     localMode: Boolean,
     timezone: String,
     onRefresh: () -> Unit,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
 ) {
-    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var showPayouts by rememberSaveable { mutableStateOf(false) }
     var period by rememberSaveable { mutableStateOf(MerchantActivityPeriod.LAST_30_DAYS) }
-    val actual = snapshot.takeUnless { loading || failure != null || localMode }
-    val summary = remember(actual, period, timezone, expanded) {
-        if (expanded) actual?.summarize(period, Clock.System.now(), timezone) else null
+    val reportPayouts = !expanded || showPayouts
+    val loading = if (reportPayouts) payoutsLoading else salesLoading
+    val failure = if (reportPayouts) payoutsFailure else salesFailure
+    val summary = remember(salesOrders, payouts, period, timezone, expanded, showPayouts, loading, failure, localMode) {
+        if (!expanded || loading || failure != null || localMode) null
+        else {
+            val actual = if (showPayouts) {
+                payouts?.let { MerchantActivitySnapshot(emptyList(), emptyList(), it) }
+            } else {
+                salesOrders?.let { MerchantActivitySnapshot(it, emptyList(), emptyList()) }
+            }
+            actual?.summarize(period, Clock.System.now(), timezone)
+        }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         VendorCard {
@@ -92,7 +105,7 @@ internal fun MerchantActivityPanel(
                     failure != null -> {
                         VendorInlineError(appText(failure.userMessage) + "\n" + appText(Res.string.finance_hidden))
                     }
-                    actual != null && !expanded -> PayoutOverview(actual)
+                    payouts != null && !expanded -> PayoutOverview(payouts)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (expanded || !localMode) {
@@ -108,19 +121,19 @@ internal fun MerchantActivityPanel(
                 }
             }
         }
-        if (summary == null) return@Column
+        if (!expanded || localMode) return@Column
         VendorCard {
             Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    VendorChip(appText(Res.string.finance_sales), selectedTab != 2, { selectedTab = 0 })
-                    VendorChip(appText(Res.string.finance_payouts), selectedTab == 2, { selectedTab = 2 })
+                    VendorChip(appText(Res.string.finance_sales), !showPayouts, { showPayouts = false })
+                    VendorChip(appText(Res.string.finance_payouts), showPayouts, { showPayouts = true })
                 }
                 FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     MerchantActivityPeriod.entries.forEach { choice ->
                         VendorChip(appText(choice.label()), period == choice, { period = choice }, role = Role.RadioButton)
                     }
                 }
-                if (summary.from != null && summary.through != null) {
+                if (summary?.from != null && summary.through != null) {
                     val language = LocalAppLanguage.current
                     val periodLabel = appText(Res.string.finance_period_range)
                         .replace("{start}", formatVendorDate(summary.from, language))
@@ -130,20 +143,22 @@ internal fun MerchantActivityPanel(
                 }
             }
         }
-        if (selectedTab == 2) PayoutActivity(summary) else SalesActivity(summary)
+        if (summary != null) {
+            if (showPayouts) PayoutActivity(summary) else SalesActivity(summary)
+        }
     }
 }
 
 @Composable
-private fun PayoutOverview(snapshot: MerchantActivitySnapshot) {
-    val attentionLabels = remember(snapshot) {
-        snapshot.payouts.mapNotNull { payout ->
+private fun PayoutOverview(payouts: List<MerchantPayoutSnapshot>) {
+    val attentionLabels = remember(payouts) {
+        payouts.mapNotNull { payout ->
             val stage = payout.displayStage()
             payoutStageLabel(payout, stage).takeIf { stage in holdStages || stage == MerchantPayoutDisplayStage.FAILED }
         }.distinct()
     }
     if (attentionLabels.isEmpty()) {
-        val latest = snapshot.payouts.maxByOrNull { it.packageReceivedAt.orEmpty() }
+        val latest = payouts.maxByOrNull { it.packageReceivedAt.orEmpty() }
         Text(if (latest == null) appText(Res.string.dashboard_finance_empty)
             else "${latest.displayReference} · ${appText(payoutStageLabel(latest))}")
     } else {

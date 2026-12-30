@@ -1,6 +1,5 @@
 package dev.orestegabo.sequovendor.ui.dashboard
 
-import dev.orestegabo.sequovendor.core.activity.MerchantActivitySnapshot
 import dev.orestegabo.sequovendor.core.activity.MerchantReturnSnapshot
 import dev.orestegabo.sequovendor.core.activity.isCompletedVerifiedSale
 import dev.orestegabo.sequovendor.model.MerchantSubOrder
@@ -22,12 +21,13 @@ internal data class DashboardInsights(
 internal fun dashboardInsights(
     merchantId: String,
     activeOrders: List<MerchantSubOrder>?,
-    activity: MerchantActivitySnapshot?,
+    orderHistory: List<MerchantSubOrder>?,
     timezone: String,
     now: Instant,
+    metricsCurrent: Boolean,
 ): DashboardInsights {
     val recent = activeOrders.scopedTo(merchantId)
-    val history = activity?.orders.scopedTo(merchantId)
+    val history = orderHistory.scopedTo(merchantId)
     val orders = (recent.orEmpty() + history.orEmpty())
         .groupBy { it.id }
         .values.map { observations ->
@@ -38,7 +38,7 @@ internal fun dashboardInsights(
         compareByDescending<MerchantSubOrder> { it.orderCreatedAt.timestamp() ?: it.createdAt.timestamp() }
             .thenBy { it.id },
     )
-    if (history == null) return DashboardInsights(null, null, null, recentOrders)
+    if (!metricsCurrent || history == null) return DashboardInsights(null, null, null, recentOrders)
 
     val zone = runCatching { TimeZone.of(timezone) }.getOrDefault(TimeZone.UTC)
     val today = now.toLocalDateTime(zone).date
