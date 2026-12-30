@@ -41,11 +41,14 @@
     <string name="negotiations_below_listed_percent">{amount} sous le prix affiché (−{percent} %)</string>
     <string name="negotiations_offer_origin">{actor} · {time}</string>
     <string name="negotiations_initial_listing">Prix de départ</string>
-    <string name="negotiations_counter_offer_tab">Contre-offre</string>
-    <string name="negotiations_counter_remaining">{count} restantes</string>
     <string name="negotiations_accept_checkout_note">Le prix convenu est réservé au client au moment du paiement. Le client passe ensuite sa commande.</string>
     <string name="negotiations_message_customer">Écrire au client</string>
-    <string name="negotiations_hide_message">Masquer le formulaire de message</string>
     <string name="negotiations_show_history">Voir tout l’historique</string>
     <string name="negotiations_hide_history">Masquer l’historique</string>
+    <string name="negotiations_counter_your_turn">Offre client · À vous de proposer un prix</string>
+    <string name="negotiations_counter_heading">Proposer une contre-offre</string>
+    <string name="negotiations_counter_prompt">Proposez un nouveau prix au client. Contre-offres restantes : {count}.</string>
+    <string name="negotiations_counter_ceiling">Doit être inférieur à {price}</string>
+    <string name="negotiations_counter_whole_amount">Saisissez un montant entier positif en FCFA.</string>
+    <string name="negotiations_counter_listed_difference">par rapport au prix affiché</string>
 </resources>

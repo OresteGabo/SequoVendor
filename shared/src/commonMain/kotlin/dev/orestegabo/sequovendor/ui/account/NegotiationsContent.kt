@@ -23,6 +23,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.outlined.Handshake
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -78,6 +80,7 @@ import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
 import dev.orestegabo.sequovendor.ui.components.VendorStatusBadge
 import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
 import dev.orestegabo.sequovendor.ui.components.VendorTextField
+import dev.orestegabo.sequovendor.ui.components.WholeAmountTransformation
 import org.jetbrains.compose.resources.StringResource
 import sequovendor.shared.generated.resources.*
 import kotlin.time.Clock
@@ -146,7 +149,24 @@ internal fun NegotiationsContent(
     var showHistory by rememberSaveable(selectedId) { mutableStateOf(false) }
     val filter = NegotiationInboxFilter.valueOf(filterName)
     val listState = rememberLazyListState()
-    LaunchedEffect(selectedId, filter) { listState.requestScrollToItem(0) }
+    val pendingPrice = detail?.pendingBuyerPrice()
+    val available = detail?.allowedActions.orEmpty()
+    val actionTabs = listOf(
+        VendorNegotiationAction.ACCEPT,
+        VendorNegotiationAction.COUNTER_OFFER,
+        VendorNegotiationAction.REJECT,
+        VendorNegotiationAction.MESSAGE,
+    ).filter {
+        it in available && (it != VendorNegotiationAction.ACCEPT || pendingPrice != null)
+    }
+    val requested = selectedAction?.takeIf { it.pendingOfferId == detail?.pendingOfferId }?.action
+    var selectedTab by rememberSaveable(selectedId, detail?.pendingOfferId, requested) {
+        mutableStateOf(requested?.name)
+    }
+    val activeAction = actionTabs.firstOrNull { it.name == selectedTab } ?: actionTabs.firstOrNull()
+    val counterSelected = activeAction == VendorNegotiationAction.COUNTER_OFFER
+    val compactReply = counterSelected || activeAction == VendorNegotiationAction.MESSAGE
+    LaunchedEffect(selectedId, filter, compactReply) { listState.requestScrollToItem(0) }
     val now = Clock.System.now()
     val visible = if (selectedId == null) threads.filter { filter.includes(it, now) } else emptyList()
     if (showRules) NegotiationRulesSheet(onDismiss = { showRules = false })
@@ -207,38 +227,65 @@ internal fun NegotiationsContent(
                     val currentPrice = detail.pendingBuyerPrice() ?: detail.latestOfferCfa ?: latestOffer?.amountCfa
                     val showTimeline = listedPrice != null || latestOffer != null
                     item(key = "product-${detail.id}") {
-                        NegotiationProductCard(detail, detailProduct, listedPrice, now, loadProductPhoto)
+                        NegotiationProductCard(detail, detailProduct, listedPrice, now, counterSelected, loadProductPhoto)
                     }
-                    item(key = "attempts-${detail.id}") { NegotiationAttemptBadges(detail) }
-                    if (
-                        currentPrice != null || detail.acceptedPriceCfa != null || detail.nextActor != null ||
-                        detail.acceptedAt != null || detail.lockExpiresAt != null
-                    ) {
-                        item(key = "offer-${detail.id}") {
-                            NegotiationOfferSummary(detail, currentPrice, latestOffer, listedPrice, timezone)
-                        }
+                    item(key = "attempts-${detail.id}") {
+                        if (compactReply) {
+                            VendorCard(shape = SequoDesign.ControlShape, shadowElevation = 0.dp) {
+                                NegotiationAttemptBadges(detail, Modifier.padding(10.dp), showClock = true)
+                            }
+                        } else NegotiationAttemptBadges(detail)
                     }
-                    if (showTimeline) item(key = "timeline-${detail.id}") {
+                    val showSummary = currentPrice != null || detail.acceptedPriceCfa != null ||
+                        detail.nextActor != null || detail.acceptedAt != null || detail.lockExpiresAt != null
+                    if (!compactReply && showSummary) item(key = "offer-${detail.id}") {
+                        NegotiationOfferSummary(detail, currentPrice, latestOffer, listedPrice, timezone)
+                    }
+                    if (!compactReply && showTimeline) item(key = "timeline-${detail.id}") {
                         NegotiationTimeline(listedPrice, latestOffer, timezone)
                     }
                     if (detail.allowedActions.isNotEmpty()) item(key = "reply-${detail.id}") {
                         NegotiationActions(
-                            detail, drafts.forOffer(detail), selectedAction,
-                            actionsCurrent && !submitting && !pendingReply, onSubmit,
+                            thread = detail,
+                            draft = drafts.forOffer(detail),
+                            listedPrice = listedPrice,
+                            actionTabs = actionTabs,
+                            activeAction = activeAction,
+                            onSelect = { selectedTab = it.name },
+                            enabled = actionsCurrent && !submitting && !pendingReply,
+                            onSubmit = onSubmit,
                         )
                     }
-                    val visibleEvents = if (latestOffer == null) 0 else 1
-                    if (detail.messages.size > visibleEvents) {
-                        item(key = "history-toggle") {
-                            TextButton(onClick = { showHistory = !showHistory }) {
-                                Text(appText(
-                                    if (showHistory) Res.string.negotiations_hide_history
-                                    else Res.string.negotiations_show_history,
-                                ))
+                    if (compactReply) {
+                        if (detail.messages.isNotEmpty()) {
+                            item(key = "history-heading") {
+                                Text(
+                                    appText(Res.string.account_negotiation_history),
+                                    Modifier.semantics { heading() },
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
                             }
+                            items(detail.messages.asReversed(), key = { "history-${it.id}" }) { entry ->
+                                val received = entry.id == pendingOffer?.id && entry.actorType == "CUSTOMER" && entry.offerType == "OFFER"
+                                NegotiationHistoryEntry(entry, timezone, received = received)
+                            }
+                        } else if (showSummary) item(key = "offer-${detail.id}") {
+                            NegotiationOfferSummary(detail, currentPrice, latestOffer, listedPrice, timezone)
                         }
-                        if (showHistory) items(detail.messages, key = { "history-${it.id}" }) { entry ->
-                            NegotiationHistoryEntry(entry, timezone)
+                    } else {
+                        val visibleEvents = if (latestOffer == null) 0 else 1
+                        if (detail.messages.size > visibleEvents) {
+                            item(key = "history-toggle") {
+                                TextButton(onClick = { showHistory = !showHistory }) {
+                                    Text(appText(
+                                        if (showHistory) Res.string.negotiations_hide_history
+                                        else Res.string.negotiations_show_history,
+                                    ))
+                                }
+                            }
+                            if (showHistory) items(detail.messages, key = { "history-${it.id}" }) { entry ->
+                                NegotiationHistoryEntry(entry, timezone)
+                            }
                         }
                     }
                 }
@@ -295,6 +342,7 @@ private fun NegotiationProductCard(
     product: CatalogProduct?,
     listedPrice: Int?,
     now: Instant,
+    counterSelected: Boolean,
     loadPhoto: suspend (CatalogProduct) -> ByteArray?,
 ) {
     val status = thread.statusAt(now)
@@ -323,10 +371,11 @@ private fun NegotiationProductCard(
                     )
                 }
                 VendorStatusBadge(
-                    label = appText(
-                        if (NegotiationInboxFilter.ActionNeeded.includes(thread, now))
-                            Res.string.negotiations_detail_action_required else status.label(),
-                    ),
+                    label = appText(when {
+                        counterSelected && thread.merchantActionAllowed -> Res.string.negotiations_counter_your_turn
+                        NegotiationInboxFilter.ActionNeeded.includes(thread, now) -> Res.string.negotiations_detail_action_required
+                        else -> status.label()
+                    }),
                     tone = status.tone(),
                 )
             }
@@ -336,13 +385,22 @@ private fun NegotiationProductCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NegotiationAttemptBadges(thread: VendorNegotiationThread) {
+private fun NegotiationAttemptBadges(
+    thread: VendorNegotiationThread,
+    modifier: Modifier = Modifier,
+    showClock: Boolean = false,
+) {
     FlowRow(
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(appText(Res.string.negotiations_offers_remaining), style = MaterialTheme.typography.labelLarge)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (showClock) Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(15.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(appText(Res.string.negotiations_offers_remaining), style = MaterialTheme.typography.labelLarge)
+        }
         val customer = appText(Res.string.account_negotiation_customer)
         val shop = appText(Res.string.account_negotiation_turn_merchant)
         val remaining = appText(Res.string.negotiations_offer_budget)
@@ -531,58 +589,37 @@ private fun NegotiationRecovery(
 private fun NegotiationActions(
     thread: VendorNegotiationThread,
     draft: NegotiationDraft,
-    selectedAction: NegotiationActionSelection?,
+    listedPrice: Int?,
+    actionTabs: List<VendorNegotiationAction>,
+    activeAction: VendorNegotiationAction?,
+    onSelect: (VendorNegotiationAction) -> Unit,
     enabled: Boolean,
     onSubmit: (NegotiationReply) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val available = thread.allowedActions
     val pendingPrice = thread.pendingBuyerPrice()
-    val decisions = listOf(VendorNegotiationAction.ACCEPT, VendorNegotiationAction.COUNTER_OFFER, VendorNegotiationAction.REJECT)
-        .filter { it in available && (it != VendorNegotiationAction.ACCEPT || pendingPrice != null) }
-    val requested = selectedAction?.takeIf { it.pendingOfferId == thread.pendingOfferId }?.action
-    var selected by rememberSaveable(thread.id, thread.pendingOfferId, requested) { mutableStateOf(requested?.name) }
-    var showMessage by rememberSaveable(thread.id, thread.pendingOfferId, requested) {
-        mutableStateOf(requested == VendorNegotiationAction.MESSAGE)
-    }
-    val decision = decisions.firstOrNull { it.name == selected } ?: decisions.firstOrNull()
-    val canMessage = VendorNegotiationAction.MESSAGE in available
     VendorCard {
         Column(Modifier.fillMaxWidth()) {
-            if (decision != null) {
-                SecondaryTabRow(selectedTabIndex = decisions.indexOf(decision), containerColor = colors.surface) {
-                    decisions.forEach { action ->
+            if (activeAction != null && actionTabs.size > 1) {
+                SecondaryTabRow(selectedTabIndex = actionTabs.indexOf(activeAction), containerColor = colors.surface) {
+                    actionTabs.forEach { action ->
                         Tab(
-                            selected = action == decision,
-                            onClick = { selected = action.name },
+                            selected = action == activeAction,
+                            onClick = { onSelect(action) },
                             enabled = enabled,
-                            text = {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    val label = if (action == VendorNegotiationAction.COUNTER_OFFER)
-                                        Res.string.negotiations_counter_offer_tab else action.label()
-                                    Text(appText(label), textAlign = TextAlign.Center)
-                                    if (action == VendorNegotiationAction.COUNTER_OFFER) {
-                                        Text(
-                                            appText(Res.string.negotiations_counter_remaining)
-                                                .replace("{count}", "${thread.merchantAttemptsRemaining}/${thread.maxMerchantAttempts}"),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            textAlign = TextAlign.Center,
-                                        )
-                                    }
-                                }
-                            },
+                            text = { Text(appText(action.label()), textAlign = TextAlign.Center) },
                         )
                     }
                 }
             }
             Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (enabled && thread.status == VendorNegotiationStatus.CUSTOMER_OFFERED && thread.merchantActionAllowed &&
-                    VendorNegotiationAction.ACCEPT !in decisions
+                    VendorNegotiationAction.ACCEPT !in actionTabs
                 ) {
                     Text(appText(Res.string.negotiations_accept_unavailable), style = MaterialTheme.typography.bodySmall,
                         color = colors.error)
                 }
-                when (decision) {
+                when (activeAction) {
                     VendorNegotiationAction.ACCEPT -> if (pendingPrice != null) {
                         val formattedPrice = pendingPrice.formatCfa()
                         Text(
@@ -602,6 +639,18 @@ private fun NegotiationActions(
                             Text(appText(Res.string.account_negotiation_confirm_accept) + " · " + formattedPrice,
                                 textAlign = TextAlign.Center)
                         }
+                        if (VendorNegotiationAction.MESSAGE in actionTabs) {
+                            HorizontalDivider(color = colors.outlineVariant)
+                            TextButton(
+                                onClick = { onSelect(VendorNegotiationAction.MESSAGE) },
+                                enabled = enabled,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(appText(Res.string.negotiations_message_customer), Modifier.padding(start = 7.dp),
+                                    textAlign = TextAlign.Center)
+                            }
+                        }
                     }
                     VendorNegotiationAction.REJECT -> {
                         NegotiationTextInput(draft.reason, { draft.reason = it }, Res.string.account_negotiation_optional_reason, enabled)
@@ -613,47 +662,8 @@ private fun NegotiationActions(
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(appText(Res.string.account_negotiation_confirm_reject)) }
                     }
-                    VendorNegotiationAction.COUNTER_OFFER -> {
-                        val amount = draft.amount.catalogWholeNumber()
-                        val valid = amount != null && amount > 0 && thread.catalogPriceCfa?.let { amount < it } != false
-                        VendorTextField(
-                            value = draft.amount,
-                            onValueChange = { draft.amount = it.take(24) },
-                            label = { Text(appText(Res.string.account_negotiation_counter_placeholder)) },
-                            enabled = enabled,
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            isError = draft.amount.isNotBlank() && !valid,
-                            supportingText = { Text(appText(Res.string.account_negotiation_counter_invalid)) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        SequoActionButton(
-                            onClick = {
-                                if (amount != null) onSubmit(NegotiationReply(thread, VendorNegotiationAction.COUNTER_OFFER, amount))
-                            },
-                            enabled = enabled && valid,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(appText(Res.string.account_negotiation_send_counter)) }
-                    }
-                    else -> Unit
-                }
-                if (canMessage) {
-                    if (decision != null) {
-                        HorizontalDivider(color = colors.outlineVariant)
-                        TextButton(
-                            onClick = { showMessage = !showMessage },
-                            enabled = enabled,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(
-                                appText(if (showMessage) Res.string.negotiations_hide_message else Res.string.negotiations_message_customer),
-                                modifier = Modifier.padding(start = 7.dp),
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                    if (decision == null || showMessage) {
+                    VendorNegotiationAction.COUNTER_OFFER -> NegotiationCounterForm(thread, draft, listedPrice, enabled, onSubmit)
+                    VendorNegotiationAction.MESSAGE -> {
                         NegotiationTextInput(draft.message, { draft.message = it }, Res.string.account_negotiation_reply, enabled)
                         SequoOutlineButton(
                             onClick = { onSubmit(NegotiationReply(thread, VendorNegotiationAction.MESSAGE, message = draft.message.trim())) },
@@ -661,9 +671,85 @@ private fun NegotiationActions(
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(appText(Res.string.account_negotiation_send)) }
                     }
+                    null -> Unit
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NegotiationCounterForm(
+    thread: VendorNegotiationThread,
+    draft: NegotiationDraft,
+    listedPrice: Int?,
+    enabled: Boolean,
+    onSubmit: (NegotiationReply) -> Unit,
+) {
+    val parsedAmount = draft.amount.catalogWholeNumber()
+    val amount = parsedAmount?.takeIf { it > 0 && (listedPrice == null || it < listedPrice) }
+    val belowListed = listedPrice?.let {
+        appText(Res.string.negotiations_counter_ceiling).replace("{price}", it.formatCfa())
+    }
+    val invalid = draft.amount.isNotBlank() && amount == null
+    val colors = MaterialTheme.colorScheme
+
+    Text(
+        appText(Res.string.negotiations_counter_heading),
+        Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleSmall,
+    )
+    Text(
+        appText(Res.string.negotiations_counter_prompt).replace("{count}", thread.merchantAttemptsRemaining.toString()),
+        style = MaterialTheme.typography.bodyMedium,
+        color = colors.onSurfaceVariant,
+    )
+    VendorTextField(
+        value = draft.amount,
+        onValueChange = { input ->
+            val typed = input.take(24)
+            draft.amount = if (typed.catalogWholeNumber() != null) typed.filter { it in '0'..'9' } else typed
+        },
+        label = { Text(appText(Res.string.account_negotiation_counter_placeholder)) },
+        suffix = { Text("CFA") },
+        visualTransformation = WholeAmountTransformation,
+        enabled = enabled,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        isError = invalid,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    when {
+        invalid -> Text(
+            text = if (parsedAmount != null && parsedAmount > 0 && belowListed != null) belowListed
+                else appText(Res.string.negotiations_counter_whole_amount),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.error,
+        )
+        amount != null && listedPrice != null -> FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            VendorStatusBadge((amount.toLong() - listedPrice).formatCfa(), VendorStatusTone.Active)
+            Text(
+                appText(Res.string.negotiations_counter_listed_difference) + " · " + belowListed.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        belowListed != null -> Text(belowListed, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+    }
+    val label = appText(Res.string.account_negotiation_send_counter)
+    SequoActionButton(
+        onClick = {
+            amount?.let { onSubmit(NegotiationReply(thread, VendorNegotiationAction.COUNTER_OFFER, it)) }
+        },
+        enabled = enabled && amount != null,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(if (amount != null) "$label · ${amount.formatCfa()}" else label, textAlign = TextAlign.Center)
     }
 }
 
@@ -681,22 +767,37 @@ private fun NegotiationTextInput(value: String, onChange: (String) -> Unit, labe
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NegotiationHistoryEntry(entry: VendorNegotiationMessage, timezone: String) {
+private fun NegotiationHistoryEntry(entry: VendorNegotiationMessage, timezone: String, received: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val event = when (entry.offerType) {
+        "OFFER" -> Res.string.account_negotiation_customer_offer
+        "COUNTER_OFFER" -> Res.string.account_negotiation_seller_counter
+        "ACCEPT" -> Res.string.account_negotiation_status_accepted
+        "REJECT" -> Res.string.account_negotiation_status_rejected
+        else -> Res.string.account_negotiation_reply
+    }
     VendorCard {
-        Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val event = when (entry.offerType) {
-                "OFFER" -> Res.string.account_negotiation_customer_offer
-                "COUNTER_OFFER" -> Res.string.account_negotiation_seller_counter
-                "ACCEPT" -> Res.string.account_negotiation_status_accepted
-                "REJECT" -> Res.string.account_negotiation_status_rejected
-                else -> Res.string.account_negotiation_reply
+        Row(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(
+                if (entry.amountCfa != null) Icons.Outlined.Handshake else Icons.AutoMirrored.Outlined.Chat,
+                contentDescription = null,
+                modifier = Modifier.size(21.dp),
+                tint = colors.primary,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(appText(actorLabel(entry.actorType)) + " · " + appText(event), style = MaterialTheme.typography.titleSmall)
+                Text(timeLabel(entry.createdAt, timezone), style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant)
+                entry.amountCfa?.let {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                        Text(it.formatCfa(), style = MaterialTheme.typography.bodyLarge)
+                        if (received) VendorStatusBadge(appText(Res.string.negotiations_offer_received), VendorStatusTone.Neutral)
+                    }
+                }
+                entry.message?.takeIf(String::isNotBlank)?.let { Text(it) }
             }
-            Text(appText(actorLabel(entry.actorType)) + " · " + appText(event), style = MaterialTheme.typography.titleSmall)
-            Text(timeLabel(entry.createdAt, timezone), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            entry.amountCfa?.let { Text(it.formatCfa()) }
-            entry.message?.takeIf(String::isNotBlank)?.let { Text(it) }
         }
     }
 }

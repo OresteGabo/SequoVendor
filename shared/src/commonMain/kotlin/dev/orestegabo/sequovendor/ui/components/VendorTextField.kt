@@ -8,6 +8,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.input.VisualTransformation
 
 @Composable
 internal fun VendorTextField(
@@ -26,6 +27,8 @@ internal fun VendorTextField(
     leadingIcon: @Composable (() -> Unit)? = null,
     shape: Shape = MaterialTheme.shapes.medium,
     trailingIcon: @Composable (() -> Unit)? = null,
+    suffix: @Composable (() -> Unit)? = null,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     OutlinedTextField(
         value = value,
@@ -43,6 +46,8 @@ internal fun VendorTextField(
         shape = shape,
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
+        suffix = suffix,
+        visualTransformation = visualTransformation,
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surface,
             unfocusedContainerColor = MaterialTheme.colorScheme.surface,
