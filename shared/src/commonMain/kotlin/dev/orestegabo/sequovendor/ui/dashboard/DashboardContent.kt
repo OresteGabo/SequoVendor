@@ -1,6 +1,9 @@
 package dev.orestegabo.sequovendor.ui.dashboard
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -25,6 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -337,23 +341,35 @@ private fun DashboardRecentOrders(
     onOpenOrder: (MerchantSubOrder) -> Unit,
 ) {
     if (orders.isEmpty() && known && !loading) {
-        val color = MaterialTheme.colorScheme.onSurfaceVariant
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        val colors = MaterialTheme.colorScheme
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.outlineVariant),
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.Assignment,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = color,
-            )
-            Text(
-                text = appText(Res.string.dashboard_today_recent_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = color,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.Assignment,
+                        contentDescription = null,
+                        modifier = Modifier.padding(6.dp).size(16.dp),
+                    )
+                }
+                Text(
+                    text = appText(Res.string.dashboard_today_recent_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
         }
         return
     }

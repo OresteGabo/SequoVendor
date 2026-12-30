@@ -46,7 +46,7 @@ private val DashboardCardShape = RoundedCornerShape(12.dp)
 
 @Composable
 internal fun DashboardCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    VendorCard(modifier, shape = DashboardCardShape, shadowElevation = 0.dp, content = content)
+    VendorCard(modifier, shape = DashboardCardShape, shadowElevation = 0.5.dp, content = content)
 }
 
 internal data class DashboardFigureNote(val text: String, val tone: VendorStatusTone = VendorStatusTone.Neutral)
