@@ -53,7 +53,7 @@ internal fun VendorStepProgress(
     if (labels.isEmpty()) return
     val current = activeStep.coerceIn(labels.indices)
     val colors = MaterialTheme.colorScheme
-    val markerSize = 20.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
+    val markerSize = 22.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
     val positionLabel = appText(Res.string.vendor_application_step_position)
     fun stepDescription(index: Int): String {
         val position = positionLabel.replace("{current}", (index + 1).toString())
@@ -68,7 +68,7 @@ internal fun VendorStepProgress(
     Box(modifier.fillMaxWidth().then(description)) {
         Canvas(Modifier.fillMaxWidth().height(markerSize)) {
             val stepSpacing = size.width / labels.size
-            val halfLaneWidth = stepSpacing / 2f - markerSize.toPx() / 2f - 6.dp.toPx()
+            val halfLaneWidth = stepSpacing / 2f - markerSize.toPx() / 2f - 7.dp.toPx()
             if (halfLaneWidth <= 0f) return@Canvas
             val laneHeight = 3.dp.toPx()
             val laneSize = Size(2f * halfLaneWidth, laneHeight)
@@ -107,7 +107,7 @@ internal fun VendorStepProgress(
                 Column(
                     Modifier.weight(1f).then(selection).padding(horizontal = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Surface(
                         modifier = Modifier.size(markerSize),
@@ -122,7 +122,7 @@ internal fun VendorStepProgress(
                                 Text(
                                     (index + 1).toString(),
                                     modifier = Modifier.clearAndSetSemantics {},
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }

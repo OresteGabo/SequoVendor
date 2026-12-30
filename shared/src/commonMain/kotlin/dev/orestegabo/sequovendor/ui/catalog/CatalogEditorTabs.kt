@@ -78,8 +78,8 @@ internal fun CatalogEditorTabBar(activeTab: CatalogEditorTab, onSelect: (Catalog
         modifier = Modifier.padding(
             start = SequoDesign.ScreenGutter / 2,
             end = SequoDesign.ScreenGutter / 2,
-            top = 8.dp,
-            bottom = 2.dp,
+            top = 10.dp,
+            bottom = 5.dp,
         ),
         onStepSelected = { onSelect(steps[it]) },
     )
@@ -162,7 +162,7 @@ internal fun CatalogEditorStepActions(
         Column {
             HorizontalDivider()
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter, vertical = 4.dp),
+                Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter, vertical = 5.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -217,7 +217,7 @@ internal fun CatalogEditorStepActions(
 
 @Composable
 internal fun CatalogEditorSection(contentSpacing: Dp = 8.dp, content: @Composable () -> Unit) {
-    VendorCard {
+    VendorCard(shadowElevation = 1.dp) {
         Column(
             Modifier.fillMaxWidth().padding(SequoDesign.CardPadding),
             verticalArrangement = Arrangement.spacedBy(contentSpacing),
