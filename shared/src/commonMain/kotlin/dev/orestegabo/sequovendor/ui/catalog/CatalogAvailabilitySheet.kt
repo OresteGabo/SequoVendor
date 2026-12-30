@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -54,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -135,6 +137,7 @@ internal fun CatalogAvailabilitySheet(
             confirmValueChange = { !saving || it != SheetValue.Hidden },
         ),
         containerColor = colors.surface,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
     ) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter).padding(bottom = 12.dp),
@@ -342,15 +345,17 @@ private fun AvailabilityImpact(state: CatalogAvailability) {
     val colors = MaterialTheme.colorScheme
     val caution = state != CatalogAvailability.IN_STOCK
     val foreground = if (caution) colors.onTertiaryContainer else colors.onPrimaryContainer
+    val tint = if (caution) colors.tertiary else colors.primary
     val background = if (caution) colors.tertiaryContainer else colors.primaryContainer
     Surface(
         modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         shape = MaterialTheme.shapes.medium,
-        color = background,
+        color = lerp(colors.surface, background, 0.48f),
         contentColor = foreground,
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.42f)),
     ) {
         Row(
-            Modifier.padding(12.dp),
+            Modifier.padding(11.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Top,
         ) {
