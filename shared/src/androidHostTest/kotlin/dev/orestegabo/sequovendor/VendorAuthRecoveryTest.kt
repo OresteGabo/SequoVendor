@@ -19,6 +19,8 @@ import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraft
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationHistoryEvent
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraftStore
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationProgress
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationDocumentKind
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationDocumentState
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationState
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationStep
 import dev.orestegabo.sequovendor.core.auth.VendorShopMembership
@@ -29,6 +31,9 @@ import dev.orestegabo.sequovendor.core.network.SequoVendorApiException
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.content.OutgoingContent
+import io.ktor.utils.io.readRemaining
+import kotlinx.io.readByteArray
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -59,7 +64,11 @@ class VendorAuthRecoveryTest {
             assertEquals("Bearer ${rotatedSession.accessToken}", request.headers[HttpHeaders.Authorization])
             if (request.method == HttpMethod.Post) {
                 val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
-                assertEquals(setOf("displayName", "businessName", "city", "neighborhood", "acknowledged", "applicationVersion"), body.keys)
+                assertEquals(
+                    setOf("displayName", "businessName", "city", "neighborhood", "acknowledged", "applicationVersion", "documentsRequired"),
+                    body.keys,
+                )
+                assertEquals("true", body.getValue("documentsRequired").jsonPrimitive.content)
                 assertEquals("2", body.getValue("applicationVersion").jsonPrimitive.content)
                 assertEquals(draft.businessName, body.getValue("businessName").jsonPrimitive.content)
             }
@@ -72,6 +81,62 @@ class VendorAuthRecoveryTest {
             assertEquals(VendorApplicationState.PENDING, receipt.state)
             assertEquals("fixture-application", receipt.applicationId)
             assertEquals(receipt, repository.vendorApplication(merchant.id))
+        } finally {
+            repository.close()
+        }
+    }
+
+    @Test
+    fun applicantUploadsPrivateEvidenceAgainstTheCurrentDocumentRevision() = runBlocking {
+        val applicant = merchant.copy(roles = setOf("CUSTOMER"), merchantScopeIds = emptySet())
+        val revision = "original-revision"
+        val jpeg = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte(), 0xd9.toByte())
+        var uploads = 0
+        val repository = repository(Store(rotatedSession, applicant), Tokens(rotatedSession.refreshToken), MockEngine { request ->
+            assertEquals("Bearer ${rotatedSession.accessToken}", request.headers[HttpHeaders.Authorization])
+            val post = request.method == HttpMethod.Post
+            if (post) {
+                uploads++
+                assertEquals("/api/partner-applications/vendor/me/documents/IDENTITY_PHOTO", request.url.encodedPath)
+                val multipart = assertIs<OutgoingContent.ReadChannelContent>(request.body)
+                assertTrue(multipart.contentType.toString().startsWith("multipart/form-data;"))
+                request.headers[HttpHeaders.ContentType]?.let {
+                    assertEquals(multipart.contentType.toString(), it)
+                }
+                val bytes = multipart.readFrom().readRemaining().readByteArray()
+                val contents = bytes.decodeToString()
+                assertTrue(bytes.toList().windowed(jpeg.size).contains(jpeg.toList()))
+                assertTrue(contents.contains("name=attachment") || contents.contains("name=\"attachment\""))
+                assertTrue(contents.contains("filename=\"document.jpg\""))
+                assertTrue(contents.contains("Content-Type: image/jpeg", ignoreCase = true))
+                assertTrue(contents.contains("name=expectedDocumentRevision") || contents.contains("name=\"expectedDocumentRevision\""))
+                assertTrue(contents.contains(revision))
+            } else {
+                assertEquals("/api/partner-applications/vendor/me", request.url.encodedPath)
+            }
+            val document = if (post) {
+                """{"kind":"IDENTITY_PHOTO","state":"RECEIVED","revision":"new-revision"}"""
+            } else {
+                """{"kind":"IDENTITY_PHOTO","state":"REPLACEMENT_REQUESTED","revision":"$revision","replacementReason":"Blurry"}"""
+            }
+            respond(
+                """{"state":"PENDING","contactAvailable":true,"documentReview":{"required":true,"documents":[$document]}}""",
+                headers = jsonHeaders,
+            )
+        })
+
+        try {
+            val document = assertNotNull(repository.vendorApplication(applicant.id)?.documentReview).documents.single()
+            assertEquals(VendorApplicationDocumentKind.IDENTITY_PHOTO, document.kind)
+            assertEquals(VendorApplicationDocumentState.REPLACEMENT_REQUESTED, document.state)
+            assertEquals("Blurry", document.replacementReason)
+            assertTrue(document.acceptsPhoto)
+            assertNull(repository.uploadVendorApplicationDocument("previous-account", document, jpeg) {})
+            val received = assertNotNull(repository.uploadVendorApplicationDocument(applicant.id, document, jpeg) {})
+            val receipt = assertNotNull(received.documentReview).documents.single()
+            assertEquals(VendorApplicationDocumentState.RECEIVED, receipt.state)
+            assertEquals("new-revision", receipt.revision)
+            assertEquals(1, uploads)
         } finally {
             repository.close()
         }

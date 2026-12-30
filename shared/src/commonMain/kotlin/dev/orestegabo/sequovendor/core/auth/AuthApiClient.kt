@@ -4,8 +4,14 @@ import dev.orestegabo.sequovendor.core.network.NetworkConfig
 import dev.orestegabo.sequovendor.core.network.SequoVendorApiException
 import dev.orestegabo.sequovendor.core.network.createSequoVendorHttpClient
 import dev.orestegabo.sequovendor.core.network.defaultNetworkJson
+import dev.orestegabo.sequovendor.core.catalog.MediaUploadProgress
+import dev.orestegabo.sequovendor.core.store.MaxStorefrontPhotoBytes
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.onUpload
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.request.bearerAuth
@@ -14,6 +20,8 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.contentType
 import io.ktor.http.HttpHeaders
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -171,8 +179,37 @@ class AuthApiClient(
         parameter("reviewVersion", 2)
         bearerAuth(accessToken)
         headers.append(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-        setBody(draft.copy(applicationVersion = 2))
+        val answers = defaultNetworkJson.encodeToJsonElement(draft.copy(applicationVersion = 2)).jsonObject
+        setBody(JsonObject(answers + ("documentsRequired" to JsonPrimitive(true))))
     }.vendorApplicationStatus()
+
+    internal suspend fun uploadVendorApplicationDocument(
+        accessToken: String,
+        document: VendorApplicationDocument,
+        jpeg: ByteArray,
+        onProgress: (MediaUploadProgress) -> Unit,
+    ): VendorApplicationStatus {
+        require(document.acceptsPhoto)
+        require(jpeg.size in 1..MaxStorefrontPhotoBytes)
+        val multipart = MultiPartFormDataContent(formData {
+            append("attachment", jpeg, Headers.build {
+                append(HttpHeaders.ContentType, ContentType.Image.JPEG.toString())
+                append(HttpHeaders.ContentDisposition, "filename=\"document.jpg\"")
+            })
+            append("expectedDocumentRevision", document.revision)
+        })
+        val path = "partner-applications/vendor/me/documents/${document.kind.name}"
+        return httpClient.post(NetworkConfig.apiUrl(path, baseUrl)) {
+            bearerAuth(accessToken)
+            timeout {
+                requestTimeoutMillis = 120_000L
+                socketTimeoutMillis = 120_000L
+            }
+            onUpload { sent, total -> onProgress(MediaUploadProgress(sent, total)) }
+            contentType(multipart.contentType)
+            setBody(multipart)
+        }.vendorApplicationStatus()
+    }
 
     internal suspend fun resubmitVendorApplication(
         accessToken: String,

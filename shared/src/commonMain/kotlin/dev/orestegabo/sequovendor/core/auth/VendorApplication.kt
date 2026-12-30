@@ -28,7 +28,32 @@ internal data class VendorApplicationStatus(
     val applicantMessage: String? = null,
     val draft: VendorApplicationDraft? = null,
     val history: List<VendorApplicationHistoryEntry> = emptyList(),
+    val documentReview: VendorApplicationDocumentReview? = null,
 )
+
+@Serializable
+internal enum class VendorApplicationDocumentKind { IDENTITY_PHOTO, BUSINESS_REGISTRATION, PICKUP_SITE_PROOF, UNKNOWN }
+
+@Serializable
+internal enum class VendorApplicationDocumentState { MISSING, RECEIVED, REPLACEMENT_REQUESTED, UNKNOWN }
+
+@Serializable
+internal data class VendorApplicationDocumentReview(
+    val required: Boolean,
+    val documents: List<VendorApplicationDocument> = emptyList(),
+)
+
+@Serializable
+internal data class VendorApplicationDocument(
+    val kind: VendorApplicationDocumentKind = VendorApplicationDocumentKind.UNKNOWN,
+    val state: VendorApplicationDocumentState = VendorApplicationDocumentState.UNKNOWN,
+    val revision: String = "",
+    val replacementReason: String? = null,
+) {
+    val acceptsPhoto: Boolean
+        get() = kind != VendorApplicationDocumentKind.UNKNOWN && revision.isNotBlank() &&
+            (state == VendorApplicationDocumentState.MISSING || state == VendorApplicationDocumentState.REPLACEMENT_REQUESTED)
+}
 
 @Serializable
 internal enum class VendorApplicationHistoryEvent { SUBMITTED, CHANGES_REQUESTED, RESUBMITTED, APPROVED, REJECTED }

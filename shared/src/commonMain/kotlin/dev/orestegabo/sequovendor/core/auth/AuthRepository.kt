@@ -2,6 +2,7 @@ package dev.orestegabo.sequovendor.core.auth
 
 import dev.orestegabo.sequovendor.core.network.ApiFailureKind
 import dev.orestegabo.sequovendor.core.network.SequoVendorApiException
+import dev.orestegabo.sequovendor.core.catalog.MediaUploadProgress
 import dev.orestegabo.sequovendor.core.network.toApiFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -137,6 +138,22 @@ class AuthRepository(
     ): VendorApplicationStatus? = withApplicantSession(expectedUserId) { accessToken ->
         recoverVendorApplicationWrite(accessToken, { it.state != VendorApplicationState.NEW }) {
             authApiClient.submitVendorApplication(accessToken, draft)
+        }
+    }
+
+    internal suspend fun uploadVendorApplicationDocument(
+        expectedUserId: String,
+        document: VendorApplicationDocument,
+        jpeg: ByteArray,
+        onProgress: (MediaUploadProgress) -> Unit,
+    ): VendorApplicationStatus? = withApplicantSession(expectedUserId) { accessToken ->
+        recoverVendorApplicationWrite(accessToken, { status ->
+            status.documentReview?.documents?.any {
+                it.kind == document.kind && it.state == VendorApplicationDocumentState.RECEIVED &&
+                    it.revision != document.revision
+            } == true
+        }) {
+            authApiClient.uploadVendorApplicationDocument(accessToken, document, jpeg, onProgress)
         }
     }
 
