@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material3.HorizontalDivider
@@ -38,9 +37,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -747,7 +751,7 @@ private fun ProductReferenceOptions(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        if (suggestion.category.equals("fashion", ignoreCase = true)) Icons.Outlined.Checkroom
+                        if (suggestion.category.equals("fashion", ignoreCase = true)) ApparelSuggestionIcon
                         else Icons.Outlined.Inventory2,
                         contentDescription = null,
                         modifier = Modifier.size(22.dp),
@@ -873,3 +877,33 @@ private fun WizardPanel(content: @Composable ColumnScope.() -> Unit) {
 private fun WizardHelp(resource: StringResource) {
     Text(appText(resource), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
+
+private val ApparelSuggestionIcon = ImageVector.Builder(
+    name = "Apparel suggestion",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f,
+).path(
+    stroke = SolidColor(Color.Black),
+    strokeLineWidth = 1.65f,
+    strokeLineCap = StrokeCap.Round,
+    strokeLineJoin = StrokeJoin.Round,
+) {
+    moveTo(8f, 4f)
+    lineTo(5f, 5f)
+    lineTo(1.75f, 8.25f)
+    lineTo(4.5f, 11.5f)
+    lineTo(7f, 10.1f)
+    verticalLineTo(21f)
+    horizontalLineTo(17f)
+    verticalLineTo(10.1f)
+    lineTo(19.5f, 11.5f)
+    lineTo(22.25f, 8.25f)
+    lineTo(19f, 5f)
+    lineTo(16f, 4f)
+    curveTo(14.5f, 5.5f, 9.5f, 5.5f, 8f, 4f)
+    close()
+    moveTo(8f, 4f)
+    curveTo(8.5f, 7.3f, 15.5f, 7.3f, 16f, 4f)
+}.build()
