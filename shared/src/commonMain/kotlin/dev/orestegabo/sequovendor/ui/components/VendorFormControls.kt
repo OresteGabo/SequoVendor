@@ -26,6 +26,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -68,6 +70,7 @@ internal fun VendorLabeledTextField(
     supportingText: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     minLines: Int = 1,
+    groupWholeAmount: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val theme = MaterialTheme.colorScheme
@@ -80,6 +83,7 @@ internal fun VendorLabeledTextField(
         unfocusedBorderColor = theme.outlineVariant,
     )
     val singleLine = minLines == 1
+    val format = if (groupWholeAmount) WholeAmountTransformation else VisualTransformation.None
     val hintColor = theme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.65f)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         VendorFieldLabel(label, Modifier.clearAndSetSemantics {}, required, enabled)
@@ -92,6 +96,7 @@ internal fun VendorLabeledTextField(
             singleLine = singleLine,
             minLines = minLines,
             keyboardOptions = keyboardOptions,
+            visualTransformation = format,
             textStyle = MaterialTheme.typography.bodyLarge.copy(
                 color = theme.onSurface.copy(alpha = if (enabled) 1f else 0.6f),
             ),
@@ -103,7 +108,7 @@ internal fun VendorLabeledTextField(
                     innerTextField = inner,
                     enabled = enabled,
                     singleLine = singleLine,
-                    visualTransformation = VisualTransformation.None,
+                    visualTransformation = format,
                     interactionSource = interaction,
                     isError = isError,
                     placeholder = placeholder?.let { { Text(it, color = hintColor) } },
@@ -124,6 +129,32 @@ internal fun VendorLabeledTextField(
                 )
             },
         )
+    }
+}
+
+internal val WholeAmountTransformation = VisualTransformation { input ->
+    if (input.length < 4 || input.any { it !in '0'..'9' }) {
+        TransformedText(input, OffsetMapping.Identity)
+    } else {
+        val separators = (input.length - 1) / 3
+        val originalOffsets = IntArray(input.length + 1)
+        val formattedOffsets = IntArray(input.length + separators + 1)
+        val formatted = buildAnnotatedString {
+            input.forEachIndexed { index, digit ->
+                if (index > 0 && (input.length - index) % 3 == 0) {
+                    append(' ')
+                    formattedOffsets[length] = index
+                }
+                originalOffsets[index] = length
+                append(digit)
+                formattedOffsets[length] = index + 1
+            }
+            originalOffsets[input.length] = length
+        }
+        TransformedText(formatted, object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) = originalOffsets[offset]
+            override fun transformedToOriginal(offset: Int) = formattedOffsets[offset]
+        })
     }
 }
 

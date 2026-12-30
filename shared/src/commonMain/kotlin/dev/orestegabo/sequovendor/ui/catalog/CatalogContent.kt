@@ -2359,6 +2359,7 @@ internal fun CatalogEditorInput(
             supportingText = supportingText,
             keyboardOptions = keyboard,
             minLines = minLines,
+            groupWholeAmount = numeric && unit == "CFA",
         )
     } else {
         VendorTextField(

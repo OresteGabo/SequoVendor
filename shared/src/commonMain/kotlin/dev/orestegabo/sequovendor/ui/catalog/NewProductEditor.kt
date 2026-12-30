@@ -532,9 +532,9 @@ internal fun NewProductEditor(
             CatalogDraftStep.PRICING -> {
                 WizardPanel {
                     CatalogEditorInput(form.price, { form = form.copy(price = it) }, Res.string.catalog_editor_price,
-                        numeric = true, enabled = !isSaving)
+                        numeric = true, enabled = !isSaving, compact = true, required = true, unit = "CFA")
                     CatalogEditorInput(form.originalPrice, { form = form.copy(originalPrice = it) }, Res.string.catalog_editor_original_price,
-                        numeric = true, enabled = !isSaving)
+                        numeric = true, enabled = !isSaving, compact = true, unit = "CFA")
                 }
                 WizardPanel {
                     CatalogSwitch(Res.string.catalog_editor_bargaining, form.bargaining, !isSaving) {
@@ -544,7 +544,7 @@ internal fun NewProductEditor(
                         WizardHelp(Res.string.catalog_editor_bargaining_eligibility)
                         CatalogEditorInput(form.minimumOffer, { form = form.copy(minimumOffer = it) },
                             Res.string.catalog_editor_bargaining_floor, numeric = true,
-                            help = Res.string.catalog_editor_bargaining_floor_help, enabled = !isSaving)
+                            help = Res.string.catalog_editor_bargaining_floor_help, enabled = !isSaving, compact = true, unit = "CFA")
                     }
                 }
             }
