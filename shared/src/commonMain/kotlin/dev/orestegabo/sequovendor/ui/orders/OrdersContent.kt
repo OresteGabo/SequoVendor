@@ -4,9 +4,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.selection.selectable
@@ -23,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
@@ -60,6 +63,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import dev.orestegabo.sequo.design.SequoActionButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import dev.orestegabo.sequo.design.SequoOutlineButton as OutlinedButton
@@ -506,57 +510,88 @@ private fun OrderStageTabs(
 ) {
     val colors = MaterialTheme.colorScheme
     val state = rememberLazyListState()
-    LaunchedEffect(selected, tabs) {
-        val index = tabs.indexOf(selected)
-        if (index < 0) return@LaunchedEffect
-        val layout = snapshotFlow { state.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
-        val selectedItem = layout.visibleItemsInfo.firstOrNull { it.index == index }
-        if (selectedItem == null) {
-            state.animateScrollToItem(index)
-        } else {
-            val scrollOffset = when {
-                selectedItem.offset < layout.viewportStartOffset -> selectedItem.offset - layout.viewportStartOffset
-                selectedItem.offset + selectedItem.size > layout.viewportEndOffset ->
-                    selectedItem.offset + selectedItem.size - layout.viewportEndOffset
-                else -> 0
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val fixedReturns = VendorOrdersTab.Returns.takeIf {
+            it in tabs && maxWidth.value / LocalDensity.current.fontScale >= 315f
+        }
+        val flowingTabs = tabs.filterNot { it == fixedReturns }
+        LaunchedEffect(selected, flowingTabs) {
+            val index = flowingTabs.indexOf(selected)
+            if (index < 0) return@LaunchedEffect
+            val layout = snapshotFlow { state.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+            val selectedItem = layout.visibleItemsInfo.firstOrNull { it.index == index }
+            if (selectedItem == null) {
+                state.animateScrollToItem(index)
+            } else {
+                val scrollOffset = when {
+                    selectedItem.offset < layout.viewportStartOffset -> selectedItem.offset - layout.viewportStartOffset
+                    selectedItem.offset + selectedItem.size > layout.viewportEndOffset ->
+                        selectedItem.offset + selectedItem.size - layout.viewportEndOffset
+                    else -> 0
+                }
+                if (scrollOffset != 0) state.animateScrollBy(scrollOffset.toFloat())
             }
-            if (scrollOffset != 0) state.animateScrollBy(scrollOffset.toFloat())
+        }
+        Surface(
+            shape = CircleShape,
+            color = colors.surfaceContainerLow,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp).selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    state = state,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    items(flowingTabs, key = { it.name }) { tab ->
+                        OrderStageTab(labels.getValue(tab), counts[tab], tab == selected) { onSelect(tab) }
+                    }
+                }
+                if (fixedReturns != null) {
+                    VerticalDivider(Modifier.height(18.dp), color = colors.outlineVariant)
+                    OrderStageTab(labels.getValue(fixedReturns), counts[fixedReturns], fixedReturns == selected) {
+                        onSelect(fixedReturns)
+                    }
+                }
+            }
         }
     }
-    Surface(shape = CircleShape, color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.outlineVariant)) {
-        LazyRow(
-            modifier = Modifier.fillMaxWidth().selectableGroup(),
-            state = state,
-            contentPadding = PaddingValues(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+}
+
+@Composable
+private fun OrderStageTab(label: String, count: Int?, selected: Boolean, onSelect: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier.heightIn(min = 44.dp).selectable(selected, role = Role.Tab, onClick = onSelect),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = if (selected) colors.primary else Color.Transparent,
+            contentColor = if (selected) colors.onPrimary else colors.onSurfaceVariant,
         ) {
-            items(tabs, key = { it.name }) { tab ->
-                val active = tab == selected
-                Box(
-                    Modifier.heightIn(min = 44.dp).selectable(active, role = Role.Tab, onClick = { onSelect(tab) }),
-                    contentAlignment = Alignment.Center,
-                ) {
+            Row(
+                Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(label, style = MaterialTheme.typography.labelLarge)
+                if (count != null) {
                     Surface(
                         shape = CircleShape,
-                        color = if (active) colors.primary else Color.Transparent,
-                        contentColor = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                        color = if (selected) colors.onPrimary.copy(alpha = 0.18f) else colors.surfaceContainerHigh,
+                        contentColor = if (selected) colors.onPrimary else colors.onSurfaceVariant,
                     ) {
-                        Row(Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(labels.getValue(tab), style = MaterialTheme.typography.labelLarge)
-                            counts[tab]?.let { count ->
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (active) colors.onPrimary.copy(alpha = 0.18f) else colors.surfaceContainerHigh,
-                                    contentColor = if (active) colors.onPrimary else colors.onSurfaceVariant,
-                                ) {
-                                    Text(count.toString(), Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                        style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
+                        Text(
+                            count.toString(),
+                            Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
                     }
                 }
             }
