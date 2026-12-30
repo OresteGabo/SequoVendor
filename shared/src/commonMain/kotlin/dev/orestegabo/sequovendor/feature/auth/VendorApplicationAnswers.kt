@@ -167,6 +167,13 @@ internal fun VendorApplicationAnswers(
                 if (privacyUnavailable) OnboardingError(appText(Res.string.vendor_application_privacy_unavailable))
             }
         }
+        if (!isCorrection) {
+            Text(
+                appText(Res.string.vendor_application_document_next),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         failure?.let { OnboardingError(it) }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SequoActionButton(

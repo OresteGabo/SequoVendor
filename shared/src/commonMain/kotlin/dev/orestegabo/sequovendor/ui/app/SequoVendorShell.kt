@@ -96,6 +96,8 @@ import dev.orestegabo.sequovendor.core.auth.AuthUserMessage
 import dev.orestegabo.sequovendor.core.auth.CurrentUser
 import dev.orestegabo.sequovendor.core.auth.VendorAccessRestore
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationCorrection
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationDocument
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationDocumentKind
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraft
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraftStore
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationFollowUp
@@ -195,6 +197,7 @@ import dev.orestegabo.sequovendor.feature.auth.VendorApplicationReconnectNotice
 import dev.orestegabo.sequovendor.feature.auth.VendorApprovalNextSteps
 import dev.orestegabo.sequovendor.feature.auth.VendorAccessContent
 import dev.orestegabo.sequovendor.feature.auth.VendorOnboardingContent
+import dev.orestegabo.sequovendor.feature.auth.VendorDocumentUpload
 import dev.orestegabo.sequovendor.feature.settings.AppLanguage
 import dev.orestegabo.sequovendor.feature.settings.AppThemePreference
 import dev.orestegabo.sequovendor.feature.settings.appText
@@ -302,6 +305,9 @@ import sequovendor.shared.generated.resources.vendor_seller_help_subtitle
 import sequovendor.shared.generated.resources.vendor_moderation_global_title
 import sequovendor.shared.generated.resources.vendor_settings_help
 import sequovendor.shared.generated.resources.vendor_application_changed
+import sequovendor.shared.generated.resources.vendor_application_document_photo_invalid
+import sequovendor.shared.generated.resources.vendor_application_document_stale
+import sequovendor.shared.generated.resources.vendor_application_document_upload_failed
 import sequovendor.shared.generated.resources.onboarding_contact_required
 import sequovendor.shared.generated.resources.onboarding_invalid_application
 import sequovendor.shared.generated.resources.onboarding_request_failed
@@ -361,6 +367,8 @@ internal fun SequoVendorShell(
     var accessCheckFailure by remember { mutableStateOf<String?>(null) }
     var application by remember { mutableStateOf<VendorApplicationStatus?>(null) }
     var applicationFailure by remember { mutableStateOf<StringResource?>(null) }
+    var documentUpload by remember { mutableStateOf<VendorDocumentUpload?>(null) }
+    var documentFailure by remember { mutableStateOf<Pair<VendorApplicationDocumentKind, StringResource>?>(null) }
     var rejectedCorrectionKey by remember { mutableStateOf<String?>(null) }
     var submittingApplication by remember { mutableStateOf(false) }
     var applicantReconnect by rememberSaveable { mutableStateOf<ApplicantReconnect?>(null) }
@@ -417,6 +425,7 @@ internal fun SequoVendorShell(
         accessCheckFailure = null
         application = null
         applicationFailure = null
+        documentFailure = null
         rejectedCorrectionKey = null
     }
 
@@ -549,6 +558,19 @@ internal fun SequoVendorShell(
         }
     }
 
+    suspend fun applyApplicationStatus(user: CurrentUser, status: VendorApplicationStatus?) {
+        if (accessUser?.id != user.id) return
+        if (status == null) {
+            val known = applicationFollowUp?.takeIf { it.userId == user.id }
+            rememberApplicationFollowUp(known ?: VendorApplicationFollowUp(user.id))
+            showApplicantReconnect(approvalConfirmed = known?.approvalConfirmed == true)
+        } else {
+            applicationFailure = null
+            application = status
+            rememberApplicationStatus(user.id, status)
+        }
+    }
+
     suspend fun readApplication(
         user: CurrentUser,
         draft: VendorApplicationDraft? = null,
@@ -564,15 +586,7 @@ internal fun SequoVendorShell(
                 else -> authRepository.resubmitVendorApplication(user.id, draft, correction)
             }
             if (accessUser?.id != user.id) return null
-            if (status == null) {
-                val known = applicationFollowUp?.takeIf { it.userId == user.id }
-                rememberApplicationFollowUp(known ?: VendorApplicationFollowUp(user.id))
-                showApplicantReconnect(approvalConfirmed = known?.approvalConfirmed == true)
-            } else {
-                applicationFailure = null
-                application = status
-                rememberApplicationStatus(user.id, status)
-            }
+            applyApplicationStatus(user, status)
             return status
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -721,6 +735,50 @@ internal fun SequoVendorShell(
         }
     }
 
+    fun selectApplicationDocument(
+        user: CurrentUser,
+        document: VendorApplicationDocument,
+        pickPhoto: suspend () -> StorefrontPhotoSelection,
+    ) = launchAuthAction {
+        val generation = accessGeneration
+        documentUpload = VendorDocumentUpload(document.kind, uploading = false)
+        documentFailure = null
+        try {
+            val selected = pickPhoto()
+            if (generation != accessGeneration || accessUser?.id != user.id) return@launchAuthAction
+            when (selected) {
+                StorefrontPhotoSelection.Cancelled -> Unit
+                StorefrontPhotoSelection.Failed -> {
+                    documentFailure = document.kind to Res.string.vendor_application_document_photo_invalid
+                }
+                is StorefrontPhotoSelection.Selected -> {
+                    documentUpload = VendorDocumentUpload(document.kind, uploading = true)
+                    val status = authRepository.uploadVendorApplicationDocument(user.id, document, selected.jpeg) { progress ->
+                        if (generation == accessGeneration && accessUser?.id == user.id) {
+                            documentUpload = VendorDocumentUpload(document.kind, uploading = true, progress = progress.fraction)
+                        }
+                    }
+                    if (generation == accessGeneration) {
+                        applyApplicationStatus(user, status)
+                        if (status?.state == VendorApplicationState.APPROVED) verifySavedAccess(readApplicantStatus = false)
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (generation == accessGeneration && accessUser?.id == user.id) {
+                documentFailure = document.kind to when (failure.toApiFailure().statusCode) {
+                    409, 412 -> Res.string.vendor_application_document_stale
+                    400, 413, 415, 422 -> Res.string.vendor_application_document_photo_invalid
+                    else -> Res.string.vendor_application_document_upload_failed
+                }
+            }
+        } finally {
+            documentUpload = null
+        }
+    }
+
     LaunchedEffect(authRepository, applicationFollowUpStore) {
         applicationFollowUp = try {
             applicationFollowUpStore.load()
@@ -841,8 +899,14 @@ internal fun SequoVendorShell(
                 isChecking = checkingAccess,
                 isSubmitting = submittingApplication,
                 failure = accessCheckFailure ?: applicationFailure?.let { appText(it, language) },
+                documentUpload = documentUpload,
+                documentFailure = documentFailure,
+                onSelectDocument = onStorefrontPhotoPick?.let { pickPhoto ->
+                    { document -> selectApplicationDocument(applicant, document, pickPhoto) }
+                },
                 onRefresh = {
                     launchAuthAction {
+                        documentFailure = null
                         checkingAccess = true
                         try {
                             updateApplication(applicant)

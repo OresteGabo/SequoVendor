@@ -62,6 +62,8 @@ import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequo.design.SequoOutlineButton
 import dev.orestegabo.sequovendor.core.auth.CurrentUser
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationCorrection
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationDocument
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationDocumentKind
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraft
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationProgress
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationState
@@ -96,6 +98,9 @@ internal fun VendorOnboardingContent(
     onAccountChange: () -> Unit,
     onSignInAgain: () -> Unit,
     rejectedCorrectionKey: String? = null,
+    documentUpload: VendorDocumentUpload? = null,
+    documentFailure: Pair<VendorApplicationDocumentKind, StringResource>? = null,
+    onSelectDocument: ((VendorApplicationDocument) -> Unit)? = null,
 ) {
     val correctionProgress = application?.correctionProgress()
     val correction = correctionProgress?.correction
@@ -395,6 +400,9 @@ internal fun VendorOnboardingContent(
                         { saveAndGo(saved.copy(paused = false)) }
                     },
                     correctionStarted = isCorrection && savedProgress != null,
+                    documentUpload = documentUpload,
+                    documentFailure = documentFailure,
+                    onSelectDocument = onSelectDocument,
                 )
                 if (loadFailed || saveFailed) {
                     OnboardingError(appText(if (loadFailed) Res.string.vendor_application_draft_open_failed

@@ -44,6 +44,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoActionButton
 import dev.orestegabo.sequo.design.SequoDesign
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationDocument
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationDocumentKind
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationHistoryEntry
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationHistoryEvent
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationState
@@ -71,10 +73,19 @@ internal fun VendorApplicationReview(
     onAccountChange: () -> Unit,
     onCorrect: (() -> Unit)? = null,
     correctionStarted: Boolean = false,
+    documentUpload: VendorDocumentUpload? = null,
+    documentFailure: Pair<VendorApplicationDocumentKind, StringResource>? = null,
+    onSelectDocument: ((VendorApplicationDocument) -> Unit)? = null,
 ) {
+    val documentReview = application.documentReview?.takeIf {
+        it.required && (application.state == VendorApplicationState.PENDING || application.state == VendorApplicationState.ACTION_NEEDED)
+    }
+    val needsPhotos = documentReview?.documents?.any { it.acceptsPhoto } == true
     val (status, detail, tone) = when (application.state) {
         VendorApplicationState.PENDING -> Triple(
-            Res.string.vendor_application_pending, Res.string.vendor_application_pending_detail, VendorStatusTone.Attention,
+            if (needsPhotos) Res.string.vendor_application_action_needed else Res.string.vendor_application_pending,
+            if (needsPhotos) Res.string.vendor_application_document_action_needed else Res.string.vendor_application_pending_detail,
+            VendorStatusTone.Attention,
         )
         VendorApplicationState.ACTION_NEEDED -> Triple(
             Res.string.vendor_application_action_needed, Res.string.vendor_application_action_detail, VendorStatusTone.Attention,
@@ -104,7 +115,10 @@ internal fun VendorApplicationReview(
         }
     }
 
-    if (application.state != VendorApplicationState.ACTION_NEEDED) VendorApplicationIllustration()
+    documentReview?.let {
+        VendorApplicationDocuments(it, busy, documentUpload, documentFailure, onSelectDocument, onRefresh)
+    }
+    if (application.state != VendorApplicationState.ACTION_NEEDED && documentReview == null) VendorApplicationIllustration()
     val message = application.applicantMessage?.takeIf(String::isNotBlank)
     if (message != null || application.state == VendorApplicationState.ACTION_NEEDED) {
         VendorCard(Modifier.fillMaxWidth()) {
@@ -120,7 +134,7 @@ internal fun VendorApplicationReview(
                     Text(labels, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 onCorrect?.let { open ->
-                    SequoActionButton(onClick = open, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    SequoActionButton(onClick = open, enabled = !busy && documentUpload == null, modifier = Modifier.fillMaxWidth()) {
                         Text(appText(if (correctionStarted) Res.string.vendor_application_resume_correction
                             else Res.string.vendor_application_start_correction))
                     }
@@ -128,15 +142,19 @@ internal fun VendorApplicationReview(
             }
         }
     }
-    ApplicationTimeline(application.state)
+    ApplicationTimeline(
+        if (needsPhotos && application.state == VendorApplicationState.PENDING) VendorApplicationState.ACTION_NEEDED
+        else application.state,
+    )
     if (application.history.isNotEmpty()) ApplicationHistory(application.history, message)
     application.applicationId?.takeIf(String::isNotBlank)?.let { ApplicationReference(it) }
     failure?.let { OnboardingError(it) }
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val controlsEnabled = !busy && documentUpload == null
         SequoActionButton(
             onClick = onRefresh,
-            enabled = !busy,
+            enabled = controlsEnabled,
             modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         ) {
             if (busy) {
@@ -155,7 +173,7 @@ internal fun VendorApplicationReview(
             )
         }
         TextButton(
-            onClick = onAccountChange, enabled = !busy,
+            onClick = onAccountChange, enabled = controlsEnabled,
             modifier = Modifier.fillMaxWidth().heightIn(min = SequoDesign.ControlHeight),
         ) {
             Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(20.dp))
