@@ -48,7 +48,6 @@ android {
             applicationIdSuffix = if (sequoEnvironment == "LOCAL_FIXTURE") ".fixture" else ".staging"
             versionNameSuffix = "-${sequoReleaseId ?: "acceptance"}"
         }
-        manifestPlaceholders["sequoAppLabel"] = if (sequoAcceptance) "SequoVendor [$sequoEnvironment]" else "@string/app_name"
         manifestPlaceholders["sequoCleartextAllowed"] = (sequoEnvironment == "LOCAL_FIXTURE").toString()
     }
     packaging {

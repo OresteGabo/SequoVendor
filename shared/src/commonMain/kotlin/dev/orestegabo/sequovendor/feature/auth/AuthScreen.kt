@@ -91,6 +91,8 @@ internal fun AuthScreen(
     signingIn: Boolean,
     onGoogleLogin: () -> Unit,
     onAppleLogin: (() -> Unit)?,
+    testAccountsAvailable: suspend () -> Boolean,
+    onTestAccountLogin: suspend (String, String) -> Unit,
     onLocalTestAccountsClick: (() -> Unit)?,
     authenticationNotice: String?,
     modifier: Modifier = Modifier,
@@ -156,6 +158,8 @@ internal fun AuthScreen(
                         signingIn = signingIn,
                         onGoogleLogin = onGoogleLogin,
                         onAppleLogin = onAppleLogin,
+                        testAccountsAvailable = testAccountsAvailable,
+                        onTestAccountLogin = onTestAccountLogin,
                         authenticationNotice = authenticationNotice.takeUnless {
                             applicantSignInRequired && it == sessionChanged
                         },
@@ -299,6 +303,8 @@ private fun SellerSignInActions(
     signingIn: Boolean,
     onGoogleLogin: () -> Unit,
     onAppleLogin: (() -> Unit)?,
+    testAccountsAvailable: suspend () -> Boolean,
+    onTestAccountLogin: suspend (String, String) -> Unit,
     authenticationNotice: String?,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -335,6 +341,12 @@ private fun SellerSignInActions(
                 Icon(AppleIcon, contentDescription = null, modifier = Modifier.size(22.dp))
             }
         }
+        TestAccountLoginEntry(
+            available = testAccountsAvailable,
+            onSignIn = onTestAccountLogin,
+            modifier = Modifier.fillMaxWidth(),
+            canOpen = !busy,
+        )
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 appText(Res.string.auth_terms_prefix),

@@ -641,7 +641,7 @@ private val MonthLabels = listOf(
 object DemoVendorData {
     fun session() = VendorSession(
         merchantId = "merchant-demo-sequo",
-        displayName = "Demo merchant",
+        displayName = "Le Comptoir de Tokoin",
     )
 
     fun orders() = listOf(

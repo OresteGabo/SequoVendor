@@ -46,9 +46,8 @@
     <string name="auth_fewer_options">Hide other sign-in options</string>
     <string name="auth_language_to_french">Switch to French</string>
     <string name="auth_language_to_english">Switch to English</string>
-    <string name="auth_test_account_open">Sign in to a test account</string>
-    <string name="auth_test_account_title">Test account</string>
-    <string name="auth_test_account_hint">Use the private credentials from your testing guide.</string>
+    <string name="auth_test_account_open">Sign in with a username</string>
+    <string name="auth_test_account_title">Sign in</string>
     <string name="auth_test_account_username">Username</string>
     <string name="auth_test_account_failed">Sign-in failed. Check the credentials, app and account expiry.</string>
     <string name="auth_test_account_submit">Sign in</string>
@@ -59,7 +58,6 @@
     <string name="vendor_application_required_field">Required field.</string>
     <string name="vendor_application_confirmation_required">Confirm your details before submitting.</string>
     <string name="auth_sign_in_with">Sign in with</string>
-    <string name="auth_continue_guest">Explore the demo</string>
     <string name="auth_workspaces_checking">Checking shop access…</string>
     <string name="auth_workspaces_unavailable">Shop access is unavailable</string>
     <string name="auth_no_shop_title">Set up your shop</string>
@@ -144,7 +142,6 @@
     <string name="onboarding_setup_title">Set up your approved shop</string>
     <string name="onboarding_setup_area">Shop area</string>
     <string name="auth_account_inactive">This account is unavailable. Sign in with an active account.</string>
-    <string name="vendor_demo_notice">Demo mode · Sample data</string>
     <string name="auth_continue_as">Continue as %1$s</string>
     <string name="auth_terms_prefix">By continuing you accept</string>
     <string name="auth_privacy_terms">Privacy &amp; Terms</string>
@@ -214,7 +211,6 @@
     <string name="shell_sign_out">Sign out</string>
     <string name="drawer_merchant">Sequo merchant</string>
     <string name="drawer_signed_in">Signed in</string>
-    <string name="drawer_guest">Local demo mode</string>
     <string name="drawer_quick_links">Merchant tools</string>
     <string name="drawer_language">Language</string>
     <string name="drawer_theme">Theme</string>
@@ -395,7 +391,6 @@
     <string name="dashboard_no_recent_orders">No recent active orders.</string>
     <string name="dashboard_api_connection">API connection</string>
     <string name="dashboard_api_connected">Connected to Sequo API</string>
-    <string name="dashboard_api_local">Using local demo data</string>
     <string name="dashboard_api_error">API unavailable. Showing local fallback data.</string>
     <string name="dashboard_last_updated">Last updated</string>
     <string name="notifications_title">Notifications</string>
@@ -886,7 +881,6 @@
     <string name="account_notifications_entry">Notification preferences</string>
     <string name="account_sales_payments">Sales and payment visibility</string>
     <string name="account_negotiations">Negotiations</string>
-    <string name="account_negotiation_demo">Local demo inbox. Changes are not sent to SEQUO.</string>
     <string name="account_negotiation_empty">No negotiations yet.</string>
     <string name="account_negotiation_error">Save could not be confirmed. Refresh to read the server state before retrying.</string>
     <string name="account_negotiation_product">Product</string>
@@ -918,7 +912,6 @@
     <string name="account_exceptional_closure">Exceptional closure note</string>
     <string name="account_exceptional_closure_placeholder">Example: closed today for inventory</string>
     <string name="account_signed_in">Signed in</string>
-    <string name="account_demo">Demo mode</string>
     <string name="error_offline_title">Connection unavailable</string>
     <string name="error_offline_detail">Check the connection and try again.</string>
     <string name="error_session_title">Session expired</string>
@@ -1054,7 +1047,7 @@
     <string name="finance_title">Sales and payouts</string>
     <string name="finance_refresh">Refresh records</string>
     <string name="finance_loading">Loading merchant records…</string>
-    <string name="finance_local">Local demo. No real financial or return records are loaded.</string>
+    <string name="finance_unavailable_for_shop">Settlements are unavailable for this shop.</string>
     <string name="finance_hidden">Records are hidden until a successful refresh.</string>
     <string name="finance_sales">Sales</string>
     <string name="finance_returns">Returns</string>
@@ -1178,8 +1171,7 @@
     <string name="store_hours_not_configured">No weekly schedule. Manual availability applies. Enter actual hours before saving.</string>
     <string name="store_save_closure_note">Save closure note</string>
     <string name="store_timezone_new">New store settings use Africa/Lome (Togo).</string>
-    <string name="auth_local_test_accounts">Local test merchant accounts</string>
-    <string name="auth_local_test_detail">Connect to the isolated SEQUO practice server with a real, revocable test session. No provider payment is enabled.</string>
+    <string name="auth_local_test_accounts">Choose a merchant account</string>
     <string name="auth_local_test_cancel">Cancel</string>
     <string name="store_state_setup">Setup needed</string>
     <string name="store_state_unavailable">Unavailable</string>

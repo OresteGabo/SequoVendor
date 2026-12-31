@@ -100,7 +100,7 @@ internal fun MerchantActivityPanel(
                         style = MaterialTheme.typography.titleMedium)
                 }
                 when {
-                    localMode -> Text(appText(Res.string.finance_local))
+                    localMode -> Text(appText(Res.string.finance_unavailable_for_shop))
                     loading -> VendorLoadingIndicator(appText(Res.string.finance_loading))
                     failure != null -> {
                         VendorInlineError(appText(failure.userMessage) + "\n" + appText(Res.string.finance_hidden))

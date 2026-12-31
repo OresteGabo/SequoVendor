@@ -70,7 +70,7 @@ def main():
         info = plistlib.loads((root / "iosApp/iosApp/Info.plist").read_bytes())
         if args.environment == "LOCAL_FIXTURE":
             info["NSAppTransportSecurity"] = {"NSAllowsArbitraryLoads": True, "NSAllowsLocalNetworking": True}
-        info["CFBundleDisplayName"] = f"SequoVendor [{args.environment}]"
+        info["CFBundleDisplayName"] = "Sequo Vendor"
         fixture_info = output / "Acceptance-Info.plist"
         fixture_info.write_bytes(plistlib.dumps(info))
         app_id = "dev.orestegabo.sequovendor.SequoVendor." + suffix

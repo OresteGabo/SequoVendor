@@ -4,11 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeContentPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -275,7 +273,6 @@ import sequovendor.shared.generated.resources.store_discard_pending
 import sequovendor.shared.generated.resources.vendor_settings_store_hours
 import sequovendor.shared.generated.resources.store_retry_save
 import sequovendor.shared.generated.resources.auth_local_test_accounts
-import sequovendor.shared.generated.resources.auth_local_test_detail
 import sequovendor.shared.generated.resources.auth_local_test_cancel
 import sequovendor.shared.generated.resources.app_name
 import sequovendor.shared.generated.resources.app_subtitle
@@ -302,7 +299,6 @@ import sequovendor.shared.generated.resources.auth_error_unavailable
 import sequovendor.shared.generated.resources.auth_merchant_required
 import sequovendor.shared.generated.resources.auth_account_inactive
 import sequovendor.shared.generated.resources.error_session_detail
-import sequovendor.shared.generated.resources.vendor_demo_notice
 import sequovendor.shared.generated.resources.vendor_seller_help_subtitle
 import sequovendor.shared.generated.resources.vendor_moderation_global_title
 import sequovendor.shared.generated.resources.vendor_settings_help
@@ -1016,6 +1012,22 @@ internal fun SequoVendorShell(
                     }
                 }
             },
+            testAccountsAvailable = authRepository::testAccountsAvailable,
+            onTestAccountLogin = { username, password ->
+                check(!authActionInProgress)
+                authActionInProgress = true
+                authNotice = null
+                accountSuspended = false
+                try {
+                    clearStoredAccount()
+                    hideAccess()
+                    authRepository.loginWithTestAccount(username, password)
+                } finally {
+                    authActionInProgress = false
+                }
+                // Access verification replaces the sign-in screen and must run in the shell's scope.
+                launchAuthAction { verifySavedAccess() }
+            },
             onLocalTestAccountsClick = if (localTestAccounts.isEmpty()) null else ({
                 if (!authActionInProgress) {
                     authNotice = null
@@ -1032,7 +1044,6 @@ internal fun SequoVendorShell(
             onDismissRequest = { if (!authActionInProgress) showLocalTestAccounts = false },
             title = { Text(appText(Res.string.auth_local_test_accounts)) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(appText(Res.string.auth_local_test_detail))
                 authNotice?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 localTestAccounts.forEach { account ->
                     TextButton(enabled = !authActionInProgress, onClick = {
@@ -3299,7 +3310,6 @@ internal fun SequoVendorShell(
                     }),
                 verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
             ) {
-                if (activeSession.localMode && !catalogUsesOwnHeader && !negotiationsOpen) VendorDemoNotice()
                 val showSuspensionBanner = shopSuspended &&
                     (currentSection == VendorSection.Orders || currentSection == VendorSection.Store)
                 if ((currentSection == VendorSection.Dashboard || showSuspensionBanner) && openModeration != null) {
@@ -3559,10 +3569,6 @@ internal fun SequoVendorShell(
                                     onNotificationsClick = { openSection(VendorSection.Notifications) },
                                     unreadCount = notificationsUnread,
                                 )
-                                if (activeSession.localMode) {
-                                    VendorDemoNotice()
-                                    Spacer(Modifier.height(8.dp))
-                                }
                             },
                         )
                         VendorSection.Store -> StoreContent(
@@ -3801,22 +3807,6 @@ internal fun SequoVendorShell(
 
 private fun VendorSection.isOrdersWorkspace(): Boolean =
     this == VendorSection.Orders || this == VendorSection.Returns
-
-@Composable
-private fun VendorDemoNotice() {
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        shape = SequoDesign.ControlShape,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter),
-    ) {
-        Text(
-            appText(Res.string.vendor_demo_notice),
-            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            style = MaterialTheme.typography.labelLarge,
-        )
-    }
-}
 
 @Composable
 private fun rememberVendorSectionDrafts(draftGeneration: Long): SaveableStateHolder {

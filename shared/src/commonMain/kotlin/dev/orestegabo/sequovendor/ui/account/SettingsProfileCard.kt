@@ -122,13 +122,7 @@ internal fun SettingsProfileCard(
                         )
                     }
                 }
-                if (session.localMode) {
-                    Text(
-                        appText(Res.string.account_demo),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.onSurfaceVariant,
-                    )
-                } else if (shopName != null || role != null || showApproved) {
+                if (!session.localMode && (shopName != null || role != null || showApproved)) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         shopName?.let { name ->
                             Text(

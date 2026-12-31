@@ -48,9 +48,7 @@ internal fun SettingsProfileDetails(
                 session.email?.takeIf(String::isNotBlank)?.let { email ->
                     Text(email, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (session.localMode) {
-                    Text(appText(Res.string.account_demo), style = MaterialTheme.typography.bodyMedium)
-                } else session.settingsAccountProvider()?.let { provider ->
+                session.settingsAccountProvider()?.let { provider ->
                     HorizontalDivider()
                     KeyValueRow(appText(Res.string.account_provider), provider.settingsLabel())
                 }

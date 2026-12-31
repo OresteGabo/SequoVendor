@@ -185,9 +185,6 @@ internal fun NegotiationsContent(
             ),
             verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
         ) {
-            if (localMode) item(key = "demo") {
-                Text(appText(Res.string.account_negotiation_demo), style = MaterialTheme.typography.bodySmall)
-            }
             if (loading) item(key = "loading") {
                 VendorLoadingIndicator(appText(Res.string.account_negotiation_loading))
             }

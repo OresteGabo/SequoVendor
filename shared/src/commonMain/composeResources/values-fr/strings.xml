@@ -46,9 +46,8 @@
     <string name="auth_fewer_options">Masquer les autres options de connexion</string>
     <string name="auth_language_to_french">Passer en français</string>
     <string name="auth_language_to_english">Passer en anglais</string>
-    <string name="auth_test_account_open">Se connecter à un compte de test</string>
-    <string name="auth_test_account_title">Compte de test</string>
-    <string name="auth_test_account_hint">Utilisez les identifiants privés du guide de test.</string>
+    <string name="auth_test_account_open">Se connecter avec un identifiant</string>
+    <string name="auth_test_account_title">Connexion</string>
     <string name="auth_test_account_username">Nom du compte</string>
     <string name="auth_test_account_failed">La connexion a échoué. Vérifiez les identifiants, l’application et la date d’expiration du compte.</string>
     <string name="auth_test_account_submit">Se connecter</string>
@@ -59,7 +58,6 @@
     <string name="vendor_application_required_field">Champ obligatoire.</string>
     <string name="vendor_application_confirmation_required">Confirmez vos informations avant de les envoyer.</string>
     <string name="auth_sign_in_with">Connexion avec</string>
-    <string name="auth_continue_guest">Explorer la démo</string>
     <string name="auth_workspaces_checking">Vérification de l’accès aux boutiques…</string>
     <string name="auth_workspaces_unavailable">L’accès aux boutiques est indisponible</string>
     <string name="auth_no_shop_title">Configurer votre boutique</string>
@@ -144,7 +142,6 @@
     <string name="onboarding_setup_title">Configurer votre boutique approuvée</string>
     <string name="onboarding_setup_area">Zone de la boutique</string>
     <string name="auth_account_inactive">Ce compte est indisponible. Connectez-vous avec un compte actif.</string>
-    <string name="vendor_demo_notice">Mode démo · Données d’exemple</string>
     <string name="auth_continue_as">Continuer avec %1$s</string>
     <string name="auth_terms_prefix">En continuant vous acceptez</string>
     <string name="auth_privacy_terms">Confidentialite &amp; conditions</string>
@@ -214,7 +211,6 @@
     <string name="shell_sign_out">Deconnexion</string>
     <string name="drawer_merchant">Marchand Sequo</string>
     <string name="drawer_signed_in">Connecte</string>
-    <string name="drawer_guest">Mode demo local</string>
     <string name="drawer_quick_links">Outils marchand</string>
     <string name="drawer_language">Langue</string>
     <string name="drawer_theme">Theme</string>
@@ -395,7 +391,6 @@
     <string name="dashboard_no_recent_orders">Aucune commande active recente.</string>
     <string name="dashboard_api_connection">Connexion API</string>
     <string name="dashboard_api_connected">Connecte a l'API Sequo</string>
-    <string name="dashboard_api_local">Donnees demo locales</string>
     <string name="dashboard_api_error">API indisponible. Donnees locales affichees.</string>
     <string name="dashboard_last_updated">Mis a jour</string>
     <string name="notifications_title">Notifications</string>
@@ -886,7 +881,6 @@
     <string name="account_notifications_entry">Preferences notifications</string>
     <string name="account_sales_payments">Visibilite ventes et paiements</string>
     <string name="account_negotiations">Négociations</string>
-    <string name="account_negotiation_demo">Boîte de démonstration locale. Les modifications ne sont pas envoyées à SEQUO.</string>
     <string name="account_negotiation_empty">Aucune négociation pour le moment.</string>
     <string name="account_negotiation_error">Enregistrement non confirmé. Actualisez pour lire l’état du serveur avant de réessayer.</string>
     <string name="account_negotiation_product">Produit</string>
@@ -918,7 +912,6 @@
     <string name="account_exceptional_closure">Note de fermeture exceptionnelle</string>
     <string name="account_exceptional_closure_placeholder">Exemple : ferme aujourd'hui pour inventaire</string>
     <string name="account_signed_in">Connecte</string>
-    <string name="account_demo">Mode demo</string>
     <string name="error_offline_title">Connexion indisponible</string>
     <string name="error_offline_detail">Verifiez la connexion et reessayez.</string>
     <string name="error_session_title">Session expiree</string>
@@ -1054,7 +1047,7 @@
     <string name="finance_title">Ventes et règlements</string>
     <string name="finance_refresh">Actualiser les données</string>
     <string name="finance_loading">Chargement des données du marchand…</string>
-    <string name="finance_local">Démo locale. Aucune donnée réelle de règlement ou de retour n’est chargée.</string>
+    <string name="finance_unavailable_for_shop">Les règlements sont indisponibles pour cette boutique.</string>
     <string name="finance_hidden">Les données sont masquées jusqu’à une actualisation réussie.</string>
     <string name="finance_sales">Ventes</string>
     <string name="finance_returns">Retours</string>
@@ -1178,8 +1171,7 @@
     <string name="store_hours_not_configured">Aucun horaire hebdomadaire. La disponibilité manuelle s’applique. Saisissez les horaires réels avant d’enregistrer.</string>
     <string name="store_save_closure_note">Enregistrer le motif de fermeture</string>
     <string name="store_timezone_new">Les nouveaux paramètres utilisent Africa/Lome (Togo).</string>
-    <string name="auth_local_test_accounts">Comptes commerçants de test local</string>
-    <string name="auth_local_test_detail">Connexion au serveur de recette isolé SEQUO avec une vraie session de test révocable. Aucun paiement fournisseur n’est activé.</string>
+    <string name="auth_local_test_accounts">Choisir un compte marchand</string>
     <string name="auth_local_test_cancel">Annuler</string>
     <string name="store_state_setup">À configurer</string>
     <string name="store_state_unavailable">Indisponible</string>

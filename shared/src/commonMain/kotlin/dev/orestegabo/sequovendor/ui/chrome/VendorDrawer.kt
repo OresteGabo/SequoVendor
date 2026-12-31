@@ -171,8 +171,7 @@ private fun DrawerShopSummary(
         shop?.roles?.contains("MERCHANT_STAFF") == true -> appText(Res.string.workspace_role_staff)
         else -> null
     }
-    val detail = if (session.localMode) appText(Res.string.drawer_guest)
-        else listOfNotNull(seller.takeIf { shopName != null }, role).joinToString(" · ")
+    val detail = listOfNotNull(seller.takeIf { shopName != null }, role).joinToString(" · ")
     val initials = seller.split(Regex("\\s+")).mapNotNull { it.firstOrNull(Char::isLetter) }
     val canAcceptOrders = availability.canAcceptOrders ?: (availability.open && availability.acceptingOrders)
     val status = availability.copy(
@@ -276,7 +275,7 @@ private fun DrawerFooter(localMode: Boolean, onLogout: () -> Unit) {
     val version = rememberVendorAppVersion()?.substringBefore('-')?.takeIf(String::isNotBlank)
     val appName = appText(Res.string.app_name)
     val versionLabel = if (version == null) appName else "$appName v$version"
-    val accountLabel = appText(if (localMode) Res.string.drawer_guest else Res.string.drawer_signed_in)
+    val footerLabel = if (localMode) versionLabel else "$versionLabel · ${appText(Res.string.drawer_signed_in)}"
     Column(Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter, vertical = 8.dp)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = SequoDesign.ControlHeight)
@@ -287,7 +286,7 @@ private fun DrawerFooter(localMode: Boolean, onLogout: () -> Unit) {
             Icon(Icons.AutoMirrored.Filled.Logout, null, Modifier.size(21.dp), tint = colors.onSurfaceVariant)
             Text(appText(Res.string.shell_sign_out), style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
         }
-        Text("$versionLabel · $accountLabel", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        Text(footerLabel, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }
 }
 
