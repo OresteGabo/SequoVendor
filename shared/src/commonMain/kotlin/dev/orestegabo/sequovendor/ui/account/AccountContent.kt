@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Groups
@@ -88,6 +89,7 @@ internal fun AccountContent(
     approvedShop: Boolean = false,
     pushPermission: VendorPushPermission? = null,
     canViewFinance: Boolean = true,
+    onRequestAccountDeletion: (() -> Unit)? = null,
 ) {
     LazyColumn(
         modifier,
@@ -156,6 +158,10 @@ internal fun AccountContent(
                 )
                 SettingsDivider()
                 SettingsRow(Icons.AutoMirrored.Filled.Logout, Res.string.shell_sign_out, signOut = true, onClick = onLogout)
+                onRequestAccountDeletion?.let { request ->
+                    SettingsDivider()
+                    SettingsRow(Icons.Outlined.DeleteOutline, Res.string.vendor_account_deletion_action, onClick = request)
+                }
             }
         }
         item(key = "seller-tools") {

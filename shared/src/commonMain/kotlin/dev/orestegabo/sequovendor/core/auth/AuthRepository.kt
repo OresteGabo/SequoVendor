@@ -129,6 +129,14 @@ class AuthRepository(
         restoreStoredSession(expectedUserId)
     }
 
+    internal suspend fun requestAccountDeletion(expectedUserId: String): VendorAccountDeletionReceipt? =
+        sessionMutex.withLock {
+            val verified = restoreStoredSession(expectedUserId) ?: return@withLock null
+            authApiClient.requestAccountDeletion(verified.accessToken).also { receipt ->
+                require(receipt.id.isNotBlank() && receipt.userId == expectedUserId)
+            }
+        }
+
     internal suspend fun vendorApplication(expectedUserId: String): VendorApplicationStatus? =
         withApplicantSession(expectedUserId, authApiClient::vendorApplication)
 

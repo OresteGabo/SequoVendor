@@ -218,6 +218,8 @@ import dev.orestegabo.sequovendor.ui.account.AccountContent
 import dev.orestegabo.sequovendor.ui.account.SettingsHelpDetails
 import dev.orestegabo.sequovendor.ui.account.SettingsProfileDetails
 import dev.orestegabo.sequovendor.ui.account.SettingsStaffDetails
+import dev.orestegabo.sequovendor.ui.account.VendorAccountDeletionDialog
+import dev.orestegabo.sequovendor.ui.account.VendorAccountDeletionState
 import dev.orestegabo.sequovendor.ui.account.NegotiationActionSelection
 import dev.orestegabo.sequovendor.ui.account.NegotiationDrafts
 import dev.orestegabo.sequovendor.ui.account.NegotiationReply
@@ -300,6 +302,8 @@ import sequovendor.shared.generated.resources.auth_merchant_required
 import sequovendor.shared.generated.resources.auth_account_inactive
 import sequovendor.shared.generated.resources.error_session_detail
 import sequovendor.shared.generated.resources.vendor_seller_help_subtitle
+import sequovendor.shared.generated.resources.vendor_account_deletion_session_error
+import sequovendor.shared.generated.resources.vendor_account_deletion_unconfirmed
 import sequovendor.shared.generated.resources.vendor_moderation_global_title
 import sequovendor.shared.generated.resources.vendor_settings_help
 import sequovendor.shared.generated.resources.vendor_application_changed
@@ -375,6 +379,8 @@ internal fun SequoVendorShell(
     var authNotice by remember { mutableStateOf<String?>(null) }
     var accountSuspended by remember { mutableStateOf(false) }
     var authActionInProgress by remember { mutableStateOf(false) }
+    var accountDeletionUserId by remember { mutableStateOf<String?>(null) }
+    var accountDeletionState by remember { mutableStateOf<VendorAccountDeletionState?>(null) }
     var googleSignInInProgress by remember { mutableStateOf(false) }
     var appleSignInInProgress by remember { mutableStateOf(false) }
     var localTestAccounts by remember { mutableStateOf(emptyList<LocalNativeAccount>()) }
@@ -482,27 +488,72 @@ internal fun SequoVendorShell(
         }
     }
 
+    suspend fun clearCurrentAccount() {
+        checkingAccess = true
+        applicantReconnect = null
+        showingApplicantSignIn = false
+        hideAccess()
+        showLocalTestAccounts = false
+        try {
+            rememberApplicationFollowUp(null)
+            completeVendorSignOut(
+                clearStoredSession = ::clearStoredAccount,
+                clearWorkspace = ::hideAccess,
+                signOutProvider = onGoogleSignOut,
+            )
+        } finally {
+            checkingAccess = false
+        }
+    }
+
     fun signOutCurrentWorkspace() {
         if (session?.localMode == true) {
             hideAccess()
             authNotice = null
             return
         }
+        launchAuthAction { clearCurrentAccount() }
+    }
+
+    fun showAccountDeletion(userId: String) {
+        if (authActionInProgress || accountDeletionState != null) return
+        accountDeletionUserId = userId
+        accountDeletionState = VendorAccountDeletionState.Confirming
+    }
+
+    fun confirmAccountDeletion() {
+        val userId = accountDeletionUserId ?: return
+        val state = accountDeletionState
+        if (authActionInProgress ||
+            (state != VendorAccountDeletionState.Confirming && state !is VendorAccountDeletionState.Failed)
+        ) return
+
+        accountDeletionState = VendorAccountDeletionState.Submitting
         launchAuthAction {
-            checkingAccess = true
-            applicantReconnect = null
-            showingApplicantSignIn = false
-            hideAccess()
-            showLocalTestAccounts = false
+            val receipt = try {
+                authRepository.requestAccountDeletion(userId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val status = failure.toApiFailure().statusCode
+                val message = if (status == 401 || status == 403) {
+                    Res.string.vendor_account_deletion_session_error
+                } else {
+                    Res.string.vendor_account_deletion_unconfirmed
+                }
+                accountDeletionState = VendorAccountDeletionState.Failed(message)
+                return@launchAuthAction
+            }
+
+            if (receipt == null) {
+                accountDeletionState = VendorAccountDeletionState.Failed(Res.string.vendor_account_deletion_session_error)
+                return@launchAuthAction
+            }
+
             try {
-                rememberApplicationFollowUp(null)
-                completeVendorSignOut(
-                    clearStoredSession = ::clearStoredAccount,
-                    clearWorkspace = ::hideAccess,
-                    signOutProvider = onGoogleSignOut,
-                )
+                if (!receipt.accessRevocationDeferred) clearCurrentAccount()
             } finally {
-                checkingAccess = false
+                accountDeletionState = VendorAccountDeletionState.Received(receipt.id, receipt.accessRevocationDeferred)
             }
         }
     }
@@ -811,6 +862,19 @@ internal fun SequoVendorShell(
         }
     }
 
+    accountDeletionState?.let { state ->
+        VendorAccountDeletionDialog(
+            state = state,
+            onDismiss = {
+                if (accountDeletionState != VendorAccountDeletionState.Submitting) {
+                    accountDeletionState = null
+                    accountDeletionUserId = null
+                }
+            },
+            onConfirm = ::confirmAccountDeletion,
+        )
+    }
+
     if (session == null && accountSuspended) {
         VendorAccountSuspended(onBack = { accountSuspended = false })
         return
@@ -888,6 +952,7 @@ internal fun SequoVendorShell(
                         showingApplicantSignIn = true
                     },
                     onRefreshAccess = { launchAuthAction { verifySavedAccess() } },
+                    onRequestAccountDeletion = { showAccountDeletion(applicant.id) },
                 )
                 return
             }
@@ -929,6 +994,7 @@ internal fun SequoVendorShell(
                     showingApplicantSignIn = true
                 },
                 rejectedCorrectionKey = rejectedCorrectionKey,
+                onRequestAccountDeletion = { showAccountDeletion(applicant.id) },
             )
             return
         }
@@ -941,6 +1007,7 @@ internal fun SequoVendorShell(
                 onRefresh = { launchAuthAction { verifySavedAccess() } },
                 onShopSelected = { merchantId -> launchAuthAction { verifySavedAccess(merchantId) } },
                 onAccountChange = ::signOutCurrentWorkspace,
+                onRequestAccountDeletion = accessUser?.id?.let { userId -> { showAccountDeletion(userId) } },
             )
             return
         }
@@ -3670,6 +3737,9 @@ internal fun SequoVendorShell(
                                 (shopSuspended || store.openStatus != "MERCHANT_INACTIVE"),
                             pushPermission = pushPermission.takeUnless { activeSession.localMode },
                             onLogout = ::signOutWithAlertsStopped,
+                            onRequestAccountDeletion = if (activeSession.localMode) null else ({
+                                showAccountDeletion(activeSession.userId)
+                            }),
                             modifier = Modifier.fillMaxSize(),
                         )
                         VendorSection.AccountProfile -> SettingsProfileDetails(
@@ -3707,6 +3777,9 @@ internal fun SequoVendorShell(
                             shopReference = activeShop?.supportReference?.takeUnless { activeSession.localMode },
                             modifier = Modifier.fillMaxSize(),
                             onOpenModeration = openModeration,
+                            onRequestAccountDeletion = if (activeSession.localMode) null else ({
+                                showAccountDeletion(activeSession.userId)
+                            }),
                         )
                         VendorSection.Moderation -> moderation?.let { state ->
                             VendorModerationContent(

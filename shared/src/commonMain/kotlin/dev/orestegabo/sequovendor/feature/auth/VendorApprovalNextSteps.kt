@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoActionButton
 import dev.orestegabo.sequo.design.SequoOutlineButton
 import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.ui.account.VendorAccountDeletionAction
 import org.jetbrains.compose.resources.StringResource
 import sequovendor.shared.generated.resources.*
 
@@ -48,6 +49,7 @@ internal fun VendorApprovalNextSteps(
     onReconnect: () -> Unit,
     modifier: Modifier = Modifier,
     onRefreshAccess: (() -> Unit)? = null,
+    onRequestAccountDeletion: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val canRefreshAccess = !shopAccess && onRefreshAccess != null
@@ -171,6 +173,7 @@ internal fun VendorApprovalNextSteps(
                     }
                 }
             }
+            VendorAccountDeletionAction(onRequestAccountDeletion, Modifier.fillMaxWidth(), enabled = !busy)
         }
     }
 }

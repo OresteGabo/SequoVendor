@@ -27,6 +27,7 @@ import dev.orestegabo.sequo.design.SequoOutlineButton
 import dev.orestegabo.sequovendor.core.auth.CurrentUser
 import dev.orestegabo.sequovendor.core.auth.VendorShopMembership
 import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.ui.account.VendorAccountDeletionAction
 import dev.orestegabo.sequovendor.ui.components.VendorCard
 import dev.orestegabo.sequovendor.ui.components.VendorInlineError
 import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
@@ -43,6 +44,7 @@ internal fun VendorAccessContent(
     shops: List<VendorShopMembership> = emptyList(),
     currentShopId: String? = null,
     onDismiss: (() -> Unit)? = null,
+    onRequestAccountDeletion: (() -> Unit)? = null,
 ) {
     val title = appText(when {
         user == null -> Res.string.auth_workspaces_unavailable
@@ -94,6 +96,9 @@ internal fun VendorAccessContent(
                         SequoOutlineButton(onClick = onAccountChange, enabled = !isChecking, modifier = Modifier.fillMaxWidth()) {
                             Text(appText(Res.string.auth_use_another_account))
                         }
+                    }
+                    if (user != null) {
+                        VendorAccountDeletionAction(onRequestAccountDeletion, Modifier.fillMaxWidth(), enabled = !isChecking)
                     }
                 }
             }

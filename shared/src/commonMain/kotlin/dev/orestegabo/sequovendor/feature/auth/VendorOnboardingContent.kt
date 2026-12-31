@@ -75,6 +75,7 @@ import dev.orestegabo.sequovendor.core.auth.correctionSteps
 import dev.orestegabo.sequovendor.core.auth.rememberVendorApplicationDraftStore
 import dev.orestegabo.sequovendor.core.network.NetworkConfig
 import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.ui.account.VendorAccountDeletionAction
 import dev.orestegabo.sequovendor.ui.components.VendorCard
 import dev.orestegabo.sequovendor.ui.components.VendorInlineError
 import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
@@ -101,6 +102,7 @@ internal fun VendorOnboardingContent(
     documentUpload: VendorDocumentUpload? = null,
     documentFailure: Pair<VendorApplicationDocumentKind, StringResource>? = null,
     onSelectDocument: ((VendorApplicationDocument) -> Unit)? = null,
+    onRequestAccountDeletion: (() -> Unit)? = null,
 ) {
     val correctionProgress = application?.correctionProgress()
     val correction = correctionProgress?.correction
@@ -248,6 +250,7 @@ internal fun VendorOnboardingContent(
             onRefresh = onRefresh,
             onBackToApplication = if (provisioned) null else ({ existingShop = false }),
             onAccountChange = onAccountChange,
+            onRequestAccountDeletion = onRequestAccountDeletion,
         )
         return
     }
@@ -272,6 +275,7 @@ internal fun VendorOnboardingContent(
             onFinishLater = if (current.paused) null else ({ saveAndGo(current.copy(paused = true)) }),
             onExistingShop = { existingShop = true },
             onAccountChange = onAccountChange,
+            onRequestAccountDeletion = onRequestAccountDeletion,
         )
         return
     }
@@ -413,6 +417,7 @@ internal fun VendorOnboardingContent(
                         }
                     }
                 }
+                VendorAccountDeletionAction(onRequestAccountDeletion, Modifier.fillMaxWidth(), enabled = !busy)
                 return@Column
             }
 
@@ -493,6 +498,7 @@ internal fun VendorOnboardingContent(
                     }
                 }
             }
+            VendorAccountDeletionAction(onRequestAccountDeletion, Modifier.fillMaxWidth(), enabled = !busy)
         }
     }
 }

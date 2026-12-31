@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_account_deletion_action">Delete my account</string>
+    <string name="vendor_account_deletion_help">Request deletion of your Sequo account and associated personal data.</string>
+    <string name="vendor_account_deletion_confirm_title">Request account deletion?</string>
+    <string name="vendor_account_deletion_account_scope">This request applies to your personal Sequo account across all Sequo apps and shops you can access.</string>
+    <string name="vendor_account_deletion_shop_continuity">If you are responsible for a shop, Sequo will review the handover before removing your access.</string>
+    <string name="vendor_account_deletion_retention">Sequo may keep some records it is legally required to retain. You may be signed out as soon as Sequo receives your request.</string>
+    <string name="vendor_account_deletion_send">Send deletion request</string>
+    <string name="vendor_account_deletion_cancel">Cancel</string>
+    <string name="vendor_account_deletion_submitting">Sending your request…</string>
+    <string name="vendor_account_deletion_retry">Try again</string>
+    <string name="vendor_account_deletion_unconfirmed">We couldn’t confirm that Sequo received your request. Check your connection and try again.</string>
+    <string name="vendor_account_deletion_session_error">Your session has ended. Sign in again to check whether you can resubmit your request.</string>
+    <string name="vendor_account_deletion_received_title">Deletion request received</string>
+    <string name="vendor_account_deletion_received_detail">Sequo will review your request. Keep this reference for any follow-up.</string>
+    <string name="vendor_account_deletion_reference">Request reference</string>
+    <string name="vendor_account_deletion_deferred">Your access remains available while Sequo reviews any handover needed to keep your shops running.</string>
+    <string name="vendor_account_deletion_done">Done</string>
+</resources>

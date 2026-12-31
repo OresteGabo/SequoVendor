@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.ui.account.VendorAccountDeletionAction
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import sequovendor.shared.generated.resources.*
@@ -53,6 +54,7 @@ internal fun VendorExistingShopAccess(
     onRefresh: () -> Unit,
     onBackToApplication: (() -> Unit)?,
     onAccountChange: () -> Unit,
+    onRequestAccountDeletion: (() -> Unit)? = null,
 ) {
     val backButton: (@Composable () -> Unit)? = onBackToApplication?.let { goBack ->
         @Composable {
@@ -124,8 +126,9 @@ internal fun VendorExistingShopAccess(
             }
         }
 
-        Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+        Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             VendorApplicationSwitchAccount(busy, onAccountChange)
+            VendorAccountDeletionAction(onRequestAccountDeletion, enabled = !busy)
         }
     }
 }

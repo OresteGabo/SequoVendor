@@ -685,6 +685,81 @@ class VendorAuthRecoveryTest {
         }
     }
 
+    @Test
+    fun accountDeletionUsesRefreshedAccountCredentialsAndKeepsTheServerReceipt() = runBlocking {
+        val store = Store(expiredSession, merchant)
+        val requests = mutableListOf<String>()
+        val repository = repository(store, Tokens(expiredSession.refreshToken), MockEngine { request ->
+            val route = request.url.encodedPath
+            requests += route
+            when (route) {
+                "/api/auth/me" -> {
+                    if (request.headers[HttpHeaders.Authorization] == "Bearer ${expiredSession.accessToken}") {
+                        respond("", HttpStatusCode.Unauthorized)
+                    } else {
+                        respond(Json.encodeToString(merchant), headers = jsonHeaders)
+                    }
+                }
+                "/api/auth/refresh" -> respond(rotatedJson, headers = jsonHeaders)
+                "/api/account/deletion-requests" -> {
+                    assertEquals(HttpMethod.Post, request.method)
+                    assertEquals("Bearer ${rotatedSession.accessToken}", request.headers[HttpHeaders.Authorization])
+                    val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                    assertEquals(setOf("confirmation"), body.keys)
+                    assertEquals("DELETE_MY_ACCOUNT", body.getValue("confirmation").jsonPrimitive.content)
+                    respond(
+                        """{"id":"receipt-123","userId":"merchant-user","status":"REQUESTED","requestedAt":"2026-12-31T12:00:00Z","accessRevocationDeferred":true}""",
+                        headers = jsonHeaders,
+                    )
+                }
+                else -> error("Unexpected API route")
+            }
+        })
+
+        try {
+            assertNull(repository.requestAccountDeletion("previous-account"))
+            assertTrue(requests.isEmpty())
+            val receipt = assertNotNull(repository.requestAccountDeletion(merchant.id))
+            assertEquals("receipt-123", receipt.id)
+            assertTrue(receipt.accessRevocationDeferred)
+            assertEquals(rotatedSession, store.saved)
+            assertEquals(
+                listOf("/api/auth/me", "/api/auth/refresh", "/api/auth/me", "/api/account/deletion-requests"),
+                requests,
+            )
+        } finally {
+            repository.close()
+        }
+    }
+
+    @Test
+    fun accountDeletionDoesNotResendAfterUnconfirmedResponse() = runBlocking {
+        val applicant = merchant.copy(roles = setOf("CUSTOMER"), merchantScopeIds = emptySet())
+        val store = Store(rotatedSession, applicant)
+        var requests = 0
+        val repository = repository(store, Tokens(rotatedSession.refreshToken), MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/api/auth/me" -> respond(Json.encodeToString(applicant), headers = jsonHeaders)
+                "/api/account/deletion-requests" -> {
+                    requests++
+                    respond("", HttpStatusCode.ServiceUnavailable)
+                }
+                else -> error("Unexpected API route")
+            }
+        })
+
+        try {
+            val failure = assertFailsWith<SequoVendorApiException> {
+                repository.requestAccountDeletion(applicant.id)
+            }
+            assertEquals(503, failure.statusCode)
+            assertEquals(1, requests)
+            assertEquals(rotatedSession, store.saved)
+        } finally {
+            repository.close()
+        }
+    }
+
     private fun repository(store: Store, tokens: Tokens, engine: MockEngine): AuthRepository {
         val client = createSequoVendorHttpClient(baseUrl, engine = engine)
         return AuthRepository(AuthApiClient(baseUrl, client) { "fixture-device" }, store, SecureSessionCache(tokens, biometrics))

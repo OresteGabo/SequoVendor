@@ -16,11 +16,11 @@ class SellerSupportTest {
         val pages = SellerSupportPage.entries
         val origin = "https://www.sequoservice.com"
         assertEquals(
-            listOf("/aide", "/contact", "/confidentialite", "/conditions", "/contact").map { origin + it },
+            listOf("/aide", "/contact", "/confidentialite", "/conditions").map { origin + it },
             pages.map { it.url(AppLanguage.French) },
         )
         assertEquals(
-            listOf("/en/help", "/en/contact", "/en/privacy", "/en/terms", "/en/contact").map { origin + it },
+            listOf("/en/help", "/en/contact", "/en/privacy", "/en/terms").map { origin + it },
             pages.map { it.url(AppLanguage.English) },
         )
     }

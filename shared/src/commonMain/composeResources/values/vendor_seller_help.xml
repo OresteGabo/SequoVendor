@@ -5,5 +5,4 @@
     <string name="vendor_seller_help_reference_unavailable">Your shop reference is unavailable right now.</string>
     <string name="vendor_seller_help_copy">Copy</string>
     <string name="vendor_seller_help_deletion_title">Account deletion</string>
-    <string name="vendor_seller_help_deletion_summary">Sequo verifies your identity and reviews access to shared shops before processing a deletion request.</string>
 </resources>

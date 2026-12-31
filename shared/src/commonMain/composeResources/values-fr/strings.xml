@@ -855,8 +855,6 @@
     <string name="seller_help_contact">Contacter Sequo</string>
     <string name="seller_help_privacy">Informations sur la confidentialité</string>
     <string name="seller_help_terms">Conditions du site</string>
-    <string name="seller_help_deletion">Demander la suppression du compte</string>
-    <string name="seller_help_deletion_detail">Utilisez la page de contact pour demander la suppression de votre compte. Sequo vérifie votre identité et les accès nécessaires à la gestion des boutiques partagées avant de traiter la demande.</string>
     <string name="seller_help_shop_reference">Référence de la boutique</string>
     <string name="seller_help_copy_shop">Copier la référence de la boutique</string>
     <string name="seller_help_copy_order">Copier la référence de la commande</string>

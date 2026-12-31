@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationStep
 import dev.orestegabo.sequovendor.feature.settings.appText
+import dev.orestegabo.sequovendor.ui.account.VendorAccountDeletionAction
 import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
@@ -67,6 +68,7 @@ internal fun VendorApplicationLanding(
     onFinishLater: (() -> Unit)?,
     onExistingShop: () -> Unit,
     onAccountChange: () -> Unit,
+    onRequestAccountDeletion: (() -> Unit)? = null,
 ) {
     VendorApplicationPage(scrollState) {
         ApplicationLandingHeader()
@@ -82,7 +84,7 @@ internal fun VendorApplicationLanding(
             }
         }
         ApplicationLandingGuide()
-        ApplicationLandingAccountActions(busy, onExistingShop, onAccountChange)
+        ApplicationLandingAccountActions(busy, onExistingShop, onAccountChange, onRequestAccountDeletion)
     }
 }
 
@@ -302,6 +304,7 @@ private fun ApplicationLandingAccountActions(
     busy: Boolean,
     onExistingShop: () -> Unit,
     onAccountChange: () -> Unit,
+    onRequestAccountDeletion: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
@@ -321,6 +324,7 @@ private fun ApplicationLandingAccountActions(
             ApplicationLandingLinkLabel(Res.string.vendor_application_existing_action)
         }
         VendorApplicationSwitchAccount(busy, onAccountChange)
+        VendorAccountDeletionAction(onRequestAccountDeletion, enabled = !busy)
     }
 }
 

@@ -855,8 +855,6 @@
     <string name="seller_help_contact">Contact Sequo</string>
     <string name="seller_help_privacy">Privacy information</string>
     <string name="seller_help_terms">Website terms</string>
-    <string name="seller_help_deletion">Request account deletion</string>
-    <string name="seller_help_deletion_detail">Use the contact page to request account deletion. Sequo verifies your identity and reviews who can keep managing shared shops before processing the request.</string>
     <string name="seller_help_shop_reference">Shop reference</string>
     <string name="seller_help_copy_shop">Copy shop reference</string>
     <string name="seller_help_copy_order">Copy order reference</string>

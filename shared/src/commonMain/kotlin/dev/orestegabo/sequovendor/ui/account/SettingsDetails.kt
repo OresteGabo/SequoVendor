@@ -98,9 +98,10 @@ internal fun SettingsHelpDetails(
     shopReference: String?,
     modifier: Modifier = Modifier,
     onOpenModeration: (() -> Unit)? = null,
+    onRequestAccountDeletion: (() -> Unit)? = null,
 ) {
     SettingsDetailPage(modifier) {
-        SellerHelpPanel(shopReference, onOpenModeration)
+        SellerHelpPanel(shopReference, onOpenModeration, onRequestAccountDeletion)
     }
 }
 

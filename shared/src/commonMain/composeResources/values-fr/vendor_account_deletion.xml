@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vendor_account_deletion_action">Supprimer mon compte</string>
+    <string name="vendor_account_deletion_help">Demandez la suppression de votre compte Sequo et des données personnelles associées.</string>
+    <string name="vendor_account_deletion_confirm_title">Demander la suppression du compte ?</string>
+    <string name="vendor_account_deletion_account_scope">Cette demande concerne votre compte personnel Sequo dans toutes les applications Sequo et toutes les boutiques auxquelles vous avez accès.</string>
+    <string name="vendor_account_deletion_shop_continuity">Si vous êtes responsable d’une boutique, Sequo vérifiera la passation avant de retirer vos accès.</string>
+    <string name="vendor_account_deletion_retention">Sequo pourra conserver les données dont la conservation est légalement obligatoire. Vous pourriez être déconnecté dès que Sequo reçoit votre demande.</string>
+    <string name="vendor_account_deletion_send">Envoyer la demande de suppression</string>
+    <string name="vendor_account_deletion_cancel">Annuler</string>
+    <string name="vendor_account_deletion_submitting">Envoi de la demande…</string>
+    <string name="vendor_account_deletion_retry">Réessayer</string>
+    <string name="vendor_account_deletion_unconfirmed">Nous n’avons pas pu confirmer la réception de votre demande par Sequo. Vérifiez votre connexion et réessayez.</string>
+    <string name="vendor_account_deletion_session_error">Votre session a pris fin. Reconnectez-vous pour vérifier si vous pouvez renvoyer votre demande.</string>
+    <string name="vendor_account_deletion_received_title">Demande de suppression reçue</string>
+    <string name="vendor_account_deletion_received_detail">Sequo va examiner votre demande. Conservez cette référence pour le suivi.</string>
+    <string name="vendor_account_deletion_reference">Référence de la demande</string>
+    <string name="vendor_account_deletion_deferred">Vos accès restent disponibles pendant que Sequo examine les passations nécessaires pour maintenir l’activité de vos boutiques.</string>
+    <string name="vendor_account_deletion_done">Terminé</string>
+</resources>

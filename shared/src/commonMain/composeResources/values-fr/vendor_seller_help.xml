@@ -5,5 +5,4 @@
     <string name="vendor_seller_help_reference_unavailable">La référence de votre boutique est momentanément indisponible.</string>
     <string name="vendor_seller_help_copy">Copier</string>
     <string name="vendor_seller_help_deletion_title">Suppression du compte</string>
-    <string name="vendor_seller_help_deletion_summary">Sequo vérifie votre identité et examine les accès aux boutiques partagées avant de traiter la demande de suppression.</string>
 </resources>

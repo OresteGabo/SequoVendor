@@ -166,6 +166,12 @@ class AuthApiClient(
         }
     }
 
+    internal suspend fun requestAccountDeletion(accessToken: String): VendorAccountDeletionReceipt =
+        httpClient.post(NetworkConfig.apiUrl("account/deletion-requests", baseUrl)) {
+            bearerAuth(accessToken)
+            setBody(AccountDeletionRequest(confirmation = "DELETE_MY_ACCOUNT"))
+        }.body()
+
     internal suspend fun vendorApplication(accessToken: String): VendorApplicationStatus =
         httpClient.get(NetworkConfig.apiUrl("partner-applications/vendor/me", baseUrl)) {
             parameter("reviewVersion", 2)
@@ -458,6 +464,16 @@ private data class EmailLoginRequest(
 private data class RefreshRequest(
     val refreshToken: String,
     val deviceId: String,
+)
+
+@Serializable
+private data class AccountDeletionRequest(val confirmation: String)
+
+@Serializable
+internal data class VendorAccountDeletionReceipt(
+    val id: String,
+    val userId: String,
+    val accessRevocationDeferred: Boolean,
 )
 
 @Serializable

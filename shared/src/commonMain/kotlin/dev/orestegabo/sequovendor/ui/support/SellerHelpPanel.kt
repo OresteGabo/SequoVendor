@@ -64,8 +64,7 @@ internal enum class SellerSupportPage(
     Help(Res.string.seller_help_guide, "/aide", "/en/help"),
     Contact(Res.string.seller_help_contact, "/contact", "/en/contact"),
     Privacy(Res.string.seller_help_privacy, "/confidentialite", "/en/privacy"),
-    Terms(Res.string.seller_help_terms, "/conditions", "/en/terms"),
-    AccountDeletion(Res.string.seller_help_deletion, "/contact", "/en/contact");
+    Terms(Res.string.seller_help_terms, "/conditions", "/en/terms");
 
     fun url(language: AppLanguage): String =
         "https://www.sequoservice.com" + when (language) {
@@ -87,6 +86,7 @@ internal fun sellerShopSupportReference(value: String?): String? =
 internal fun SellerHelpPanel(
     shopReference: String?,
     onOpenModeration: (() -> Unit)? = null,
+    onRequestAccountDeletion: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val reference = sellerShopSupportReference(shopReference)
@@ -163,20 +163,20 @@ internal fun SellerHelpPanel(
         }
     }
 
-    VendorCard {
-        Column(
-            Modifier.fillMaxWidth().padding(SequoDesign.CardPadding),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            SupportCardTitle(Res.string.vendor_seller_help_deletion_title)
-            Text(
-                appText(Res.string.vendor_seller_help_deletion_summary),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-            )
-            SupportLink(SellerSupportPage.AccountDeletion, Modifier.padding(top = 6.dp)) { open ->
-                SequoOutlineButton(onClick = open, modifier = Modifier.fillMaxWidth()) {
-                    Text(appText(SellerSupportPage.AccountDeletion.label), color = colors.onSurface)
+    onRequestAccountDeletion?.let { request ->
+        VendorCard {
+            Column(
+                Modifier.fillMaxWidth().padding(SequoDesign.CardPadding),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SupportCardTitle(Res.string.vendor_seller_help_deletion_title)
+                Text(
+                    appText(Res.string.vendor_account_deletion_help),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                SequoOutlineButton(onClick = request, modifier = Modifier.fillMaxWidth()) {
+                    Text(appText(Res.string.vendor_account_deletion_action), color = colors.error)
                 }
             }
         }
