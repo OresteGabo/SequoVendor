@@ -2,6 +2,8 @@ package dev.orestegabo.sequovendor.ui.orders
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,11 +19,13 @@ import dev.orestegabo.sequovendor.feature.settings.LocalAppLanguage
 import dev.orestegabo.sequovendor.feature.settings.appText
 import dev.orestegabo.sequovendor.model.VendorOrderLine
 import dev.orestegabo.sequovendor.ui.components.KeyValueRow
+import dev.orestegabo.sequovendor.ui.components.VendorStatusBadge
+import dev.orestegabo.sequovendor.ui.components.VendorStatusTone
 import org.jetbrains.compose.resources.StringResource
 import sequovendor.shared.generated.resources.*
 
 @Composable
-internal fun OrderLineTitle(line: VendorOrderLine) {
+internal fun OrderLineTitle(line: VendorOrderLine, prominent: Boolean = false) {
     val spoken = line.spokenTitle(LocalAppLanguage.current)
     Text(
         "${line.quantity} × ${line.productName}",
@@ -29,7 +33,7 @@ internal fun OrderLineTitle(line: VendorOrderLine) {
             heading()
             contentDescription = spoken
         },
-        style = MaterialTheme.typography.titleSmall,
+        style = if (prominent) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.SemiBold,
     )
 }
@@ -39,23 +43,33 @@ internal fun VendorOrderLine.spokenTitle(language: AppLanguage): String =
         .replace("{count}", quantity.toString())
         .replace("{product}", productName)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun OrderLineSelections(line: VendorOrderLine, showMissingNote: Boolean = false) {
+internal fun OrderLineSelections(line: VendorOrderLine, compactOptions: Boolean = false) {
     val measurement = line.measurement(LocalAppLanguage.current)
     measurement?.let {
         KeyValueRow(appText(Res.string.order_line_measurement), it.visible, spokenValue = it.spoken)
     }
     if (line.selectedOptions.isEmpty()) {
         line.optionLabel?.takeIf { it.isNotBlank() && measurement?.matches(it) != true }?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium)
+            if (compactOptions) VendorStatusBadge(it, VendorStatusTone.Neutral)
+            else Text(it, style = MaterialTheme.typography.bodyMedium)
         }
     } else {
-        line.optionGroups(measurement).forEach { (group, choices) -> LineInstruction(group, choices) }
+        line.optionGroups(measurement).forEach { (group, choices) ->
+            if (compactOptions) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (group.isNotBlank()) Text(group, style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        choices.forEach { VendorStatusBadge(it, VendorStatusTone.Neutral) }
+                    }
+                }
+            } else LineInstruction(group, choices)
+        }
     }
+    if (compactOptions) return
     val note = line.preparationNote?.takeIf(String::isNotBlank)
-    if (note != null || (showMissingNote && line.selectedOptions.any { it.type == "PREPARATION" })) {
-        LineInstruction(appText(Res.string.order_line_preparation_note), listOf(note ?: appText(Res.string.order_packing_no_notes)))
-    }
+    if (note != null) LineInstruction(appText(Res.string.order_line_preparation_note), listOf(note))
 }
 
 internal fun VendorOrderLine.optionGroups(measurement: OrderMeasurement?): List<Pair<String, List<String>>> =

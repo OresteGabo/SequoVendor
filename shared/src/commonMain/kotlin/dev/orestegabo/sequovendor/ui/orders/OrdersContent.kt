@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -118,7 +119,7 @@ import dev.orestegabo.sequovendor.model.VendorOrderHandoffMethod
 import dev.orestegabo.sequovendor.model.VendorOrderLine
 import dev.orestegabo.sequovendor.model.formatCfa
 import dev.orestegabo.sequovendor.ui.components.KeyValueRow
-import dev.orestegabo.sequovendor.ui.components.VendorTitleStatusRow
+import dev.orestegabo.sequovendor.ui.components.VendorStatusBadge
 import dev.orestegabo.sequovendor.ui.components.VendorNotice
 import dev.orestegabo.sequovendor.ui.dashboard.customerPaymentState
 import dev.orestegabo.sequovendor.ui.dashboard.dashboardOrderPriorities
@@ -798,7 +799,7 @@ private fun OrderDetailContent(
             Res.string.vendor_order_help_expired
         action == VendorOrderAction.Accept && responseNotice.locksPendingResponse() -> Res.string.vendor_order_help_refresh
         actionInProgress -> Res.string.vendor_order_help_wait_update
-        else -> order.fulfillmentNextStep()
+        else -> order.fulfillmentNextStep().let { if (it == Res.string.vendor_order_help_pack) Res.string.order_detail_packing_hint else it }
     }
     val cancellationPanel: @Composable () -> Unit = {
         if (cancellation != null) {
@@ -831,49 +832,46 @@ private fun OrderDetailContent(
         )
     }
 
-    LazyColumn(
-        modifier.padding(horizontal = SequoDesign.ScreenGutter),
-        verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
-    ) {
-        if (isLoading && !isOffline) item(key = "detail-loading") {
-            VendorLoadingIndicator(appText(Res.string.orders_loading))
-        }
-        if (orderRecoveryUnavailable && !isOffline) item(key = "detail-recovery-unavailable") {
-            OrderRecoveryUnavailable(onRetryOrderRecovery)
-        }
-        if (isOffline) item(key = "detail-offline") {
-            OrderConnectionNotice(
-                hasOrders = true,
-                lastSyncedAt = lastSyncedAt,
-                timezone = timezone,
-                checking = isLoading,
-                onRetry = onRefresh,
-            )
-        }
-        if (actionFailed && !isOffline) item(key = "detail-action-error") {
-            VendorInlineError(appText(Res.string.orders_action_failed))
-        }
+    val preparing = action == VendorOrderAction.MarkPacked
+    val packed = order.status == MerchantSubOrderStatus.PACKED_READY || order.status == MerchantSubOrderStatus.HANDED_TO_COURIER
+    val packageCount = parsePackingPackageCount(packing.countText)
+    Column(modifier.imePadding()) {
+        LazyColumn(
+            Modifier.weight(1f).fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = SequoDesign.ScreenGutter, vertical = SequoDesign.SectionGap),
+            verticalArrangement = Arrangement.spacedBy(SequoDesign.SectionGap),
+        ) {
+            if (isLoading && !isOffline) item(key = "detail-loading") {
+                VendorLoadingIndicator(appText(Res.string.orders_loading))
+            }
+            if (orderRecoveryUnavailable && !isOffline) item(key = "detail-recovery-unavailable") {
+                OrderRecoveryUnavailable(onRetryOrderRecovery)
+            }
+            if (isOffline) item(key = "detail-offline") {
+                OrderConnectionNotice(
+                    hasOrders = true,
+                    lastSyncedAt = lastSyncedAt,
+                    timezone = timezone,
+                    checking = isLoading,
+                    onRetry = onRefresh,
+                )
+            }
+            if (actionFailed && !isOffline) item(key = "detail-action-error") {
+                VendorInlineError(appText(Res.string.orders_action_failed))
+            }
 
-        item(key = "detail-summary") {
-            VendorCard {
-                Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    VendorTitleStatusRow(order.displayReference, order.responseStatusLabel(), order.responseStatusTone())
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    order.displayOrderReference?.let { reference ->
-                        SelectionContainer { KeyValueRow(appText(Res.string.order_id), reference) }
-                    }
-                    order.fulfillmentLabel()?.let { KeyValueRow(appText(Res.string.order_fulfillment_mode), appText(it)) }
-                    if (order.packageCount > 0 && (isOffline || !order.showsHandoff())) {
-                        KeyValueRow(appText(Res.string.order_packages), order.packageCount.toString())
-                    }
-                    val customerOrderState = order.customerOrderStateResource()
-                    customerOrderState?.let { state ->
-                        KeyValueRow(appText(Res.string.finance_order_state), appText(state))
-                    }
+            item(key = "detail-summary") {
+                val customerState = order.customerOrderStateResource()
+                OrderDetailSummary(
+                    order = order,
+                    sla = sla,
+                    customerState = customerState,
+                    showRecordedPackages = order.packageCount > 0 && (isOffline || !order.showsHandoff()),
+                    showDeadline = !isOffline,
+                    timezone = timezone,
+                ) {
                     if (!isOffline) {
-                        OrderCurrentDeadline(order, sla, timezone)
-                        nextStep?.let { OrderNextStep(it) }
-                        if (customerOrderState != Res.string.incoming_order_review) OrderResponseDisposition(order)
+                        if (customerState != Res.string.incoming_order_review) OrderResponseDisposition(order)
                         OrderResponseFeedbackContent(
                             notice = responseNotice,
                             enabled = actionsEnabled,
@@ -888,117 +886,120 @@ private fun OrderDetailContent(
                     }
                 }
             }
-        }
-
-        if (!isOffline && needsCancellationAttention) item(key = "detail-cancellation") {
-            cancellationPanel()
-        }
-
-        if (!isOffline && order.showsHandoff()) item(key = "detail-handoff") {
-            OrderHandoffPanel(
-                order, handoff, isOffline, !responseInProgress && !isLoading, timezone,
-                showNextStep = nextStep == null,
-                onRefresh = onRefresh,
-            )
-        }
-
-        if (action != null && action != VendorOrderAction.MarkPacked) item(key = "detail-actions") {
-            VendorCard {
-                Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OrderDetailActions(
-                        order = order,
-                        action = action,
-                        actionInProgress = actionInProgress || isOffline || isLoading ||
-                            (action == VendorOrderAction.Accept && responseNotice.locksPendingResponse()),
-                        responseDrafts = responseDrafts,
-                        onOrderAction = onOrderAction,
-                    )
-                }
+            nextStep?.let { message ->
+                item(key = "detail-next-step") { OrderDetailHint(message) }
             }
-        }
 
-        item(key = "packing-heading") {
-            Text(appText(Res.string.order_packing_list), modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        }
-        if (order.lines.isEmpty()) item(key = "no-paid-lines") {
-            Text(appText(Res.string.order_lines_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (order.lines.isNotEmpty() && order.lines.none { line ->
-                !line.preparationNote.isNullOrBlank() || line.selectedOptions.any { it.type == "PREPARATION" }
+            if (!isOffline && needsCancellationAttention) item(key = "detail-cancellation") {
+                cancellationPanel()
             }
-        ) {
-            item(key = "no-preparation-note") {
-                Text(appText(Res.string.order_packing_no_notes), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        itemsIndexed(order.lines, key = { index, line -> "paid-line-${line.id}-$index" }) { _, line ->
-            PaidOrderLineCard(line)
-        }
 
-        if (!isOffline && (action == VendorOrderAction.MarkPacked || packing.running || packing.notice != null)) item(key = "detail-packing") {
-            VendorCard {
-                Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OrderPackingFeedbackContent(
-                        state = packing,
-                        enabled = packingRecoveryEnabled,
-                        onCheck = onCheckPacking,
-                        onRetry = onRetryPacking,
-                    )
-                    if (action == VendorOrderAction.MarkPacked) PackingCountAction(
-                        countText = packing.countText,
-                        onCountChange = onPackingCountChange,
-                        enabled = actionsEnabled,
-                        onMarkReady = { count -> onOrderAction(order, VendorOrderAction.MarkPacked, count.toString()) },
-                    )
-                }
+            if (!isOffline && order.showsHandoff()) item(key = "detail-handoff") {
+                OrderHandoffPanel(
+                    order, handoff, isOffline, !responseInProgress && !isLoading, timezone,
+                    showNextStep = nextStep == null,
+                    onRefresh = onRefresh,
+                )
             }
-        }
 
-        if (!isOffline && cancellation != null && !needsCancellationAttention) item(key = "detail-cancellation") {
-            cancellationPanel()
-        }
-
-        item(key = "detail-finance") {
-            VendorCard {
-                Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(appText(Res.string.order_financial_summary), modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    order.orderPaymentStatus?.let {
-                        KeyValueRow(appText(Res.string.finance_customer_payment), customerPaymentState(it))
-                    }
-                    OrderAmount(Res.string.order_item_subtotal, order.itemSubtotalCfa)
-                    OrderAmount(Res.string.order_commission, order.commissionCfa)
-                    OrderAmount(Res.string.order_net, order.merchantNetCfa)
-                }
-            }
-        }
-        val events = listOf(
-            Res.string.order_created_at to (order.createdAt ?: order.orderCreatedAt),
-            Res.string.order_status_accepted to order.acceptedAt,
-            Res.string.incoming_order_timeout to order.responseExpiredAt,
-            Res.string.order_status_preparing to order.preparingAt,
-            Res.string.order_status_packed to order.packedReadyAt.takeUnless { !isOffline && order.showsHandoff() },
-            Res.string.order_status_handed_off to order.handedToCourierAt,
-            Res.string.finance_delivered to order.deliveredAt,
-        ).filter { !it.second.isNullOrBlank() }
-        if (events.isNotEmpty()) item(key = "detail-timeline") {
-            VendorCard {
-                Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(appText(Res.string.order_status_timeline), modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    events.forEach { (event, at) -> KeyValueRow(appText(event), orderTimeLabel(at, timezone)) }
-                }
-            }
-        }
-
-        if (!isOffline && (supportReference != null || !order.showsHandoff())) item(key = "detail-tools") {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!isOffline && !order.showsHandoff()) {
-                    TextButton(onClick = onRefresh, enabled = !actionInProgress) {
-                        Text(appText(Res.string.orders_refresh))
+            if (action != null && action != VendorOrderAction.MarkPacked) item(key = "detail-actions") {
+                VendorCard {
+                    Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OrderDetailActions(
+                            order = order,
+                            action = action,
+                            actionInProgress = actionInProgress || isOffline || isLoading ||
+                                (action == VendorOrderAction.Accept && responseNotice.locksPendingResponse()),
+                            responseDrafts = responseDrafts,
+                            onOrderAction = onOrderAction,
+                        )
                     }
                 }
-                OrderSupportActions(supportReference)
+            }
+
+            item(key = "packing-heading") {
+                val heading = if (preparing) appText(Res.string.order_detail_packing_heading) else appText(Res.string.order_packing_list)
+                val title = if (order.lines.isEmpty()) heading else "$heading (${order.lines.size})"
+                Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            }
+            if (order.lines.isEmpty()) item(key = "no-paid-lines") {
+                Text(appText(Res.string.order_lines_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            itemsIndexed(order.lines, key = { index, line -> "paid-line-${line.id}-$index" }) { _, line ->
+                var checked by rememberSaveable(order.id, line.id, line.quantity) { mutableStateOf(false) }
+                OrderDetailLine(
+                    line = line,
+                    checked = packed || checked,
+                    showProgress = preparing || packed,
+                    onCheckedChange = if (preparing && actionsEnabled) ({ checked = it }) else null,
+                )
+            }
+
+            if (!isOffline && (preparing || packing.running || packing.notice != null)) item(key = "detail-packing") {
+                VendorCard {
+                    Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OrderPackingFeedbackContent(
+                            state = packing,
+                            enabled = packingRecoveryEnabled,
+                            onCheck = onCheckPacking,
+                            onRetry = onRetryPacking,
+                        )
+                        if (preparing) OrderDetailPackageCount(packing.countText, onPackingCountChange, actionsEnabled)
+                    }
+                }
+            }
+
+            if (!isOffline && cancellation != null && !needsCancellationAttention) item(key = "detail-cancellation") {
+                cancellationPanel()
+            }
+
+            item(key = "detail-finance") {
+                VendorCard {
+                    Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(appText(Res.string.order_financial_summary), modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        order.orderPaymentStatus?.let {
+                            KeyValueRow(appText(Res.string.finance_customer_payment), customerPaymentState(it))
+                        }
+                        OrderAmount(Res.string.order_item_subtotal, order.itemSubtotalCfa)
+                        OrderAmount(Res.string.order_commission, order.commissionCfa)
+                        OrderAmount(Res.string.order_net, order.merchantNetCfa)
+                    }
+                }
+            }
+            val events = listOf(
+                Res.string.order_created_at to (order.createdAt ?: order.orderCreatedAt),
+                Res.string.order_status_accepted to order.acceptedAt,
+                Res.string.incoming_order_timeout to order.responseExpiredAt,
+                Res.string.order_status_preparing to order.preparingAt,
+                Res.string.order_status_packed to order.packedReadyAt.takeUnless { !isOffline && order.showsHandoff() },
+                Res.string.order_status_handed_off to order.handedToCourierAt,
+                Res.string.finance_delivered to order.deliveredAt,
+            ).filter { !it.second.isNullOrBlank() }
+            if (events.isNotEmpty()) item(key = "detail-timeline") {
+                VendorCard {
+                    Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(appText(Res.string.order_status_timeline), modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        events.forEach { (event, at) -> KeyValueRow(appText(event), orderTimeLabel(at, timezone)) }
+                    }
+                }
+            }
+
+            if (!isOffline && (supportReference != null || !order.showsHandoff())) item(key = "detail-tools") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (!isOffline && !order.showsHandoff()) {
+                        TextButton(onClick = onRefresh, enabled = !actionInProgress) {
+                            Text(appText(Res.string.orders_refresh))
+                        }
+                    }
+                    OrderSupportActions(supportReference)
+                }
+            }
+        }
+        if (preparing) {
+            OrderDetailPackingFooter(packageCount, actionsEnabled) { count ->
+                onOrderAction(order, VendorOrderAction.MarkPacked, count.toString())
             }
         }
     }
@@ -1019,29 +1020,17 @@ internal fun OrderNextStep(message: StringResource) {
 }
 
 @Composable
-private fun PaidOrderLineCard(line: VendorOrderLine) {
-    VendorCard {
-        Column(Modifier.fillMaxWidth().padding(SequoDesign.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OrderLineTitle(line)
-            OrderLineSelections(line, showMissingNote = true)
-            line.productReference?.takeIf(String::isNotBlank)?.let { reference ->
-                SelectionContainer { KeyValueRow(appText(Res.string.order_line_product_reference), reference) }
-            }
-            OrderAmount(Res.string.order_line_unit_price, line.unitPriceCfa)
-            if (line.quantity != 1 || line.lineTotalCfa != line.unitPriceCfa) {
-                OrderAmount(Res.string.order_line_total, line.lineTotalCfa)
-            }
-        }
-    }
-}
-
-@Composable
 private fun OrderAmount(label: StringResource, amount: Int) {
     KeyValueRow(appText(label), amount.formatCfa(), spokenValue = spokenCfa(amount.toLong()))
 }
 
 @Composable
-private fun OrderCurrentDeadline(order: MerchantSubOrder, sla: MerchantSlaInfo?, timezone: String) {
+internal fun OrderCurrentDeadline(
+    order: MerchantSubOrder,
+    sla: MerchantSlaInfo?,
+    timezone: String,
+    emphasized: Boolean = false,
+) {
     val (label, deadline, overdue) = when (order.queueStage()) {
         VendorOrdersTab.New -> Triple(Res.string.order_seller_response_due,
             order.responseDeadlineAt ?: sla?.sellerResponseDueAt ?: order.sellerResponseDueAt, sla?.sellerResponseOverdue == true)
@@ -1050,11 +1039,18 @@ private fun OrderCurrentDeadline(order: MerchantSubOrder, sla: MerchantSlaInfo?,
         else -> return
     }
     if (!deadline.isNullOrBlank()) {
-        KeyValueRow(appText(label), orderTimeLabel(deadline, timezone))
-        if (overdue || order.serverHasPassed(deadline)) {
-            Text(appText(Res.string.order_sla_overdue), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error)
+        val isOverdue = overdue || order.serverHasPassed(deadline)
+        val time = readableVendorTime(deadline, timezone, shortDeadline = emphasized)
+        if (emphasized) {
+            VendorStatusBadge(
+                "${appText(label)} $time",
+                if (isOverdue) VendorStatusTone.Critical else VendorStatusTone.Attention,
+            )
+        } else {
+            KeyValueRow(appText(label), time)
         }
+        if (isOverdue) Text(appText(Res.string.order_sla_overdue), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error)
     }
 }
 
@@ -1096,39 +1092,68 @@ private fun OrderDetailActions(
 }
 
 @Composable
-private fun PackingCountAction(countText: String, onCountChange: (String) -> Unit, enabled: Boolean, onMarkReady: (Int) -> Unit) {
-    val packs = parsePackingPackageCount(countText)
-    val invalid = countText.isNotBlank() && packs == null
+private fun OrderDetailPackageCount(countText: String, onCountChange: (String) -> Unit, enabled: Boolean) {
+    val count = parsePackingPackageCount(countText)
+    val invalid = countText.isNotBlank() && count == null
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val hideKeyboard = {
-        keyboard?.hide()
-        focusManager.clearFocus()
-    }
-    val countInstruction = appText(if (invalid) Res.string.order_package_count_invalid else Res.string.order_package_count_required)
-    Text(appText(Res.string.order_packing_packages_record), modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    val instruction = appText(Res.string.order_package_count_invalid)
+    Text(
+        appText(Res.string.order_package_count_label),
+        modifier = Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.SemiBold,
+    )
+    Text(appText(Res.string.order_detail_package_question), style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
     VendorTextField(
         value = countText,
         onValueChange = onCountChange,
         label = { Text(appText(Res.string.order_package_count_label)) },
-        supportingText = { if (packs == null) Text(countInstruction) },
+        supportingText = if (invalid) ({ Text(instruction) }) else null,
         isError = invalid,
         enabled = enabled,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { hideKeyboard() }),
+        keyboardActions = KeyboardActions(onDone = { keyboard?.hide(); focusManager.clearFocus() }),
         singleLine = true,
-        modifier = Modifier.fillMaxWidth().semantics { if (invalid) error(countInstruction) },
+        modifier = Modifier.fillMaxWidth().semantics { if (invalid) error(instruction) },
     )
-    Button(
-        onClick = {
-            packs?.let { count ->
-                hideKeyboard()
-                onMarkReady(count)
+}
+
+@Composable
+private fun OrderDetailPackingFooter(packageCount: Int?, enabled: Boolean, onMarkReady: (Int) -> Unit) {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val action = appText(Res.string.order_mark_packed)
+    val label = packageCount?.let { "$action · ${packingPackageLabel(it)}" } ?: action
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.background) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = SequoDesign.ScreenGutter, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Button(
+                    onClick = {
+                        if (packageCount != null) {
+                            keyboard?.hide()
+                            focusManager.clearFocus()
+                            onMarkReady(packageCount)
+                        }
+                    },
+                    enabled = enabled && packageCount != null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(label, textAlign = TextAlign.Center) }
+                Text(
+                    appText(if (packageCount == null) Res.string.order_package_count_required else Res.string.order_detail_ready_for_handoff),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-        },
-        enabled = enabled && packs != null,
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text(appText(Res.string.order_mark_packed)) }
+        }
+    }
 }
 
 @Composable
@@ -1363,7 +1388,7 @@ internal fun List<MerchantSubOrder>.filterByReference(query: String): List<Merch
 
 private fun String.referenceKey(): String = filter(Char::isLetterOrDigit).uppercase()
 
-private fun MerchantSubOrder.fulfillmentLabel(): StringResource? =
+internal fun MerchantSubOrder.fulfillmentLabel(): StringResource? =
     when (fulfillmentMode) {
         "HOME_DELIVERY" -> Res.string.order_fulfillment_home
         "RELAY_PICKUP" -> Res.string.orders_handoff_relay
@@ -1416,7 +1441,7 @@ private fun MerchantSubOrder.serverHasPassed(deadline: String): Boolean {
 }
 
 @Composable
-private fun MerchantSubOrder.responseStatusLabel(): String {
+internal fun MerchantSubOrder.responseStatusLabel(): String {
     if (responseState == "EXPIRED" || !responseExpiredAt.isNullOrBlank()) {
         return appText(Res.string.incoming_order_timeout)
     }
@@ -1430,7 +1455,7 @@ private fun MerchantSubOrder.responseStatusLabel(): String {
     else status.label()
 }
 
-private fun MerchantSubOrder.responseStatusTone() = when {
+internal fun MerchantSubOrder.responseStatusTone() = when {
     responseState == "EXPIRED" || !responseExpiredAt.isNullOrBlank() -> VendorStatusTone.Critical
     status == MerchantSubOrderStatus.CANCELLED || orderStatus == "CANCELLED" -> VendorStatusTone.Cancelled
     status == MerchantSubOrderStatus.REJECTED -> VendorStatusTone.Critical

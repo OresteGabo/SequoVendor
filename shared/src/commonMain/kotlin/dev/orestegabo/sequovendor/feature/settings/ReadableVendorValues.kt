@@ -12,6 +12,9 @@ private val frenchMonths = listOf(
     "janvier", "février", "mars", "avril", "mai", "juin",
     "juillet", "août", "septembre", "octobre", "novembre", "décembre",
 )
+private val shortFrenchMonths = listOf(
+    "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.",
+)
 private val englishMonths = listOf(
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December",
@@ -27,6 +30,7 @@ internal fun formatVendorTime(
     timezone: String,
     language: AppLanguage,
     compactReference: Instant? = null,
+    shortDeadline: Boolean = false,
 ): String? {
     val instant = raw?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return null
     val zone = runCatching { TimeZone.of(timezone) }.getOrDefault(TimeZone.UTC)
@@ -38,6 +42,13 @@ internal fun formatVendorTime(
             val hour = (local.hour + 11) % 12 + 1
             val period = if (local.hour < 12) "AM" else "PM"
             "$hour:$minutes $period"
+        }
+    }
+    if (shortDeadline) {
+        val month = local.date.month.ordinal
+        return when (language) {
+            AppLanguage.French -> "$time (${local.date.day} ${shortFrenchMonths[month]} ${local.date.year})"
+            AppLanguage.English -> "$time (${englishMonths[month].take(3)} ${local.date.day}, ${local.date.year})"
         }
     }
     if (compactReference?.toLocalDateTime(zone)?.date == local.date) return time
@@ -52,8 +63,13 @@ internal fun formatVendorTime(
 }
 
 @Composable
-internal fun readableVendorTime(raw: String?, timezone: String, compactReference: Instant? = null): String =
-    formatVendorTime(raw, timezone, LocalAppLanguage.current, compactReference) ?: appText(Res.string.vendor_time_unavailable)
+internal fun readableVendorTime(
+    raw: String?,
+    timezone: String,
+    compactReference: Instant? = null,
+    shortDeadline: Boolean = false,
+): String = formatVendorTime(raw, timezone, LocalAppLanguage.current, compactReference, shortDeadline)
+    ?: appText(Res.string.vendor_time_unavailable)
 
 internal fun formatSpokenCfa(amount: Long, language: AppLanguage): String {
     val singular = amount == 1L || amount == -1L

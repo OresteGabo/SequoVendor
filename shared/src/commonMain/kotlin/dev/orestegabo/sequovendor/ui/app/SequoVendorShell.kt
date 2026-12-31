@@ -240,6 +240,7 @@ import dev.orestegabo.sequovendor.ui.chrome.VendorAmbientBackground
 import dev.orestegabo.sequovendor.ui.chrome.VendorBottomBar
 import dev.orestegabo.sequovendor.ui.chrome.VendorDrawer
 import dev.orestegabo.sequovendor.ui.chrome.VendorPrimarySections
+import dev.orestegabo.sequovendor.ui.chrome.VendorOrderDetailHeader
 import dev.orestegabo.sequovendor.ui.chrome.VendorTopAppBar
 import dev.orestegabo.sequovendor.ui.dashboard.DashboardConnectionState
 import dev.orestegabo.sequovendor.ui.dashboard.DashboardContent
@@ -3091,10 +3092,10 @@ internal fun SequoVendorShell(
     // Child editors and Material dialogs handle Back before the workspace history.
     VendorBackHandler(enabled = destinations.size > 1, onBack = ::navigateBack)
 
-    val orderReference = detailOrder?.displayReference.takeIf { currentSection == VendorSection.Orders }
+    val openOrder = detailOrder.takeIf { currentSection == VendorSection.Orders }
     val catalogUsesOwnHeader = currentSection == VendorSection.Catalog
     val notificationsUnread = notifications.count { it.unread && !it.archived }
-    val showBack = orderReference != null || if (currentSection.isOrdersWorkspace()) ordersWorkspaceShowsBack
+    val showBack = if (currentSection.isOrdersWorkspace()) ordersWorkspaceShowsBack
         else currentSection !in VendorPrimarySections
     val viewingStore = currentSection == VendorSection.Store
     val viewingReturns = currentSection == VendorSection.Returns
@@ -3222,11 +3223,18 @@ internal fun SequoVendorShell(
                         onNotificationsClick = { openSection(VendorSection.Notifications) },
                         modifier = Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding(),
                     )
+                } else if (openOrder != null) {
+                    VendorOrderDetailHeader(
+                        order = openOrder,
+                        unreadCount = notificationsUnread,
+                        onBack = ::navigateBack,
+                        onNotificationsClick = { openSection(VendorSection.Notifications) },
+                        modifier = Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding(),
+                    )
                 } else if (!catalogUsesOwnHeader) Column {
                     VendorTopAppBar(
                         section = currentSection,
                         modifier = Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding(),
-                        orderReference = orderReference,
                         onBack = if (showBack) ::navigateBack else null,
                         backEnabled = negotiationActionInProgressId == null,
                         onMenuClick = { scope.launch { drawerState.open() } },
@@ -3285,7 +3293,7 @@ internal fun SequoVendorShell(
                     .padding(paddingValues)
                     .consumeWindowInsets(paddingValues)
                     .padding(top = when {
-                        dashboardVisible || catalogUsesOwnHeader -> 0.dp
+                        dashboardVisible || catalogUsesOwnHeader || openOrder != null -> 0.dp
                         viewingStore -> 12.dp
                         else -> SequoDesign.SectionGap
                     }),

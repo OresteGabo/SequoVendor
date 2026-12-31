@@ -266,7 +266,7 @@ private fun SupportLink(
 }
 
 @Composable
-private fun CopySupportReference(
+internal fun CopySupportReference(
     reference: String,
     modifier: Modifier = Modifier,
     control: @Composable (copy: () -> Unit) -> Unit,
