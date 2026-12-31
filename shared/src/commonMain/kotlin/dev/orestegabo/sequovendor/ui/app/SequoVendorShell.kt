@@ -1066,7 +1066,7 @@ internal fun SequoVendorShell(
                                 is AppleSignInResult.Success -> {
                                     clearStoredAccount()
                                     hideAccess()
-                                    authRepository.loginWithApple(result.idToken, challenge.challengeId)
+                                    authRepository.loginWithApple(result.idToken, challenge.challengeId, result.authorizationCode)
                                     verifySavedAccess()
                                 }
                                 AppleSignInResult.Cancelled -> Unit

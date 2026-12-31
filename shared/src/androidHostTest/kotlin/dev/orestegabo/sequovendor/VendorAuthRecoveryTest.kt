@@ -435,8 +435,9 @@ class VendorAuthRecoveryTest {
                 }
                 "/api/auth/social/APPLE" -> {
                     val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
-                    assertEquals(setOf("token", "challengeId", "device"), body.keys)
+                    assertEquals(setOf("token", "challengeId", "device", "authorizationCode"), body.keys)
                     assertEquals("fixture-apple-credential", body.getValue("token").jsonPrimitive.content)
+                    assertEquals("fixture-apple-authorization-code", body.getValue("authorizationCode").jsonPrimitive.content)
                     assertEquals("fixture-challenge", body.getValue("challengeId").jsonPrimitive.content)
                     assertEquals(device, body.getValue("device"))
                     rotatedJson
@@ -453,7 +454,10 @@ class VendorAuthRecoveryTest {
         try {
             val challenge = repository.appleSignInChallenge()
             assertEquals("server-provided-nonce", challenge.nonce)
-            assertEquals(rotatedSession, repository.loginWithApple("fixture-apple-credential", challenge.challengeId))
+            assertEquals(
+                rotatedSession,
+                repository.loginWithApple("fixture-apple-credential", challenge.challengeId, "fixture-apple-authorization-code"),
+            )
             val user = assertNotNull(repository.restoreSavedSession())
             assertEquals("APPLE", user.provider)
             assertNull(user.email)
@@ -475,6 +479,8 @@ class VendorAuthRecoveryTest {
         var responseBody = """{"code":"account_suspended"}"""
         val repository = repository(Store(), Tokens(), MockEngine { request ->
             assertTrue(request.url.encodedPath in setOf("/api/auth/social/APPLE", "/api/auth/social/GOOGLE"))
+            val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+            assertEquals(false, "authorizationCode" in body)
             respond(responseBody, HttpStatusCode.Forbidden, jsonHeaders)
         })
 

@@ -166,7 +166,10 @@ private final class AppleSignInPresenter: NSObject, ASAuthorizationControllerDel
             finish(AppleSignInResultFailed.shared)
             return
         }
-        finish(AppleSignInResultSuccess(idToken: token))
+        let authorizationCode = credential.authorizationCode
+            .flatMap { String(data: $0, encoding: .utf8) }
+            .flatMap { $0.isEmpty ? nil : $0 }
+        finish(AppleSignInResultSuccess(idToken: token, authorizationCode: authorizationCode))
     }
 
     func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {

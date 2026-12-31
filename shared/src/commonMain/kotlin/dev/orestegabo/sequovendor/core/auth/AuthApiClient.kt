@@ -87,9 +87,9 @@ class AuthApiClient(
         )
     }
 
-    suspend fun loginWithApple(idToken: String, challengeId: String): AuthApiResponse {
+    suspend fun loginWithApple(idToken: String, challengeId: String, authorizationCode: String? = null): AuthApiResponse {
         require(idToken.isNotBlank() && challengeId.isNotBlank()) { "Apple sign-in requires a token and a challenge." }
-        return loginWithSocialToken(SocialLoginProvider.Apple, idToken, challengeId)
+        return loginWithSocialToken(SocialLoginProvider.Apple, idToken, challengeId, authorizationCode?.takeIf(String::isNotBlank))
     }
 
     private fun socialLoginDevice() = DeviceRequest(deviceIdProvider(), AppSource.SequoHub)
@@ -98,6 +98,7 @@ class AuthApiClient(
         provider: SocialLoginProvider,
         token: String,
         challengeId: String? = null,
+        authorizationCode: String? = null,
     ): AuthApiResponse {
         val response = try {
             httpClient.post(NetworkConfig.apiUrl("auth/social/${provider.wireName}", baseUrl)) {
@@ -107,6 +108,7 @@ class AuthApiClient(
                         token = token,
                         device = socialLoginDevice(),
                         challengeId = challengeId,
+                        authorizationCode = authorizationCode,
                     ),
                 )
             }
@@ -435,10 +437,11 @@ data class AuthSession(
 )
 
 @Serializable
-private data class SocialLoginRequest(
+private class SocialLoginRequest(
     val token: String,
     val device: DeviceRequest,
     val challengeId: String? = null,
+    val authorizationCode: String? = null,
 )
 
 @Serializable

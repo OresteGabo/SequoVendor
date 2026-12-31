@@ -52,9 +52,10 @@ class AuthRepository(
 
     suspend fun appleSignInChallenge(): AppleSignInChallenge = authApiClient.appleSignInChallenge()
 
-    suspend fun loginWithApple(idToken: String, challengeId: String): AuthSession = sessionMutex.withLock {
-        authApiClient.loginWithApple(idToken, challengeId).session.also { saveSession(it) }
-    }
+    suspend fun loginWithApple(idToken: String, challengeId: String, authorizationCode: String? = null): AuthSession =
+        sessionMutex.withLock {
+            authApiClient.loginWithApple(idToken, challengeId, authorizationCode).session.also { saveSession(it) }
+        }
 
     suspend fun signUpWithEmail(email: String, password: String, name: String?): AuthSession = sessionMutex.withLock {
         val response = authApiClient.signUpWithEmail(email = email, password = password, name = name)
