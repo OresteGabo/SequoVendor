@@ -871,7 +871,7 @@
     <string name="account_merchant_context">Contexte marchand</string>
     <string name="account_merchant_id">ID marchand</string>
     <string name="account_language">Langue</string>
-    <string name="account_theme">Theme</string>
+    <string name="account_theme">Thème</string>
     <string name="account_api_health">Sante API</string>
     <string name="account_api_healthy">L'API Sequo est operationnelle</string>
     <string name="account_api_unreachable">L'API Sequo est actuellement inaccessible</string>

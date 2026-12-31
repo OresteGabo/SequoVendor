@@ -3493,7 +3493,7 @@ private fun frenchStrings() = mapOf(
     Res.string.account_merchant_context.key to "Contexte marchand",
     Res.string.account_merchant_id.key to "ID marchand",
     Res.string.account_language.key to "Langue",
-    Res.string.account_theme.key to "Theme",
+    Res.string.account_theme.key to "Thème",
     Res.string.account_api_health.key to "Sante API",
     Res.string.account_api_healthy.key to "L'API Sequo est operationnelle",
     Res.string.account_api_unreachable.key to "L'API Sequo est actuellement inaccessible",
