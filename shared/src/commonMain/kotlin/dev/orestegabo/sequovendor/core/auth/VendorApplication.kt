@@ -79,4 +79,20 @@ internal data class VendorApplicationDraft(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val applicationVersion: Int? = null,
-)
+    val firstName: String? = null,
+    val lastName: String? = null,
+) {
+    val structuredDisplayName: String?
+        get() {
+            val given = firstName?.trim()?.takeIf(String::isNotEmpty) ?: return null
+            val family = lastName?.trim()?.takeIf(String::isNotEmpty) ?: return null
+            return "$given $family"
+        }
+
+    fun withNormalizedName(): VendorApplicationDraft {
+        val fullName = structuredDisplayName ?: return this
+        return copy(firstName = firstName?.trim(), lastName = lastName?.trim(), displayName = fullName)
+    }
+}
+
+internal const val VendorApplicationNameMaxLength = 160

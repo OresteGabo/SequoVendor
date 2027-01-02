@@ -57,7 +57,14 @@ class VendorAuthRecoveryTest {
     @Test
     fun applicationUsesTheSignedInAccountAndResumesTheServerRecord() = runBlocking {
         val store = Store(rotatedSession, merchant)
-        val draft = VendorApplicationDraft("Fixture Applicant", "Fixture Shop", "Lomé", "Bè", acknowledged = true)
+        val draft = VendorApplicationDraft(
+            businessName = "Fixture Shop",
+            city = "Lomé",
+            neighborhood = "Bè",
+            acknowledged = true,
+            firstName = "  Anne Marie  ",
+            lastName = "  de Sousa  ",
+        )
         val repository = repository(store, Tokens(rotatedSession.refreshToken), MockEngine { request ->
             assertEquals("/api/partner-applications/vendor/me", request.url.encodedPath)
             assertEquals("2", request.url.parameters["reviewVersion"])
@@ -65,9 +72,15 @@ class VendorAuthRecoveryTest {
             if (request.method == HttpMethod.Post) {
                 val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
                 assertEquals(
-                    setOf("displayName", "businessName", "city", "neighborhood", "acknowledged", "applicationVersion", "documentsRequired"),
+                    setOf(
+                        "displayName", "firstName", "lastName", "businessName", "city", "neighborhood",
+                        "acknowledged", "applicationVersion", "documentsRequired",
+                    ),
                     body.keys,
                 )
+                assertEquals("Anne Marie de Sousa", body.getValue("displayName").jsonPrimitive.content)
+                assertEquals("Anne Marie", body.getValue("firstName").jsonPrimitive.content)
+                assertEquals("de Sousa", body.getValue("lastName").jsonPrimitive.content)
                 assertEquals("true", body.getValue("documentsRequired").jsonPrimitive.content)
                 assertEquals("2", body.getValue("applicationVersion").jsonPrimitive.content)
                 assertEquals(draft.businessName, body.getValue("businessName").jsonPrimitive.content)
@@ -256,7 +269,12 @@ class VendorAuthRecoveryTest {
     fun resubmitPreservesTheConfirmedPayloadAndKeyForRetryAndChecksForACommittedRevision() = runBlocking {
         val applicant = merchant.copy(roles = setOf("CUSTOMER"), merchantScopeIds = emptySet())
         val correction = VendorApplicationCorrection("fixture-application", "2026-12-18T10:00:00Z", "fixture-correction")
-        val draft = VendorApplicationDraft(city = "Lomé", neighborhood = "Bè", acknowledged = true)
+        val draft = VendorApplicationDraft(
+            displayName = "Fixture Applicant",
+            city = "Lomé",
+            neighborhood = "Bè",
+            acknowledged = true,
+        )
         val local = InMemoryVendorCatalogDraftStore()
         val accepted = mutableListOf<String>()
         val repository = repository(Store(rotatedSession, applicant), Tokens(rotatedSession.refreshToken), MockEngine { request ->
@@ -265,6 +283,9 @@ class VendorAuthRecoveryTest {
                     assertEquals("/api/partner-applications/vendor/me/resubmit", request.url.encodedPath)
                     val raw = (request.body as TextContent).text
                     val fields = Json.parseToJsonElement(raw).jsonObject
+                    assertEquals(draft.displayName, fields.getValue("displayName").jsonPrimitive.content)
+                    assertTrue("firstName" !in fields)
+                    assertTrue("lastName" !in fields)
                     assertEquals("Lomé", fields.getValue("city").jsonPrimitive.content)
                     assertEquals("Bè", fields.getValue("neighborhood").jsonPrimitive.content)
                     assertEquals("true", fields.getValue("acknowledged").jsonPrimitive.content)

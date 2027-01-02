@@ -187,7 +187,7 @@ class AuthApiClient(
         parameter("reviewVersion", 2)
         bearerAuth(accessToken)
         headers.append(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-        val answers = defaultNetworkJson.encodeToJsonElement(draft.copy(applicationVersion = 2)).jsonObject
+        val answers = defaultNetworkJson.encodeToJsonElement(draft.withNormalizedName().copy(applicationVersion = 2)).jsonObject
         setBody(JsonObject(answers + ("documentsRequired" to JsonPrimitive(true))))
     }.vendorApplicationStatus()
 
@@ -226,7 +226,7 @@ class AuthApiClient(
     ): VendorApplicationStatus = httpClient.post(NetworkConfig.apiUrl("partner-applications/vendor/me/resubmit", baseUrl)) {
         bearerAuth(accessToken)
         headers.append(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-        val answers = defaultNetworkJson.encodeToJsonElement(draft.copy(applicationVersion = 2)).jsonObject
+        val answers = defaultNetworkJson.encodeToJsonElement(draft.withNormalizedName().copy(applicationVersion = 2)).jsonObject
         setBody(JsonObject(answers + mapOf(
             "expectedApplicationUpdatedAt" to JsonPrimitive(correction.expectedUpdatedAt),
             "idempotencyKey" to JsonPrimitive(requireNotNull(correction.idempotencyKey)),
@@ -364,6 +364,8 @@ data class CurrentUser(
     val merchantScopeIds: Set<String> = emptySet(),
     val publicReference: String? = null,
     val merchantMemberships: List<VendorShopMembership>? = null,
+    val firstName: String? = null,
+    val lastName: String? = null,
 ) {
     val displayName: String
         get() = backendDisplayName?.takeIf { it.isNotBlank() }
