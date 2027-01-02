@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.orestegabo.sequo.design.SequoDesign
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraft
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationNameMaxLength
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationStep
 import dev.orestegabo.sequovendor.feature.settings.appText
 import dev.orestegabo.sequovendor.ui.components.VendorLoadingIndicator
@@ -88,7 +89,8 @@ internal fun VendorApplicationProfile(
     onNext: () -> Unit,
 ) {
     var showValidation by rememberSaveable { mutableStateOf(false) }
-    val nameFocus = remember { FocusRequester() }
+    val firstNameFocus = remember { FocusRequester() }
+    val lastNameFocus = remember { FocusRequester() }
     val roleFocus = remember { FocusRequester() }
     val enabled = !busy
 
@@ -106,10 +108,11 @@ internal fun VendorApplicationProfile(
         failure?.let { OnboardingError(it) }
 
         ProfileLegalName(
-            name = draft.displayName,
-            onNameChange = { onDraftChange(draft.copy(displayName = it.take(160))) },
-            focusRequester = nameFocus,
-            showError = showValidation && draft.displayName.isBlank(),
+            draft = draft,
+            onDraftChange = onDraftChange,
+            firstNameFocus = firstNameFocus,
+            lastNameFocus = lastNameFocus,
+            showValidation = showValidation,
             enabled = enabled,
         )
         ProfileRolePicker(
@@ -127,9 +130,13 @@ internal fun VendorApplicationProfile(
             Button(
                 onClick = {
                     when (draft.firstMissingInStep(VendorApplicationStep.ACCOUNT)) {
-                        VendorApplicationIssue.Name -> {
+                        VendorApplicationIssue.FirstName -> {
                             showValidation = true
-                            nameFocus.requestFocus()
+                            firstNameFocus.requestFocus()
+                        }
+                        VendorApplicationIssue.LastName, VendorApplicationIssue.NameLength -> {
+                            showValidation = true
+                            lastNameFocus.requestFocus()
                         }
                         VendorApplicationIssue.Role -> {
                             showValidation = true
@@ -245,57 +252,106 @@ internal fun ProfileStepNavigation(
 }
 
 @Composable
-private fun ProfileLegalName(
-    name: String,
-    onNameChange: (String) -> Unit,
-    focusRequester: FocusRequester,
-    showError: Boolean,
+internal fun ProfileLegalName(
+    draft: VendorApplicationDraft,
+    onDraftChange: (VendorApplicationDraft) -> Unit,
+    firstNameFocus: FocusRequester,
+    lastNameFocus: FocusRequester,
+    showValidation: Boolean,
     enabled: Boolean,
 ) {
-    val colors = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
-    val nameLabel = appText(Res.string.vendor_application_profile_legal_name)
-    val missing = appText(Res.string.vendor_application_required_field)
-    val nameEntered = name.isNotBlank()
+    val firstName = draft.firstName.orEmpty()
+    val lastName = draft.lastName.orEmpty()
+    val required = Res.string.vendor_application_required_field
+    val lastNameError = when {
+        !showValidation -> null
+        lastName.isBlank() -> required
+        (draft.structuredDisplayName?.length ?: 0) > VendorApplicationNameMaxLength ->
+            Res.string.vendor_application_profile_name_too_long
+        else -> null
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(nameLabel, style = MaterialTheme.typography.titleSmall)
+            Text(appText(Res.string.vendor_application_profile_legal_name), style = MaterialTheme.typography.titleSmall)
             ProfileDescription(Res.string.vendor_application_profile_name_hint, small = true)
+            if (draft.structuredDisplayName == null && draft.displayName.isNotBlank()) {
+                Text(
+                    appText(Res.string.vendor_application_profile_name_on_file).replace("{name}", draft.displayName),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        OutlinedTextField(
-            value = name,
-            onValueChange = onNameChange,
-            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).semantics {
-                contentDescription = nameLabel
-                if (showError) error(missing)
-            },
+        ProfileNameField(
+            value = firstName,
+            onValueChange = { onDraftChange(draft.copy(firstName = it)) },
+            label = Res.string.vendor_application_profile_first_name,
+            fieldError = required.takeIf { showValidation && firstName.isBlank() },
+            focusRequester = firstNameFocus,
+            imeAction = ImeAction.Next,
+            keyboardActions = KeyboardActions(onNext = { lastNameFocus.requestFocus() }),
             enabled = enabled,
-            isError = showError,
-            singleLine = true,
-            textStyle = MaterialTheme.typography.titleSmall,
-            shape = SequoDesign.ControlShape,
-            leadingIcon = {
-                Icon(Icons.Outlined.Person, contentDescription = null, modifier = Modifier.size(20.dp))
-            },
-            trailingIcon = if (nameEntered) ({
-                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-            }) else null,
-            supportingText = if (showError) ({ Text(missing) }) else null,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+        )
+        ProfileNameField(
+            value = lastName,
+            onValueChange = { onDraftChange(draft.copy(lastName = it)) },
+            label = Res.string.vendor_application_profile_last_name,
+            fieldError = lastNameError,
+            focusRequester = lastNameFocus,
+            imeAction = ImeAction.Done,
             keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = colors.surface,
-                unfocusedContainerColor = colors.surface,
-                errorContainerColor = colors.surface,
-                unfocusedBorderColor = colors.outlineVariant,
-                focusedLeadingIconColor = colors.primary,
-                unfocusedLeadingIconColor = colors.primary,
-                focusedTrailingIconColor = colors.primary,
-                unfocusedTrailingIconColor = colors.primary,
-            ),
+            enabled = enabled,
         )
     }
+}
+
+@Composable
+private fun ProfileNameField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: StringResource,
+    fieldError: StringResource?,
+    focusRequester: FocusRequester,
+    imeAction: ImeAction,
+    keyboardActions: KeyboardActions,
+    enabled: Boolean,
+) {
+    val colors = MaterialTheme.colorScheme
+    val errorMessage = fieldError?.let { appText(it) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onValueChange(it.take(VendorApplicationNameMaxLength)) },
+        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).semantics {
+            if (errorMessage != null) error(errorMessage)
+        },
+        label = { Text(appText(label)) },
+        enabled = enabled,
+        isError = errorMessage != null,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.titleSmall,
+        shape = SequoDesign.ControlShape,
+        leadingIcon = {
+            Icon(Icons.Outlined.Person, contentDescription = null, modifier = Modifier.size(20.dp))
+        },
+        trailingIcon = if (value.isNotBlank() && errorMessage == null) ({
+            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+        }) else null,
+        supportingText = if (errorMessage != null) ({ Text(errorMessage) }) else null,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = imeAction),
+        keyboardActions = keyboardActions,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = colors.surface,
+            unfocusedContainerColor = colors.surface,
+            errorContainerColor = colors.surface,
+            unfocusedBorderColor = colors.outlineVariant,
+            focusedLeadingIconColor = colors.primary,
+            unfocusedLeadingIconColor = colors.primary,
+            focusedTrailingIconColor = colors.primary,
+            unfocusedTrailingIconColor = colors.primary,
+        ),
+    )
 }
 
 private data class ApplicationProfileRole(

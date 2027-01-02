@@ -65,6 +65,7 @@ import dev.orestegabo.sequovendor.core.auth.VendorApplicationCorrection
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationDocument
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationDocumentKind
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationDraft
+import dev.orestegabo.sequovendor.core.auth.VendorApplicationNameMaxLength
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationProgress
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationState
 import dev.orestegabo.sequovendor.core.auth.VendorApplicationStep
@@ -116,6 +117,8 @@ internal fun VendorOnboardingContent(
         VendorApplicationProgress(
             VendorApplicationDraft(
                 displayName = user.backendDisplayName?.takeIf(String::isNotBlank) ?: user.name.orEmpty(),
+                firstName = user.firstName,
+                lastName = user.lastName,
                 businessName = "",
                 city = "",
                 neighborhood = "",
@@ -578,7 +581,9 @@ private fun ApplicationStepHeader(
     }
 }
 
-internal enum class VendorApplicationIssue { Name, Role, Shop, Categories, City, Neighborhood, Directions, Confirmation }
+internal enum class VendorApplicationIssue {
+    FirstName, LastName, NameLength, Role, Shop, Categories, City, Neighborhood, Directions, Confirmation,
+}
 
 internal val shopRoleLabels = mapOf(
     "OWNER" to Res.string.vendor_application_role_owner,
@@ -608,7 +613,9 @@ internal fun VendorApplicationDraft.firstMissingInStep(
     isCorrection: Boolean = false,
 ): VendorApplicationIssue? = when (step) {
     VendorApplicationStep.ACCOUNT -> when {
-        displayName.isBlank() -> VendorApplicationIssue.Name
+        firstName.isNullOrBlank() -> VendorApplicationIssue.FirstName
+        lastName.isNullOrBlank() -> VendorApplicationIssue.LastName
+        (structuredDisplayName?.length ?: 0) > VendorApplicationNameMaxLength -> VendorApplicationIssue.NameLength
         !isCorrection && shopRole !in shopRoleLabels -> VendorApplicationIssue.Role
         else -> null
     }
@@ -645,9 +652,13 @@ private fun VendorApplicationForm(
 
     when (step) {
         VendorApplicationStep.ACCOUNT -> {
-            ApplicationRequiredField(
-                draft.displayName, { onDraftChange(draft.copy(displayName = it.take(160))) },
-                Res.string.vendor_application_responsible, focus.getValue(VendorApplicationIssue.Name), enabled, showValidation,
+            ProfileLegalName(
+                draft = draft,
+                onDraftChange = onDraftChange,
+                firstNameFocus = focus.getValue(VendorApplicationIssue.FirstName),
+                lastNameFocus = focus.getValue(VendorApplicationIssue.LastName),
+                showValidation = showValidation,
+                enabled = enabled,
             )
             if (!isCorrection) ApplicationChoices(
                 Res.string.vendor_application_role, shopRoleLabels, listOfNotNull(draft.shopRole), 1, enabled,
@@ -701,7 +712,8 @@ private fun VendorApplicationForm(
             if (issue == null) onNext()
             else {
                 showValidation = true
-                focus.getValue(issue).requestFocus()
+                val field = if (issue == VendorApplicationIssue.NameLength) VendorApplicationIssue.LastName else issue
+                focus.getValue(field).requestFocus()
             }
         },
         enabled = enabled,

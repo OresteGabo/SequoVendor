@@ -12,6 +12,8 @@ import kotlin.test.assertNull
 class VendorApplicationValidationTest {
     private val complete = VendorApplicationDraft(
         displayName = "Camille Marchand",
+        firstName = "Camille",
+        lastName = "Marchand",
         businessName = "Marché des Fleurs",
         city = "Lomé",
         neighborhood = "Kodjoviakopé",
@@ -25,6 +27,8 @@ class VendorApplicationValidationTest {
     fun incompleteApplicationFocusesMissingFieldsInTheirVisibleOrder() {
         val draft = complete.copy(
             displayName = " ",
+            firstName = null,
+            lastName = null,
             businessName = "",
             shopRole = null,
             categories = emptyList(),
@@ -33,8 +37,10 @@ class VendorApplicationValidationTest {
             neighborhood = "",
             acknowledged = false,
         )
-        assertEquals(VendorApplicationIssue.Name, draft.firstMissingRequiredField())
-        val named = draft.copy(displayName = complete.displayName)
+        assertEquals(VendorApplicationIssue.FirstName, draft.firstMissingRequiredField())
+        val withFirstName = draft.copy(firstName = complete.firstName)
+        assertEquals(VendorApplicationIssue.LastName, withFirstName.firstMissingRequiredField())
+        val named = withFirstName.copy(lastName = complete.lastName)
         assertEquals(VendorApplicationIssue.Role, named.firstMissingRequiredField())
         val withRole = named.copy(shopRole = complete.shopRole)
         assertEquals(VendorApplicationIssue.Shop, withRole.firstMissingRequiredField())
@@ -74,6 +80,20 @@ class VendorApplicationValidationTest {
         assertEquals(VendorApplicationIssue.Role, partial.firstMissingInStep(VendorApplicationStep.ACCOUNT))
         assertEquals(VendorApplicationIssue.City, partial.firstMissingInStep(VendorApplicationStep.AREA))
         assertEquals(VendorApplicationIssue.Role, partial.firstMissingRequiredField(includeConfirmation = false))
+    }
+
+    @Test
+    fun normalizesStructuredNameWithoutSplittingAnOlderApplication() {
+        val legacy = complete.copy(firstName = null, lastName = null)
+        assertEquals(legacy, legacy.withNormalizedName())
+        assertEquals(VendorApplicationIssue.FirstName, legacy.firstMissingInStep(VendorApplicationStep.ACCOUNT, isCorrection = true))
+        assertNull(legacy.firstMissingInStep(VendorApplicationStep.SHOP, isCorrection = true))
+
+        val corrected = legacy.copy(firstName = "  Anne Marie ", lastName = "  de Sousa  ").withNormalizedName()
+        assertEquals("Anne Marie", corrected.firstName)
+        assertEquals("de Sousa", corrected.lastName)
+        assertEquals("Anne Marie de Sousa", corrected.displayName)
+        assertEquals(VendorApplicationIssue.NameLength, corrected.copy(lastName = "A".repeat(160)).firstMissingRequiredField())
     }
 
     @Test

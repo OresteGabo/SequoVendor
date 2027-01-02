@@ -4,7 +4,11 @@
     <string name="vendor_application_profile_estimate">~2 min</string>
     <string name="vendor_application_profile_title">Parlez-nous de vous</string>
     <string name="vendor_application_profile_detail">Sequo utilise ces informations pour vérifier l’identité de la personne responsable de la boutique.</string>
-    <string name="vendor_application_profile_legal_name">Nom complet à l’état civil</string>
+    <string name="vendor_application_profile_legal_name">Identité à l’état civil</string>
+    <string name="vendor_application_profile_first_name">Prénom</string>
+    <string name="vendor_application_profile_last_name">Nom</string>
+    <string name="vendor_application_profile_name_on_file">Nom enregistré : {name}</string>
+    <string name="vendor_application_profile_name_too_long">Le prénom et le nom doivent totaliser au maximum 160 caractères.</string>
     <string name="vendor_application_profile_name_hint">Tel qu’il figure sur votre pièce d’identité officielle</string>
     <string name="vendor_application_profile_role_question">Quel est votre rôle dans la boutique ?</string>
     <string name="vendor_application_profile_owner_label">Propriétaire</string>

@@ -219,7 +219,7 @@ private fun ApplicationAnswerRow(
         when (step) {
             VendorApplicationStep.ACCOUNT -> {
                 val role = shopRoleLabels[draft.shopRole]?.takeUnless { isCorrection }?.let { appText(it) }
-                listOfNotNull(draft.displayName, role).joinToString(" · ")
+                listOfNotNull(draft.structuredDisplayName ?: draft.displayName, role).joinToString(" · ")
             }
             VendorApplicationStep.SHOP -> {
                 val role = shopRoleLabels[draft.shopRole]?.takeIf { isCorrection }?.let { appText(it) }

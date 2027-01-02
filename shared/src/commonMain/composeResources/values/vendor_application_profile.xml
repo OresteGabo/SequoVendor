@@ -4,7 +4,11 @@
     <string name="vendor_application_profile_estimate">~2 min</string>
     <string name="vendor_application_profile_title">Tell us about yourself</string>
     <string name="vendor_application_profile_detail">Sequo uses this information to verify the person responsible for the shop.</string>
-    <string name="vendor_application_profile_legal_name">Full legal name</string>
+    <string name="vendor_application_profile_legal_name">Legal name</string>
+    <string name="vendor_application_profile_first_name">First name</string>
+    <string name="vendor_application_profile_last_name">Last name</string>
+    <string name="vendor_application_profile_name_on_file">Name on file: {name}</string>
+    <string name="vendor_application_profile_name_too_long">First and last names must total 160 characters or fewer.</string>
     <string name="vendor_application_profile_name_hint">As shown on your official ID</string>
     <string name="vendor_application_profile_role_question">What is your role at the shop?</string>
     <string name="vendor_application_profile_owner_label">Owner / Proprietor</string>
